@@ -107,6 +107,137 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   av Config- och Import/Export-fliken; schemat hämtas från enheten en gång per sida. config.js använder den i stället
   för sin egen kopia; kontrollerat: samma problemlista som förut på enhetens konfiguration.
   Inbäddad frontend nu 24 filer, 57987 byte.
+- GPIO-managern: vilka periferienheter en pinne kan bära (förberedelse för ESP-IDF-drivrutinerna, där bara riktigt
+  hårdvarustöd räknas). `DALHAL_GPIO_MGR_PINFUNC_TYPE` är nu `uint32_t`, de gamla bitarna är som förut.
+  - Protokollbitar: `I2C`, `UART`, `SPI`, `PWM`, `PULSE` (exakt timing: RMT på ESP32 för WS2812/1-Wire/DHT/RF433,
+    bitbang på Arduino), `TOUCH`. Ett fält begär protokollet tillsammans med signalens riktning:
+    I2C sda/scl `I2C|IN|OUT`, REGO600 rx `UART|IN` och tx `UART|OUT`, servo `PWM|OUT`, WS2812/TX433 `PULSE|OUT`,
+    1-Wire/DHT `PULSE|IN|OUT` (nya gemensamma fält `PwmOutputPinField`, `PulseOutputPinField`, `PulseInputOutputPinField`).
+    En pinne som bara är ingång (ESP32 34-39) kan alltså vara UART RX, men aldrig TX eller SDA.
+  - Dedikerade bitar `DED_I2C`, `DED_UART`, `DED_SPI`, `DED_SDMMC`: en periferienhets IO MUX-pinnar (ingen GPIO-matris
+    emellan, högsta datahastigheterna) och de enda hårdvarupinnarna på ESP8266; varje sådan pinne har också ett
+    hw-namn (`gpio_pin::hw`, t.ex. "VSPI_MOSI", "HSPI_CS0/SD_CMD", "U0TXD", C6 "FSPICLK/LP_I2C_SDA").
+  - `DALHAL_GPIO_MATRIX`: alla protokoll som ESP32-familjens GPIO-matris kan dirigera, satt på alla användbara
+    ESP32-, C3- och C6-pinnar. `DALHAL_GPIO_BITBANG` ("Arduino any gpio support"): I2C/UART/PULSE i mjukvara, satt på
+    ESP8266-pinnarna; på med Arduino-backend, 0 på ESP-IDF, `DALHAL_GPIO_NO_BITBANG` stänger av det även på Arduino.
+  - `hal/meta/gpio` har de nya namnen i "PinModes" och ett "hw"-objekt (pinne -> hw-namn). Ett pinmode-fel i loggen
+    säger nu vad som saknas ("GPIO 34 needs 0x1810, has 0xF860, missing: OUT").
+  - Config-fliken: tar bitnamnen från enheten (PinModes) i stället för en egen lista, så nya bitar kräver ingen
+    frontendändring. Pinlistan visar hw-namnet, ★ när pinnen är en dedikerad pinne för protokollet fältet behöver
+    (det snabba valet), och pinnar utan protokollet/riktningen som behövs är avstängda; felet säger vad som saknas.
+  - Kontrollerat på esp32dev: konfigurationen laddas utan fel, samma 16 problem i editorn som förut; GPIO 34 kan
+    väljas som REGO600 rx men inte som tx, I2C sda eller WS2812.
+- I2C på alla backends, första drivrutinen i steg 5: `src/DALHAL/Drivers/I2C/DALHAL_I2C_Bus.h`, klassen
+  `Drivers::I2C_Bus` (globalt `Drivers`-namespace, som `Drivers::REGO600`): `Open(port, sda, scl, freq)`, `Probe`,
+  `Write`, `Read`, `WriteRead` (repeated start), `SetFreq`; att ta bort bussen stänger den.
+  - `DALHAL_I2C_Bus_Arduino.cpp`: Wire/Wire1 (ESP32), Wire i mjukvara (ESP8266), Wire-stubben (pc_sim);
+    `Wire()` ger TwoWire till Arduino-bibliotek (Adafruit_SSD1306).
+  - `DALHAL_I2C_Bus_ESPIDF.cpp`: `driver/i2c_master.h` (IDF 5.x) via GPIO-matrisen, interna pull-ups på,
+    ett device-handle per adress som skapas vid första användning (klockan sitter per handle, SetFreq skapar dem igen), 50 ms timeout.
+  - Portarna delas ut av drivern (första delen av hanteringen av periferiinstanser): en port som inte finns på chipet
+    eller redan används av en annan buss vägras med en loggpost, den bussen får då inga enheter.
+  - I2C_Master, PCF8574x och I2C-registret använder bara drivern (ingen Wire.h); SSD1306 tar `bus.Wire()` och är
+    kvar som bara Arduino (Adafruit). På ESP-IDF är I2C-typen registrerad nu (ute ur gruppen bara-Arduino),
+    SSD1306 är det inte; `targets/esp-idf` bygger `Devices/I2C_Master` och `Drivers/I2C`.
+  - I2C_Master-schemat: `freq` (10k-1M Hz, default 100k) och `busindex` (porten, 0-1, default 0) finns nu i
+    fältlistan (de lästes men var inte deklarerade, så editorn visade dem inte; busindex hade min/max/default
+    omkastade: default 1, max 0).
+  - Testat på esp32dev med den riktiga bussen (PCF8574A 0x38/0x39, SSD1306 0x3C), Arduino- och ESP-IDF-firmware:
+    skanning, raw-läsning, läsning av en adress som saknas (fel), 100/400 kHz, PCF8574x-enhetens värde (ESP-IDF, med
+    en test-cfg som bara har I2C-itemet; cfg.json och skripten har samma md5 före och efter).
+- UART på alla backends: `src/DALHAL/Drivers/UART/DALHAL_UART_Port.h`, klassen `Drivers::UART_Port` (8N1):
+  `Open(port, rx, tx, baud)`, `Available`, `Read` (en byte eller en buffert, väntar aldrig), `Write`, `Flush`,
+  `DiscardInput`; att ta bort porten stänger den och släpper pinnarna.
+  - `DALHAL_UART_Port_Arduino.cpp`: Serial (Serial0 med USB CDC)/Serial1/Serial2 (ESP32), Serial (ESP8266, rx 3/tx 1
+    eller swappad rx 13/tx 15), Serial-stubbarna (pc_sim).
+  - `DALHAL_UART_Port_ESPIDF.cpp`: `driver/uart.h` via GPIO-matrisen, 256 byte RX-ringbuffert, ingen TX-buffert.
+  - Portarna delas ut av drivern som I2C-portarna: en port som saknas, en port som en annan enhet använder och
+    konsolens port (Arduino Serial = UART0, ESP-IDF `CONFIG_ESP_CONSOLE_UART_NUM`) vägras med en loggpost.
+    ESP8266 har ingen konsolreservation (UART0 är dess enda fulla port, som förut).
+  - `DALHAL_UART_DEFAULT_PORT` = sista porten: ESP32 2 (Serial2 som förut), C3/C6 1 (Serial1 som förut).
+    seeed_xiao_esp32c3 använde `Serial` = USB CDC, nu är det UART1 på rx/tx-pinnarna.
+  - REGO600: drivern får en öppnad `UART_Port` (inga `REGO600_UART_TO_USE`/Serial-makron), schemat har
+    `uart` (porten, valfri, default sista porten). Utan port skapas enheten men startas inte
+    (loggpost, dess funktioner svarar med fel). REGO600 är registrerad på ESP-IDF nu (ute ur gruppen
+    bara-Arduino); `targets/esp-idf` bygger `Devices/REGO600`, `Drivers/REGO600` och `Drivers/UART`.
+  - Testat på esp32dev, Arduino- och ESP-IDF-firmware, med en test-cfg med tre REGO600 (ingen värmepump inkopplad):
+    den första öppnar port 2 och skickar (request-timeout var 2:a s, som utan värmepump), den andra (port 2 igen)
+    och den tredje (port 0 = konsolen) vägras; en andra reload öppnar port 2 igen (porten lämnades tillbaka).
+    cfg.json och skripten har samma md5 före och efter.
+  - Testat mot en REGO600-simulator som kör originalprogrammet för REGO (rx 32/tx 33, port 2): Arduino- och
+    ESP-IDF-firmware läser alla 14 register (temperaturer och tillstånd) och hela LCD:n (4 rader, 42-byte-svar),
+    inga timeouts, checksum- eller ramfel (ESP-IDF med en test-cfg med bara REGO600-itemet, eftersom hela cfg:n
+    har typer som inte är portade än).
+- 1-Wire på alla backends: `src/DALHAL/Drivers/OneWire/`, klassen `Drivers::OneWire_Bus` (en buss per pinne) och
+  `Drivers::DS18B20` (ersätter DallasTemperature; DS18B20, DS18S20, DS1822, DS1825, DS28EA00, extern matning).
+  - Backenden ger bara de tidsstyrda slotsen (`Reset`, `WriteBit`, `ReadBit`); bytes, MATCH/SKIP ROM, ROM-sökningen
+    (Maxim AN187) och CRC-8 är en implementation för alla backends (`DALHAL_OneWire_Bus.cpp`).
+  - Arduino: OneWire-bibliotekets slots (dess chipspecifika timing). ESP-IDF: samma timing på GPIO-drivern,
+    open drain, bara den tidskritiska delen av en slot med avbrott av (max ~80 us). ESP-chippen har ingen
+    1-Wire-periferi; RMT användes inte (det kräver en managed component eller en egen encoder), hanteringen av
+    RMT-kanaler kommer med WS2812 där den behövs. pc_sim: en tom buss.
+  - DS18B20: scratchpad kontrolleras (CRC, inte bara nollor), de odefinierade låga bitarna under 12 bit maskas,
+    DS18S20 använder COUNT_REMAIN; -127 C / -196.6 F när en sensor inte svarar, som förut.
+  - `getAllTemperatures`/`getAllNewDevicesWithTemp` väntar tills konverteringen är klar (bussen läser 1, max 1 s).
+    Förut väntade DallasTemperature högst 94 ms (den antog 9 bit, `begin()` anropades aldrig), så 12-bitssensorerna
+    kunde ge det förra värdet.
+  - OneWireTempBus/Device/Group använder bara drivern (ingen OneWire.h/DallasTemperature.h); 1WTG, 1WTB och 1WTD är
+    registrerade på ESP-IDF nu; `targets/esp-idf` bygger `Devices/Sensors/OneWireTemp` och `Drivers/OneWire`.
+    Arduino esp32dev: -676 byte flash.
+  - Testat på esp32dev med den riktiga bussen (pinne 27, 3 st DS18B20), Arduino- och ESP-IDF-firmware: skanning,
+    nya enheter, temperaturer, enheternas värden; ESP-IDF 75 av 75 läsningar OK (test-cfg med bara 1WTG-itemet).
+    cfg.json och skripten har samma md5 före och efter.
+- DHT på alla backends: `src/DALHAL/Drivers/DHT/DALHAL_DHT_Sensor.h`, klassen `Drivers::DHT_Sensor` (ersätter DHTesp):
+  `Open(pin, model)` (DHT11, DHT22; AM2302 och RHT03 är DHT22), `Read(temperature, humidity)` ->
+  OK / TooSoon / Timeout / Checksum.
+  - Timingen är DHTesp:s: startsignal 18 ms (DHT11) / 2 ms (DHT22), 83 nivåer på max 90 us, en bit är 1
+    när dess höga nivå är > 30 us, avbrott av medan bitarna läses (~5 ms). Backenden ger bara pinnens setup och
+    den här läsningen av ramen (Arduino: digitalRead/micros, ESP-IDF: GPIO-drivern open drain + esp_timer,
+    pc_sim: alltid timeout); checksumma, avkodning och minsta sampelintervall (1 s / 2 s) är gemensamma.
+  - DHT-enheten släpper pinnen när den tas bort (destruktorn var `default`). Modellsträngen var `RTH03`,
+    nu är den `RHT03` (en cfg med `RTH03` måste ändras).
+  - DHT är registrerad på ESP-IDF nu; `targets/esp-idf` bygger `Devices/Sensors/DHT` och `Drivers/DHT`.
+    Arduino esp32dev: -244 byte flash.
+  - Testat på esp32dev med den riktiga DHT11:an (pinne 23), Arduino- och ESP-IDF-firmware: värdena följer med
+    (22.1-22.2 C, 54 %), inga fel. ESP-IDF med en test-cfg med DHT-, 1WTG- och REGO600-itemen tillsammans: alla tre
+    fungerar (1-Wire 75 av 75, värden från REGO600-simulatorn). Av användarens cfg saknas nu bara SSD1306 och
+    WS2812 på ESP-IDF. cfg.json och skripten har samma md5 före och efter.
+- WS2812 på ESP-IDF, med alla WS2812FX-effekter: de riktiga biblioteken WS2812FX och Adafruit_NeoPixel byggs på
+  ESP-IDF (från `.pio/libdeps/esp32dev`), bara deras pixelutgång är ny: `espInit`/`espShow` (som
+  Adafruit_NeoPixel anropar på ESP32) i `src/DALHAL/Drivers/WS2812/DALHAL_WS2812_RMT_ESPIDF.cpp` på ESP-IDF:s
+  RMT TX-driver (`driver/rmt_tx.h`, bytes encoder, 10 MHz, timingen från bibliotekets esp.c, 800 och 400 kHz).
+  Bibliotekets esp.c (Arduinos RMT-HAL) byggs inte där; på Arduino ändras ingenting.
+  - RMT-kanaler (ESP32 8, C3/C6 2 TX): en per pinne, öppnas vid första show (INFO-logg med pinne, hastighet och
+    kanaler i bruk), lämnas tillbaka när slingan tas bort (Adafruit_NeoPixels destruktor visar 0 byte, den får
+    `ARDUINO_ARCH_ESP32` för det); ingen ledig kanal = en fellogg en gång, den slingan förblir släckt.
+  - `DALHAL_NeoPixel_Prelude.h` tvingas in (`-include`) före bibliotekens källor (Adafruit_NeoPixel.h inkluderar
+    Arduino.h bara när ARDUINO är definierat, och testar ESP_IDF_VERSION). ports: `map()` (gemensam), `min`/`max`,
+    `random(max)`, `random(min, max)`, `randomSeed` (esp_random, som Arduino ESP32-kärnan) i ESP-IDF:s Arduino.h.
+  - WS2812 är registrerad på ESP-IDF nu; `targets/esp-idf` bygger `Devices/Lights/WS2812`, `Drivers/WS2812` och de
+    två biblioteken (+36 KB flash, ungefär vad WS2812FX tar på Arduino).
+  - Testat på esp32dev, ESP-IDF-firmware, test-cfg med WS2812-, DHT-, 1WTG- och REGO600-itemen: 10 reloads, varje
+    gång öppnas kanalen igen med 1 kanal i bruk (lämnades tillbaka), de andra enheterna behåller sina värden.
+    Arduino-firmware: 10 reloads av hela cfg:n, inga fel. Inte kontrollerat här: själva lysdioden (ingen kamera).
+- SSD1306 på ESP-IDF: de riktiga Adafruit_GFX (bara `Adafruit_GFX.cpp`) och Adafruit_SSD1306 byggs på ESP-IDF,
+  I2C går via Drivers::I2C_Bus. Därmed finns alla typer i användarens cfg på ESP-IDF.
+  - `ports/esp-idf/Wire`: den del av TwoWire som Adafruit_SSD1306 använder (begin, setClock, beginTransmission,
+    write/send, endTransmission, requestFrom/read med repeated start) som en adapter på en öppnad I2C_Bus;
+    `I2C_Bus::Wire()` finns nu på alla backends (ESP-IDF: en adapter som bussen äger, skapas första gången).
+  - `ports/esp-idf/SPI`: bara det API som SPI-konstruktorerna i Adafruit_SSD1306 refererar till; `begin()` loggar att
+    SPI inte är portat än, inget skickas. `ports/esp-idf/AdafruitBusIO`: tomma platshållare för de två
+    BusIO-headrarna som Adafruit_GFX.h inkluderar (Adafruit_GFX.cpp och Adafruit_SSD1306 använder dem inte).
+  - `src/DALHAL/Devices/Display/SSD1306/DALHAL_Adafruit_SSD1306.h`: det enda sättet att inkludera de två biblioteken.
+    På ESP-IDF behöver de Arduino >= 1.0-API:t (`#if ARDUINO >= 100`) och en egen typ för `__FlashStringHelper`
+    (ports gör den till char, Adafruit_GFX har överlagringar för båda): båda sätts medan deras headrar läses
+    (efter Platform.h, så backenden förblir ESP-IDF) och återställs i DALHAL-koden; bibliotekens två källfiler får
+    headern inlagd med tvång och behåller dem (`DALHAL_ADAFRUIT_LIB_SOURCE`).
+  - `I2C_Bus::SetFreq` på ESP-IDF gör ingenting när klockan redan är satt (Adafruit_SSD1306 sätter den runt
+    varje överföring).
+  - ESP-IDF-firmware +11 KB (GFX + SSD1306 + ports), 87 % av app-partitionen.
+  - Testat på esp32dev, ESP-IDF-firmware med användarens hela cfg.json (första gången den laddas där): 27 enheter,
+    inga fel, skripten valideras, alla värden läses (DHT, 1-Wire, REGO600, PCF8574x, I2C-skanning), displayen
+    startar (inget fel); 5 reloads utan fel. Arduino-firmware: samma, 27 enheter, inga fel.
+    Inte kontrollerat här: vad displayen visar (ingen kamera). cfg.json och skripten har samma md5 före och efter.
 
 ### Ändrat
 - Config-fliken: enhetsträdet har hopfällbara noder (▸/▾, dubbelklick fäller också), hopfällda från start så bara
@@ -134,6 +265,24 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   `DALHAL_FRONTEND_MINIFY=0` behåller filerna som de är.
 
 ### Rättat
+- SSD1306 (alla backends): Adafruit_SSD1306 skapades med sin default `clkAfter` på 100 kHz, så efter varje
+  uppdatering av displayen sattes I2C-bussen tillbaka till 100 kHz, vilket skrev över bussens `freq` i cfg:n och
+  `#speed`. Nu går den tillbaka till bussens klocka (400 kHz medan displayen skrivs är kvar). En display som inte
+  startar (inget svar, inget minne för bildbufferten) loggas nu (var tyst).
+- WS2812 (alla backends): enheten tog aldrig bort sin WS2812FX (`~WS2812() = default`): varje reload av
+  konfigurationen behöll det gamla objektet, dess pixelbuffert och dess utgång (RMT-kanal). Tas bort nu (WS2812FX
+  har ingen egen destruktor, dess små segmentarrayer förblir en läcka i biblioteket).
+- WS2812 (alla backends): `ifspeed` lästes omvänt (`if (strcasecmp(...))` är sant när strängarna skiljer sig):
+  `KHZ400` gav 800 kHz och `KHZ800` (default) gav 400 kHz. En cfg som fungerade med fel värde kan behöva det
+  andra nu.
+- REGO600 utan giltiga items (eller nu utan UART-port) kraschade i begin/loop (`rego600` var nullptr).
+- I2C_Master registrerades utan sin funktionstabell: `list`, `raw` och `speed` svarade FunctionTableNotFound.
+  Skanningen (`#list`) svarade `["0x38":"PCF8574x"]` (inte giltig JSON), nu ett objekt `{"0x38":"PCF8574x"}`.
+  `DALHAL_I2C_Master_cmds.txt` visar den riktiga syntaxen (`hal/read/string/<uid>#list`).
+- Upptäckt, inte ändrat: `hal/read/value` svarar `"hex":00000000` utan citattecken (inte giltig JSON).
+- `hal/meta/gpio/string` skrev varje pinbeskrivning med dubbla citattecken (`""OUT|IN""`, inte giltig JSON).
+- pc_simulation CMake-bygget: startat från Git Bash stannar kompilatorn utan meddelande på första filen
+  (`Error 1` i make); från PowerShell/cmd byggs det. Inget kodproblem.
 - `hal/scripts/reload` svarade `"info":"ok"` utan `{}` (inte giltig JSON), nu ett JSON-objekt.
 - Upptäckt, inte ändrat: en misslyckad `hal/scripts/reload` lämnar skripten stoppade (`ScriptBlocks::running = false`
   före valideringen), Scripts-fliken säger det.

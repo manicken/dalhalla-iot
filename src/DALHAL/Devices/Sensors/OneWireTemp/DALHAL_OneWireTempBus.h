@@ -26,8 +26,8 @@
 #include "DALHAL_OneWireTempDevice.h"
 #include "DALHAL_OneWireTempAutoRefresh.h"
 
-#include <OneWire.h>
-#include <DallasTemperature.h>
+#include <DALHAL/Drivers/OneWire/DALHAL_OneWire_Bus.h>
+#include <DALHAL/Drivers/OneWire/DALHAL_DS18B20.h>
 
 #include <ArduinoJson.h>
 
@@ -63,8 +63,7 @@ namespace DALHAL {
 
     private:
         uint8_t pin;
-        OneWire* oneWire = nullptr;
-        DallasTemperature* dTemp = nullptr;
+        Drivers::OneWire_Bus* owBus = nullptr; // nullptr when the pin could not be set up (logged)
         bool haveDeviceWithRomID(OneWireAddress addr);
 
         int deviceCount = 0;

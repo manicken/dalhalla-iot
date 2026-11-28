@@ -22,7 +22,7 @@
 */
 
 #include "DALHAL_I2C_Master.h"
-#include <Arduino.h> // INPUT, byte, pinMode
+#include <vector>
 
 #include <DALHAL/Devices/I2C_Master/_DevicesRegistry/DALHAL_I2C_Master_DevicesRegistry.h>
 
@@ -43,7 +43,8 @@ namespace DALHAL {
         &I2C_DeviceRegistry,
         Create,
         &JsonSchema::I2C_Master::Root,
-        DALHAL_REACTIVE_EVENT_TABLE(I2C_MASTER)
+        DALHAL_REACTIVE_EVENT_TABLE(I2C_MASTER),
+        &I2C_Master::FunctionTable // list, raw, speed (was missing: FunctionTableNotFound)
     };
     
     /* override */
@@ -90,11 +91,8 @@ namespace DALHAL {
             devices = nullptr;
             deviceCount = 0;
         }
-#if defined(ESP32)
-        wire->end();
-#endif
-        pinMode(sckpin, INPUT);
-        pinMode(sdapin, INPUT);
+        delete bus; // gives the port back, the pins become inputs
+        bus = nullptr;
     }
 
     void I2C_Master::PrintTo(StringBuilderStreamer& sbs) {
@@ -105,7 +103,13 @@ namespace DALHAL {
         sbs.write_json_value_separator();
         sbs.write_jsonNumber(F("SCK PIN"), (uint32_t)sckpin);
         sbs.write_json_value_separator();
-        sbs.write_jsonNumber(F("freq"), freq);
+        sbs.write_jsonNumber(F("port"), (uint32_t)port);
+        sbs.write_json_value_separator();
+        sbs.write_jsonNumber(F("freq"), bus ? bus->Freq() : freq);
+        if (bus == nullptr) {
+            sbs.write_json_value_separator();
+            sbs.write_jsonString(F("error"), F("the I2C port could not be opened, see the log"));
+        }
         sbs.write_json_value_separator();
         sbs.write_jsonMemberStart(F("devices"));
         sbs.write_json_array_begin();
@@ -149,21 +153,21 @@ namespace DALHAL {
         if (paramCount < bytesToWrite) { return HALOperationResult::StringRequestParameterError; }
         uint32_t addr = 0;
         zcAddr.ConvertTo_uint32(addr);
+        if (addr > 0x7F) { return HALOperationResult::StringRequestParameterError; }
         I2C_Master& self = *static_cast<I2C_Master*>(device);
-        self.wire->beginTransmission((uint8_t)addr);
+        if (self.bus == nullptr) { return HALOperationResult::ExecutionFailed; }
+        std::vector<uint8_t> data;
+        data.reserve(bytesToWrite);
         while (bytesToWrite--) {
             ZeroCopyString zcByte = zcParamsCopy.SplitOffHead('/');
             if (zcByte.ValidUINT() == false) {
-                self.wire->endTransmission(true);
                 return HALOperationResult::StringRequestParameterError;
             }
             uint32_t byteVal  = 0;
             zcByte.ConvertTo_uint32(byteVal );
-            self.wire->write((uint8_t)byteVal );
+            data.push_back((uint8_t)byteVal);
         }
-        uint8_t res = self.wire->endTransmission(true);
-        if (res != 0) {
-            //val.result.write((char)(0x30 + res));
+        if (self.bus->Write((uint8_t)addr, data.data(), data.size()) == false) {
             return HALOperationResult::ExecutionFailed;
         }
         return HALOperationResult::Success;
@@ -181,11 +185,8 @@ namespace DALHAL {
         uint32_t speed = 0;
         zcSpeed.ConvertTo_uint32(speed);
         if (speed == 0) { return HALOperationResult::StringRequestParameterError; }
-#if defined(ESP32)
-        if (static_cast<I2C_Master*>(device)->wire->setClock(speed) == false) return HALOperationResult::ExecutionFailed;
-#else
-        static_cast<I2C_Master*>(device)->wire->setClock(speed);
-#endif
+        I2C_Master& self = *static_cast<I2C_Master*>(device);
+        if (self.bus == nullptr || self.bus->SetFreq(speed) == false) return HALOperationResult::ExecutionFailed;
         return HALOperationResult::Success;
     }
 
@@ -209,13 +210,16 @@ namespace DALHAL {
         }
         uint32_t addr;
         zcAddr.ConvertTo_uint32(addr);
+        if (addr > 0x7F || bytesToRead == 0 || bytesToRead > 255) { return HALOperationResult::StringRequestParameterError; }
+        I2C_Master& self = *static_cast<I2C_Master*>(device);
+        if (self.bus == nullptr) { return HALOperationResult::ExecutionFailed; }
+        uint8_t buf[255];
+        size_t received = self.bus->Read((uint8_t)addr, buf, bytesToRead);
+        if (received == 0) return HALOperationResult::ExecutionFailed;
         sbs.write_jsonMemberStart(F("items"));
         sbs.write_json_array_begin();
-
-        uint8_t received = static_cast<I2C_Master*>(device)->wire->requestFrom((uint8_t)addr, (uint8_t)bytesToRead);
-        if (received == 0) return HALOperationResult::ExecutionFailed;
-        for (uint8_t i = 0; i < received; ++i) {
-            uint8_t byte = static_cast<I2C_Master*>(device)->wire->read();
+        for (size_t i = 0; i < received; ++i) {
+            uint8_t byte = buf[i];
             if (i > 0) { sbs.write_json_value_separator(); }
 
             sbs.write(F("\"0x"));
@@ -228,13 +232,16 @@ namespace DALHAL {
 
     /* static */
     HALOperationResult I2C_Master::list_devices(Device* device, ZeroCopyString zcParams, StringBuilderStreamer& sbs) {
+        // "items": { "0x38": "PCF8574x", ... } the found addresses and the device types that can have them
         sbs.write_jsonMemberStart(F("items"));
-        sbs.write_json_array_begin();
+        sbs.write_json_object_begin();
         I2C_Master& self = *static_cast<I2C_Master*>(device);
+        if (self.bus == nullptr) { sbs.write_json_object_end(); return HALOperationResult::ExecutionFailed; }
+        bool first = true;
         for (uint8_t addr=1; addr<127; ++addr) {
-            self.wire->beginTransmission(addr);
-            if (self.wire->endTransmission() == 0) {
-                if (addr > 1) { sbs.write_json_value_separator(); }
+            if (self.bus->Probe(addr)) {
+                if (!first) { sbs.write_json_value_separator(); }
+                first = false;
                 sbs.write(F("\"0x"));
                 sbs.write_asHex(addr);
                 sbs.write_doublequote(); sbs.write_char(':'); sbs.write_doublequote();
@@ -242,7 +249,7 @@ namespace DALHAL {
                 sbs.write_doublequote();
             }
         }
-        sbs.write_json_array_end();
+        sbs.write_json_object_end();
         return HALOperationResult::Success;
     }
 

@@ -45,7 +45,7 @@ namespace DALHAL {
 
             constexpr const SchemaTypeBase* fields[] = {
                 &CommonBase::disabled_uidreq_note_group, // DALHAL_CommonSchemas_Base
-                &CommonPins::InputOutputPinField,
+                &CommonPins::PulseInputOutputPinField,
                 &itemsField,
                 nullptr,
             };
@@ -62,12 +62,10 @@ namespace DALHAL {
             void Extractors::Apply(DALHAL::DeviceCreateContext& context, DALHAL::OneWireTempBus* out) {
                 const JsonVariant& jsonObj = *(context.jsonObjItem);
                 out->uid = encodeUID(JsonSchema::CommonBase::uidFieldRequired.ExtractFrom(jsonObj)); 
-                out->pin = JsonSchema::CommonPins::InputOutputPinField.ExtractFrom(jsonObj);
+                out->pin = JsonSchema::CommonPins::PulseInputOutputPinField.ExtractFrom(jsonObj);
         
 
-                out->oneWire = new OneWire(out->pin);
-                out->dTemp = new DallasTemperature(out->oneWire);
-                out->dTemp->setWaitForConversion(false);
+                out->owBus = Drivers::OneWire_Bus::Open(out->pin);
 
                 out->deviceCount = 0;
                 const JsonArray& items = JsonSchema::OneWireTempBus::itemsField.GetValidatedJsonArray(jsonObj);
@@ -103,7 +101,7 @@ namespace DALHAL {
                 &CommonTime::refreshTimeGroupFieldsRequired, // required for now as this device need to run refresh in background
                                                 // if it should not depend on automatic refresh, it do need a cmd that start a conversion
                                                 // that then emit a reactive event when the convertion is done
-                &CommonPins::InputOutputPinField,
+                &CommonPins::PulseInputOutputPinField,
                 &OneWireTempBus::itemsField,
                 nullptr,
             };

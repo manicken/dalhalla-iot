@@ -36,8 +36,7 @@
 
 #include <DALHAL/Core/Types/DALHAL_ZeroCopyString.h>
 
-#include <WS2812FX.h>
-#include "DALHAL_WS2812.h"
+#include "DALHAL_WS2812.h" // WS2812FX.h, with what it needs first
 
 #if !defined(ESP8266) && !defined(ESP32)
 #define MODE_COUNT 80
@@ -150,7 +149,7 @@ namespace DALHAL {
 
             constexpr const SchemaTypeBase* fields[] = {
                 &CommonBase::disabled_type_uidreq_note_group, // DALHAL_CommonSchemas_Base
-                &CommonPins::OutputPinField,
+                &CommonPins::PulseOutputPinField,
                 &ledcountField,
                 &formatField,
                 &ifspeedField,
@@ -171,7 +170,7 @@ namespace DALHAL {
 
             void Extractors::Apply(DALHAL::DeviceCreateContext& context, DALHAL::WS2812* out) {
                 out->uid = encodeUID(JsonSchema::CommonBase::uidFieldRequired.ExtractFrom(*(context.jsonObjItem)));
-                uint8_t pin = JsonSchema::CommonPins::OutputPinField.ExtractFrom(*(context.jsonObjItem));
+                uint8_t pin = JsonSchema::CommonPins::PulseOutputPinField.ExtractFrom(*(context.jsonObjItem));
                 uint32_t numLeds = JsonSchema::WS2812::ledcountField.ExtractFrom(*(context.jsonObjItem));
 
                 neoPixelType ws2812cfgData = 0; // basically a uint16_t
@@ -181,10 +180,10 @@ namespace DALHAL {
                 const char* speedStr = JsonSchema::WS2812::ifspeedField.ExtractFrom(*(context.jsonObjItem));
                 // no speedStr null check is needed here as getting a field string allways returns a empty string "",
                 // but here it returns the default INTERFACE_SPEED_KHZ800 if the optional field is missing
-                if (strcasecmp(speedStr, INTERFACE_SPEED_KHZ800)) { 
+                if (strcasecmp(speedStr, INTERFACE_SPEED_KHZ800) == 0) { // strcasecmp is 0 when equal
                     ws2812cfgData |= NEO_KHZ800;
                 }
-                else if (strcasecmp(speedStr, INTERFACE_SPEED_KHZ400)) { // check the second one as well to make it easier to add new ones in the future
+                else if (strcasecmp(speedStr, INTERFACE_SPEED_KHZ400) == 0) { // check the second one as well to make it easier to add new ones in the future
                     ws2812cfgData |= NEO_KHZ400;
                 } // currently there is not any more modes
 

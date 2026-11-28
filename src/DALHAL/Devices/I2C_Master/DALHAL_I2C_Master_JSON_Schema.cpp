@@ -43,11 +43,12 @@ namespace DALHAL {
 
         namespace I2C_Master {
 
-            constexpr SchemaHardwarePin sckpinField = {"sckpin", FieldPolicy::Required, (GPIO_manager::PinFunc::OUT)};
-            constexpr SchemaHardwarePin sdapinField = {"sdapin", FieldPolicy::Required, (GPIO_manager::PinFunc::OUT | GPIO_manager::PinFunc::IN)};
+            constexpr SchemaHardwarePin sckpinField = {"sckpin", FieldPolicy::Required, (GPIO_manager::PinFunc::I2C | GPIO_manager::PinFunc::OUT | GPIO_manager::PinFunc::IN)}; // open drain, the clock is read back (clock stretching)
+            constexpr SchemaHardwarePin sdapinField = {"sdapin", FieldPolicy::Required, (GPIO_manager::PinFunc::I2C | GPIO_manager::PinFunc::OUT | GPIO_manager::PinFunc::IN)};
 
-            constexpr SchemaUInt freqField = {"freq", FieldPolicy::Optional, (uint32_t)(100*1000)};
-            constexpr SchemaUInt busindexField = {"busindex", FieldPolicy::Optional, (uint32_t)0, (uint32_t)0, (uint32_t)1};
+            constexpr SchemaUInt freqField = {"freq", FieldPolicy::Optional, (uint32_t)(10*1000), (uint32_t)(1000*1000), (uint32_t)(100*1000)}; // Hz (min, max, default): 100k standard, 400k fast, 1M fast plus
+            // the hardware I2C port (ESP32: 0 or 1, C3/C6/ESP8266: 0); two buses can not use the same port
+            constexpr SchemaUInt busindexField = {"busindex", FieldPolicy::Optional, (uint32_t)0, (uint32_t)1, (uint32_t)0}; // (min, max, default)
 
             constexpr SchemaArrayOfRegistryItems itemsField = {"items", FieldPolicy::Required, EmptyPolicy::Error, &I2C_DeviceRegistry, "ROOT.I2C_Master"};
 
@@ -55,6 +56,8 @@ namespace DALHAL {
                 &CommonBase::disabled_type_uidreq_note_group, // DALHAL_CommonSchemas_Base
                 &sckpinField,
                 &sdapinField,
+                &freqField,
+                &busindexField,
                 &itemsField,
                 nullptr,
             };
@@ -74,18 +77,16 @@ namespace DALHAL {
                 out->sckpin = JsonSchema::I2C_Master::sckpinField.ExtractFrom(*(context.jsonObjItem));
                 out->sdapin = JsonSchema::I2C_Master::sdapinField.ExtractFrom(*(context.jsonObjItem));
                 out->freq = JsonSchema::I2C_Master::freqField.ExtractFrom(*(context.jsonObjItem));
-                if (out->freq < 100000) out->freq = 100000; // defaults to 100khz
+                if (out->freq == 0) out->freq = 100000; // defaults to 100khz
+                out->port = JsonSchema::I2C_Master::busindexField.ExtractFrom(*(context.jsonObjItem));
 
-#if defined(ESP32)
-                int busIndex = JsonSchema::I2C_Master::busindexField.ExtractFrom(*(context.jsonObjItem));
-                if (busIndex == 1) {
-                    out->wire = &Wire1;
+                out->bus = Drivers::I2C_Bus::Open(out->port, out->sdapin, out->sckpin, out->freq);
+                if (out->bus == nullptr) {
+                    // port missing/in use or the driver failed (the driver logged why): no devices on this bus
+                    out->deviceCount = 0;
+                    out->devices = nullptr;
+                    return;
                 }
-                else
-#endif
-                    out->wire = &Wire;
-
-                out->wire->begin(out->sdapin, out->sckpin, out->freq);
 
                 const JsonArray items = JsonSchema::I2C_Master::itemsField.GetValidatedJsonArray(*(context.jsonObjItem));
 
@@ -106,7 +107,7 @@ namespace DALHAL {
                 // second pass actually create the devices
                 out->devices = new Device*[out->deviceCount]();
                 int index = 0;
-                I2C_Master_CreateFunctionContext createContext(*out->wire);
+                I2C_Master_CreateFunctionContext createContext(*out->bus);
                 for (int i=0;i<itemCount;i++) {
                     JsonVariant item = items[i]; // by value, operator[] returns a temporary proxy
                     if (Device::DisabledOrCommentItem(item)) { continue; }

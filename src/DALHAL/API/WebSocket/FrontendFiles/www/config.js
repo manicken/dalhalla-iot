@@ -21,9 +21,12 @@
   const CFG_FILE = 'cfg.json';
   const CFG_TEST_FILE = 'cfg.new.json';
   const UID_MAX = 8;
-  const PIN_BITS = { OUT: 0x10, IN: 0x20, AIN: 0x40, AOUT: 0x80 };
+  // the pin function bits (GPIO_manager::PinFunc), the device sends them with hal/meta/gpio ("PinModes"), these are
+  // only used when it does not
+  const PIN_BITS_DEFAULT = { OUT: 0x10, IN: 0x20, AIN: 0x40, AOUT: 0x80 };
   const PIN_BAD = 0x0001 | 0x0200 | 0x0400; // Reserved, UARTFLASH, JTAG
   const PIN_WARN = 0x0002;                  // SpecialAtBoot (strapping pins)
+  const PIN_SHOW = ['OUT', 'IN', 'AIN', 'AOUT', 'TOUCH']; // shown in the pin list, the protocols only when the field needs them
 
   // ── state ──
   let SCHEMA = null;     // { registers, objects, ByReference }
@@ -232,8 +235,26 @@
     return parseInt(GPIO.list[pin], 16);
   }
 
-  /** the GPIO capabilities a HardwarePin field needs: "OUT|IN" needs both */
-  const pinNeeds = (f) => (f.mode || '').split('|').reduce((m, x) => m | (PIN_BITS[x.trim()] || 0), 0);
+  /** name -> bit of every pin function, from the device */
+  let pinBitsCache = null;
+  function pinBits() {
+    if (pinBitsCache) return pinBitsCache;
+    if (!GPIO || !GPIO.PinModes) return PIN_BITS_DEFAULT;
+    pinBitsCache = Object.fromEntries(Object.entries(GPIO.PinModes).map(([k, v]) => [k, parseInt(v, 16)]));
+    return pinBitsCache;
+  }
+
+  /** the GPIO capabilities a HardwarePin field needs: "I2C|OUT|IN" needs all three */
+  const pinNeeds = (f) => (f.mode || '').split('|').reduce((m, x) => m | (pinBits()[x.trim()] || 0), 0);
+
+  /** the protocols the field needs that the pin has as a dedicated hardware pin (DED_SPI for SPI ...): the fast choice */
+  function pinDedicated(mask, f) {
+    const bits = pinBits();
+    return (f.mode || '').split('|').map((x) => x.trim()).filter((x) => bits['DED_' + x] && (mask & bits['DED_' + x]));
+  }
+
+  /** the dedicated hardware signals of a pin ("VSPI_MOSI"), from the device */
+  const pinHw = (pin) => (GPIO && GPIO.hw && GPIO.hw[pin]) || '';
 
   /** problems of one value; returns [msg, level] or null */
   function checkValue(f, v, ctx) {
@@ -294,7 +315,10 @@
         if (mask === null) return [`GPIO ${v} is not available on this ${GPIO.MCU || 'chip'}`, 'err'];
         if (mask & PIN_BAD) return [`GPIO ${v} is reserved (flash/UART/JTAG)`, 'err'];
         const need = pinNeeds(f);
-        if ((mask & need) !== need) return [`GPIO ${v} can not be used as ${f.mode}`, 'err'];
+        if ((mask & need) !== need) {
+          const missing = Object.entries(pinBits()).filter(([, b]) => (need & ~mask) & b).map(([n]) => n);
+          return [`GPIO ${v} can not be used as ${f.mode} (no ${missing.join(', ')})`, 'err'];
+        }
         if (mask & PIN_WARN) return [`GPIO ${v} is a boot strapping pin, check the boot level`, 'warn'];
         return null;
       }
@@ -801,9 +825,12 @@
     const pins = GPIO ? Object.keys(GPIO.list).map(Number).sort((a, b) => a - b) : [];
     for (const p of pins) {
       const mask = pinMask(p);
-      const caps = Object.entries(PIN_BITS).filter(([, b]) => mask & b).map(([n]) => n).join('/');
+      const caps = PIN_SHOW.filter((n) => pinBits()[n] && (mask & pinBits()[n])).join('/');
       const others = (users.get(p) || []).filter((u) => !(u.item === sel.item && u.name === f.name));
+      const ded = pinDedicated(mask, f);
       let txt = `GPIO ${p}  ${caps}`;
+      if (ded.length) txt += `  ★ ${pinHw(p) || 'hw ' + ded.join('/')}`; // a dedicated pin of the protocol the field needs
+      else if (pinHw(p)) txt += `  (${pinHw(p)})`;
       if (mask & PIN_WARN) txt += '  ⚠ boot';
       if (others.length) txt += `  ← ${others.map((u) => u.item.uid).join(', ')}`;
       const unusable = (mask & PIN_BAD) || (mask & need) !== need;

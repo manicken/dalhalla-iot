@@ -109,16 +109,11 @@ namespace DALHAL {
         return HALOperationResult::Success;
     }
 
-    void OneWireTempDevice::read(DallasTemperature& dTemp) {
-        float tempVal = 0;
-        bool updateVal = false;
-        if (format == OneWireTempDeviceTempFormat::Celsius) {
-            tempVal = dTemp.getTempC(romid.bytes);
-            updateVal = (tempVal != DEVICE_DISCONNECTED_C);
-        }
-        else if (format == OneWireTempDeviceTempFormat::Fahrenheit) {
-            tempVal = dTemp.getTempF(romid.bytes);
-            updateVal = (tempVal != DEVICE_DISCONNECTED_F);
+    void OneWireTempDevice::read(Drivers::OneWire_Bus& bus) {
+        float tempVal = Drivers::DS18B20::GetTempC(bus, romid.bytes);
+        bool updateVal = (tempVal != Drivers::DS18B20::DISCONNECTED_C);
+        if (format == OneWireTempDeviceTempFormat::Fahrenheit) {
+            tempVal = Drivers::DS18B20::CtoF(tempVal);
         }
         if (updateVal) {
             value = tempVal;
@@ -172,23 +167,19 @@ namespace DALHAL {
         JsonSchema::OneWireTempDeviceAtRoot::Extractors::Apply(context, this);
         uint32_t refreshMs = JsonSchema::CommonTime::refreshTimeGroupFieldsRequired.ExtractFrom(*(context.jsonObjItem)).toUInt();
         autoRefresh.SetRefreshTimeMs(refreshMs);
-        oneWire = new OneWire(pin);
-        dTemp = new DallasTemperature(oneWire);
-        dTemp->setWaitForConversion(false);
+        owBus = Drivers::OneWire_Bus::Open(pin);
     }
 
     OneWireTempDeviceAtRoot::~OneWireTempDeviceAtRoot() {
-        delete dTemp;
-        delete oneWire;
-        pinMode(pin, INPUT); // "free" the pin
+        delete owBus; // the pin becomes an input
     }
 
     void OneWireTempDeviceAtRoot::requestTemperatures() {
-        dTemp->requestTemperatures();
+        if (owBus) Drivers::DS18B20::RequestTemperatures(*owBus, false);
     }
 
     void OneWireTempDeviceAtRoot::readAll() {
-        read(*dTemp);
+        if (owBus) read(*owBus);
     }
 
     void OneWireTempDeviceAtRoot::loop() {

@@ -30,7 +30,7 @@
 #include "DALHAL_I2C_Master_DevicesRegistry.h"
 
 // Available I2C device types here
-#include <DALHAL/Devices/Display/SSD1306/DALHAL_Display_SSD1306.h>
+#include <DALHAL/Devices/Display/SSD1306/DALHAL_Display_SSD1306.h> // Adafruit_SSD1306, ESP-IDF: on ports/esp-idf/Wire
 #include <DALHAL/Devices/I2C_Master/Devices/PCF8574x/DALHAL_PCF8574x.h>
 
 

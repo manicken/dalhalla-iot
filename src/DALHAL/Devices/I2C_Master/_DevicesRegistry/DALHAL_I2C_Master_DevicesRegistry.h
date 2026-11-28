@@ -25,7 +25,7 @@
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>
 
-#include <Wire.h>
+#include <DALHAL/Drivers/I2C/DALHAL_I2C_Bus.h>
 
 #include <DALHAL/Core/Types/DALHAL_Registry.h>
 
@@ -136,8 +136,8 @@ namespace DALHAL {
     void describeI2CAddress(uint8_t addr, StringBuilderStreamer& sbs);
 
     struct I2C_Master_CreateFunctionContext : DeviceCreateContext {
-        TwoWire& wire;
-        I2C_Master_CreateFunctionContext(TwoWire& wire) : DeviceCreateContext(), wire(wire) {}
+        Drivers::I2C_Bus& bus; // the bus of the I2C_Master the device is on
+        I2C_Master_CreateFunctionContext(Drivers::I2C_Bus& bus) : DeviceCreateContext(), bus(bus) {}
     };
 
 }

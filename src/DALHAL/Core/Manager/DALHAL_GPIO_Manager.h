@@ -31,6 +31,7 @@
 
 #include <DALHAL/Core/Types/DALHAL_ZeroCopyString.h>
 #include <DALHAL/API/DALHAL_StringBuilderStreamer.h>
+#include <System/Platform/Platform.h> // DALHAL_BACKEND_* for DALHAL_GPIO_BITBANG
 
 /*
     this file is only intended to manage which functions that are assigned to a specific GPIO pin
@@ -52,7 +53,7 @@
 #define DALHAL_CMD_EXEC_GPIO_LIST_MODE_STRING   "string"
 #define DALHAL_CMD_EXEC_GPIO_LIST_MODE_HEX      "hex"
 #define DALHAL_CMD_EXEC_GPIO_LIST_MODE_BINARY   "binary"
-#define DALHAL_GPIO_MGR_PINFUNC_TYPE             uint16_t
+#define DALHAL_GPIO_MGR_PINFUNC_TYPE             uint32_t
 
 
 
@@ -71,7 +72,40 @@ namespace DALHAL {
            constexpr DALHAL_GPIO_MGR_PINFUNC_TYPE UNDERSIDE = 0x100;
            constexpr DALHAL_GPIO_MGR_PINFUNC_TYPE UARTFLASH = 0x200;
            constexpr DALHAL_GPIO_MGR_PINFUNC_TYPE JTAG = 0x400;
+
+           // ── protocols the pin can carry ──
+           // through the GPIO matrix (ESP32 family: almost any pin, in hardware) or in software (Arduino bitbang).
+           // A field asks for the protocol together with the direction of its signal, e.g. I2C|IN|OUT for SDA,
+           // UART|OUT for TX, UART|IN for RX, so an input only pin can be a RX but never a TX.
+           constexpr DALHAL_GPIO_MGR_PINFUNC_TYPE I2C = 0x800;
+           constexpr DALHAL_GPIO_MGR_PINFUNC_TYPE UART = 0x1000;
+           constexpr DALHAL_GPIO_MGR_PINFUNC_TYPE SPI = 0x2000;
+           constexpr DALHAL_GPIO_MGR_PINFUNC_TYPE PWM = 0x4000;    // LEDC on ESP32, analogWrite on ESP8266
+           constexpr DALHAL_GPIO_MGR_PINFUNC_TYPE PULSE = 0x8000;  // exact pulse timing: RMT on ESP32 (WS2812, 1-Wire, DHT, RF433, IR), bitbang on Arduino
+           constexpr DALHAL_GPIO_MGR_PINFUNC_TYPE TOUCH = 0x10000; // capacitive touch, fixed pins
+
+           // ── dedicated pins ──
+           // fixed hardware pins of a peripheral (IO MUX on ESP32, the only hardware pins on ESP8266): no GPIO matrix
+           // in between, so the highest data rates (e.g. SPI 80 MHz instead of 40 MHz). The cfg editor shows them, so
+           // they can be chosen on purpose; a pin with a dedicated function has the protocol bit above too.
+           // Which signal of the peripheral it is (VSPI_MOSI, U0TXD ...) is the hw name of the pin (gpio_pin::hw).
+           constexpr DALHAL_GPIO_MGR_PINFUNC_TYPE DED_I2C = 0x100000;
+           constexpr DALHAL_GPIO_MGR_PINFUNC_TYPE DED_UART = 0x200000;
+           constexpr DALHAL_GPIO_MGR_PINFUNC_TYPE DED_SPI = 0x400000;
+           constexpr DALHAL_GPIO_MGR_PINFUNC_TYPE DED_SDMMC = 0x800000;
         }
+
+// every protocol that the GPIO matrix of the ESP32 family can put on a pin (the direction is checked by IN/OUT)
+#define DALHAL_GPIO_MATRIX  (GPIO_manager::PinFunc::I2C | GPIO_manager::PinFunc::UART | GPIO_manager::PinFunc::SPI | GPIO_manager::PinFunc::PWM | GPIO_manager::PinFunc::PULSE)
+
+// "Arduino any gpio support": the protocols Arduino does in software on any pin (ESP8266: Wire, SoftwareSerial,
+// OneWire, DHT). Only the Arduino backend has these drivers, so it is on there and off on ESP-IDF, where only real
+// hardware support counts; define DALHAL_GPIO_NO_BITBANG to have the strict hardware rules on Arduino too.
+#if defined(DALHAL_BACKEND_ARDUINO) && !defined(DALHAL_GPIO_NO_BITBANG)
+#define DALHAL_GPIO_BITBANG  (GPIO_manager::PinFunc::I2C | GPIO_manager::PinFunc::UART | GPIO_manager::PinFunc::PULSE)
+#else
+#define DALHAL_GPIO_BITBANG  0
+#endif
 
         enum PinReservationType {
             FREE,
@@ -123,6 +157,7 @@ namespace DALHAL {
         typedef struct {
             int8_t pin; // int8 should be enought for most targets as that mean 127 pins
             DALHAL_GPIO_MGR_PINFUNC_TYPE func;
+            const char* hw; // the dedicated hardware signals of the pin (e.g. "VSPI_MOSI"), nullptr when none
         } gpio_pin;
 
         //std::string describePinFunctions(DALHAL_GPIO_MGR_PINFUNC_TYPE pinFuncMask);

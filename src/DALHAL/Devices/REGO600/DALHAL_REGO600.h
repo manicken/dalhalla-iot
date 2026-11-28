@@ -79,6 +79,7 @@ namespace DALHAL {
         uint32_t refreshTimeMs = 0;
         uint8_t rxPin = 0;
         uint8_t txPin = 0;
+        uint8_t uartPort = 0;
 
         /** this is only logical devices */
         Device** registerItems = nullptr;

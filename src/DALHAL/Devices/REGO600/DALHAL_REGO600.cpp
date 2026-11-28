@@ -134,6 +134,7 @@ namespace DALHAL {
     }
     HALOperationResult REGO600::readString_RequestWholeLCD_Function(Device* device, ZeroCopyString zcStrParameters, StringBuilderStreamer& sbs) {
         REGO600& self = static_cast<REGO600&>(*device);
+        if (self.rego600 == nullptr) { sbs.write_jsonString(F("error"), F("REGO600 is not started, see the log (UART port or items)")); return HALOperationResult::ExecutionFailed; }
         auto* ctx = new CommandCallbackByValue{sbs.GetCommandCallback()};
         
         if (!self.rego600->RequestWholeLCD(requestWholeLCD_Callback, ctx)) {
@@ -191,6 +192,7 @@ namespace DALHAL {
 
     HALOperationResult REGO600::readString_RequestRegisterValue_Function(Device* device, ZeroCopyString zcStrParameters, StringBuilderStreamer& sbs) {
         REGO600& self = static_cast<REGO600&>(*device);
+        if (self.rego600 == nullptr) { sbs.write_jsonString(F("error"), F("REGO600 is not started, see the log (UART port or items)")); return HALOperationResult::ExecutionFailed; }
         ZeroCopyString zcRegIndex = zcStrParameters.SplitOffHead('/');
         if (zcRegIndex.IsEmpty()) {
             GlobalLogger.Error(F("REGO600 RequestRegisterValue missing regIndex parameter"));
@@ -257,6 +259,7 @@ namespace DALHAL {
 
     HALOperationResult REGO600::writeString_WriteRegisterValue_Function(Device* device, const ZeroCopyString& zcStrParameters, StringBuilderStreamer& sbs) {
         REGO600& self = static_cast<REGO600&>(*device);
+        if (self.rego600 == nullptr) { sbs.write_jsonString(F("error"), F("REGO600 is not started, see the log (UART port or items)")); return HALOperationResult::ExecutionFailed; }
         ZeroCopyString zcCopy = zcStrParameters;
         ZeroCopyString zcRegIndex = zcCopy.SplitOffHead('/');
         ZeroCopyString zcValue = zcCopy.SplitOffHead('/');
@@ -374,6 +377,7 @@ namespace DALHAL {
 
     HALOperationResult REGO600::readString_RequestRamDump_Function(Device* device, ZeroCopyString zcStrParameters, StringBuilderStreamer& sbs) {
         REGO600& self = static_cast<REGO600&>(*device);
+        if (self.rego600 == nullptr) { sbs.write_jsonString(F("error"), F("REGO600 is not started, see the log (UART port or items)")); return HALOperationResult::ExecutionFailed; }
         ZeroCopyString zcRegIndex = zcStrParameters.SplitOffHead('/');
         if (zcRegIndex.IsEmpty()) {
             GlobalLogger.Error(F("REGO600 RequestRegisterValue missing regIndex parameter"));
@@ -421,6 +425,7 @@ namespace DALHAL {
 
     HALOperationResult REGO600::bracketOpWrite_WriteRegisterValue_Function(Device* device, const HALValue& subscriptValue, const HALValue& inValue) {
         REGO600& self = static_cast<REGO600&>(*device);
+        if (self.rego600 == nullptr) { return HALOperationResult::ExecutionFailed; }
 
         if (subscriptValue.getType() != HALValue::Type::UINT) {
             return HALOperationResult::InvalidArgument;
@@ -474,16 +479,17 @@ namespace DALHAL {
             }
             delete[] registerItems;
         }
-        pinMode(rxPin, INPUT); // input
-        pinMode(txPin, INPUT); // input
+        // the pins are released by the UART port (deleted with rego600)
     }
     void REGO600::begin() {
+        if (rego600 == nullptr) return; // no UART port or no items, logged by the extractor
         rego600->begin(); // this will initialize a first request
 #if HAS_REACTIVE_BEGIN(REGO600)
         triggerBegin();
 #endif
     }
     void REGO600::loop() {
+        if (rego600 == nullptr) return;
         rego600->loop();
 #if HAS_REACTIVE_CYCLE_COMPLETE(REGO600)
         if (rego600->RefreshLoopDone()) { // one hit flag check and clear if set

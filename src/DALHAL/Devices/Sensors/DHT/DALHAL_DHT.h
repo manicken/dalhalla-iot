@@ -26,7 +26,7 @@
 
 
 #include <ArduinoJson.h>
-#include <DHTesp.h>
+#include <DALHAL/Drivers/DHT/DALHAL_DHT_Sensor.h>
 
 #include <DALHAL/Core/Types/DALHAL_Registry.h>
 #include <DALHAL/Core/Types/DALHAL_Device.h>
@@ -68,16 +68,16 @@ namespace DALHAL {
         static HALOperationResult readTemperature(Device* context, HALValue &val);
         static HALOperationResult readHumidity(Device* context, HALValue &val);
 
-        DHTesp dht;
+        Drivers::DHT_Sensor* sensor = nullptr; // nullptr when the pin could not be set up (logged)
         uint8_t pin = 0;
-        TempAndHumidity data;
+        struct { float temperature = 0.0f; float humidity = 0.0f; } data;
         bool dataValid = false;
         uint32_t refreshTimeMs = DALHAL_TYPE_DHT_DEFAULT_REFRESHRATE_MS;
         uint32_t lastUpdateMs = 0;
         
     public:
         DHT(DeviceCreateContext& context);
-        ~DHT() override = default;
+        ~DHT() override;
 
         const Registry::DefineBase* GetRegistryDefine() override;
 

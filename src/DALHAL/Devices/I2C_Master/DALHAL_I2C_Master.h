@@ -26,7 +26,7 @@
 
 #include <string>
 #include <ArduinoJson.h>
-#include <Wire.h>
+#include <DALHAL/Drivers/I2C/DALHAL_I2C_Bus.h>
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>
 #include <DALHAL/Core/Types/DALHAL_Registry.h>
@@ -64,12 +64,13 @@ namespace DALHAL {
         static HALOperationResult list_devices(Device* device, ZeroCopyString zcParams, StringBuilderStreamer& sbs);
 
     private:
-        TwoWire* wire = nullptr;
+        Drivers::I2C_Bus* bus = nullptr; // nullptr when the port could not be opened (logged), then there are no devices
         Device** devices = nullptr;
         int deviceCount = 0;
 
         uint8_t sckpin = 0;
         uint8_t sdapin = 0;
+        uint8_t port = 0;
         uint32_t freq = 0;
 
     public:

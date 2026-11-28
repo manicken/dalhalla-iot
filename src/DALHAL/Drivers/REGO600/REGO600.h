@@ -29,6 +29,7 @@
 
 #include <DALHAL/Core/Types/DALHAL_Value.h>
 #include <DALHAL/API/DALHAL_StringBuilderStreamer.h>
+#include <DALHAL/Drivers/UART/DALHAL_UART_Port.h>
 
 #include "REGO600_CommandID.h"
 #include "REGO600_ErrorReport.h"
@@ -43,22 +44,7 @@
 #define REGO600_UART_TX_CHKSUM_END_INDEX (REGO600_UART_TX_BUFFER_SIZE-1)
 #define REGO600_UART_RX_BUFFER_SIZE 42 // 42 is the max rx size from REGO600
 
-#if defined(ESP32) && defined(seeed_xiao_esp32c3)
-#define REGO600_UART_TO_USE Serial
-#define REGO600_UART_TYPE HWCDC
-#elif defined(ESP32) && (defined(waveshare_esp32c3_zero) || defined(waveshare_esp32c6_zero))
-#define REGO600_UART_TO_USE Serial1
-#define REGO600_UART_TYPE HardwareSerial
-#elif defined(ESP32)
-#define REGO600_UART_TO_USE Serial2
-#define REGO600_UART_TYPE HardwareSerial
-#elif defined(ESP8266)
-#define REGO600_UART_TO_USE Serial
-#define REGO600_UART_TYPE HardwareSerial
-#elif defined(_WIN32) || defined(__linux__)
-#define REGO600_UART_TO_USE Serial
-#define REGO600_UART_TYPE HardwareSerial
-#endif
+#define REGO600_UART_BAUD 19200 // 8N1
 
 // 240-270mS is the measured range so 300mS would be safe
 // note this is while the REGO600 is in "on" state
@@ -93,7 +79,8 @@ namespace Drivers {
 
             REGO600Driver() = delete;
             REGO600Driver(REGO600Driver&) = delete;
-            REGO600Driver(int8_t rxPin, int8_t txPin, Request** refreshLoopList, int refreshLoopCount, uint32_t refreshTimeMs, unsigned long requestDelayMs);
+            /** takes over the uart (an opened Drivers::UART_Port, REGO600_UART_BAUD), it is closed by the destructor */
+            REGO600Driver(::Drivers::UART_Port* uart, Request** refreshLoopList, int refreshLoopCount, uint32_t refreshTimeMs, unsigned long requestDelayMs);
             ~REGO600Driver();
             void begin();
             void loop();
@@ -122,6 +109,7 @@ namespace Drivers {
             void RxDone_FrontPanelLeds();
             void RxDone_OneTime();
             
+            ::Drivers::UART_Port* const uart;
             uint8_t uartTxBuffer[REGO600_UART_TX_BUFFER_SIZE]; 
             uint8_t uartRxBuffer[REGO600_UART_RX_BUFFER_SIZE];
             size_t uartRxBufferIndex = 0;
@@ -183,7 +171,7 @@ namespace Drivers {
             void RefreshLoop_SendCurrent();
             void RefreshLoop_Continue();
 
-            static void FlushCleanUARTRxBuffer(REGO600_UART_TYPE& uart, size_t maxDrains = 100);
+            static void FlushCleanUARTRxBuffer(::Drivers::UART_Port& uart, size_t maxDrains = 100);
 
         };
     }

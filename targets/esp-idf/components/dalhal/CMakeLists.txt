@@ -17,6 +17,18 @@ set(DALHAL_SRC_DIRS
     src/DALHAL/Devices/HomeAssistant
     src/DALHAL/Devices/Actuators
     src/DALHAL/Devices/RF433
+    src/DALHAL/Devices/I2C_Master
+    src/DALHAL/Drivers/I2C
+    src/DALHAL/Devices/REGO600
+    src/DALHAL/Drivers/REGO600
+    src/DALHAL/Drivers/UART
+    src/DALHAL/Devices/Sensors/OneWireTemp
+    src/DALHAL/Drivers/OneWire
+    src/DALHAL/Devices/Sensors/DHT
+    src/DALHAL/Drivers/DHT
+    src/DALHAL/Devices/Lights/WS2812
+    src/DALHAL/Drivers/WS2812
+    src/DALHAL/Devices/Display
     src/DALHAL/Devices/_Registry
     src/DALHAL/Devices/Template
     src/Scheduler
@@ -51,6 +63,15 @@ list(APPEND DALHAL_SRCS
     "${REPO_ROOT}/lib/PubSubClient/src/PubSubClient_ErrorStrings.cpp"
     "${LIBDEPS}/Time/Time.cpp"
     "${LIBDEPS}/TimeAlarms/TimeAlarms.cpp"
+    # WS2812FX with its effects, on Adafruit_NeoPixel; the pixel output (espShow) is Drivers/WS2812 on the
+    # ESP-IDF RMT driver, the library's esp.c (Arduino RMT HAL) is not built
+    "${LIBDEPS}/Adafruit NeoPixel/Adafruit_NeoPixel.cpp"
+    "${LIBDEPS}/WS2812FX/src/WS2812FX.cpp"
+    "${LIBDEPS}/WS2812FX/src/modes.cpp"
+    "${LIBDEPS}/WS2812FX/src/modes_funcs.cpp"
+    # SSD1306 display: Adafruit_GFX (drawing, fonts) + Adafruit_SSD1306 on ports/esp-idf/Wire (Drivers::I2C_Bus)
+    "${LIBDEPS}/Adafruit GFX Library/Adafruit_GFX.cpp"
+    "${LIBDEPS}/Adafruit SSD1306/Adafruit_SSD1306.cpp"
 )
 
 # ports/common + ports/esp-idf provide the Arduino core subset, each folder is a header root
@@ -64,6 +85,10 @@ idf_component_register(
         "${LIBDEPS}/ArduinoJson/src"
         "${LIBDEPS}/Time"
         "${LIBDEPS}/TimeAlarms"
+        "${LIBDEPS}/Adafruit NeoPixel"
+        "${LIBDEPS}/WS2812FX/src"
+        "${LIBDEPS}/Adafruit GFX Library"
+        "${LIBDEPS}/Adafruit SSD1306"
         "${REPO_ROOT}/lib/PubSubClient/src"
     REQUIRES driver esp_timer esp_system freertos lwip esp_wifi esp_netif esp_event nvs_flash esp_http_server app_update esp_partition spi_flash
 )
@@ -83,6 +108,27 @@ if(NOT DALHAL_BOARD)
 endif()
 target_compile_definitions(${COMPONENT_LIB} PUBLIC ESP32 ${DALHAL_BOARD})
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-unused-variable -Wno-unused-function)
+
+# Adafruit_NeoPixel / WS2812FX: Adafruit_NeoPixel.h includes Arduino.h only when ARDUINO is defined (not on this
+# backend) and tests ESP_IDF_VERSION, so the library files get both headers forced in (DALHAL_NeoPixel_Prelude.h).
+# Its destructor releases the output (shows 0 bytes -> Drivers/WS2812 gives the RMT channel back) only under
+# ARDUINO_ARCH_ESP32, Adafruit_NeoPixel.cpp is the only file that gets it.
+set(NEOPIXEL_LIB_SRCS
+    "${LIBDEPS}/Adafruit NeoPixel/Adafruit_NeoPixel.cpp"
+    "${LIBDEPS}/WS2812FX/src/WS2812FX.cpp"
+    "${LIBDEPS}/WS2812FX/src/modes.cpp"
+    "${LIBDEPS}/WS2812FX/src/modes_funcs.cpp"
+)
+set_source_files_properties(${NEOPIXEL_LIB_SRCS} PROPERTIES COMPILE_OPTIONS "-include;${REPO_ROOT}/src/DALHAL/Drivers/WS2812/DALHAL_NeoPixel_Prelude.h")
+set_source_files_properties("${LIBDEPS}/Adafruit NeoPixel/Adafruit_NeoPixel.cpp" PROPERTIES COMPILE_DEFINITIONS ARDUINO_ARCH_ESP32)
+# Adafruit_GFX / Adafruit_SSD1306: they expect an Arduino core, see DALHAL_Adafruit_SSD1306.h (forced in, lib mode)
+set(ADAFRUIT_GFX_LIB_SRCS
+    "${LIBDEPS}/Adafruit GFX Library/Adafruit_GFX.cpp"
+    "${LIBDEPS}/Adafruit SSD1306/Adafruit_SSD1306.cpp"
+)
+set_source_files_properties(${ADAFRUIT_GFX_LIB_SRCS} PROPERTIES
+    COMPILE_OPTIONS "-include;${REPO_ROOT}/src/DALHAL/Devices/Display/SSD1306/DALHAL_Adafruit_SSD1306.h"
+    COMPILE_DEFINITIONS DALHAL_ADAFRUIT_LIB_SOURCE)
 
 # FrontendFiles/Generated from FrontendFiles/www (the same generator as the PlatformIO and PC builds),
 # only rewrites the header when www/ changed

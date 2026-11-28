@@ -31,9 +31,7 @@
 #include "DALHAL_Display_SSD1306_Element.h"
 
 // Display
-#include <Wire.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
+#include "DALHAL_Adafruit_SSD1306.h" // Adafruit_GFX + Adafruit_SSD1306 (ESP-IDF: see there)
 #include <DALHAL/Devices/I2C_Master/_DevicesRegistry/DALHAL_I2C_Master_DevicesRegistry.h>
 #include <DALHAL/Core/Types/DALHAL_Registry.h>
 

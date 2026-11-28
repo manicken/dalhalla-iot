@@ -75,7 +75,7 @@ namespace DALHAL {
         EmptyFunctionTable<FunctionTypes::WriteString>,
     };
     
-    PCF8574x::PCF8574x(I2C_Master_CreateFunctionContext& context) : PCF8574x_DeviceBase(context.deviceType), wire(context.wire) {
+    PCF8574x::PCF8574x(I2C_Master_CreateFunctionContext& context) : PCF8574x_DeviceBase(context.deviceType), bus(context.bus) {
         JsonSchema::PCF8574x::Extractors::Apply(context, this);
     }
 
@@ -98,9 +98,9 @@ namespace DALHAL {
     HALOperationResult PCF8574x::HALValue_primary_read(Device* device, HALValue& val) {
         PCF8574x& self = static_cast<PCF8574x&>(*device);
 
-        uint8_t received = self.wire.requestFrom(self.addr, (uint8_t)1);
-        if (received == 0) return HALOperationResult::ExecutionFailed;
-        val = (uint32_t)self.wire.read();
+        uint8_t data = 0;
+        if (self.bus.Read(self.addr, &data, 1) != 1) return HALOperationResult::ExecutionFailed;
+        val = (uint32_t)data;
 #if HAS_REACTIVE_READ(I2C_DEVICE_PCF8574X)
         self.triggerRead();
 #endif
@@ -110,10 +110,8 @@ namespace DALHAL {
         PCF8574x& self = static_cast<PCF8574x&>(*device);
 
         if (val.isNaN()) return HALOperationResult::WriteValueNaN;
-        self.wire.beginTransmission(self.addr);
-        self.wire.write(val.toUInt());
-        uint8_t res = self.wire.endTransmission(true);
-        if (res != 0) {
+        const uint8_t data = (uint8_t)val.toUInt();
+        if (self.bus.Write(self.addr, &data, 1) == false) {
             // todo maybe log to global logger
             return HALOperationResult::ExecutionFailed;
         }

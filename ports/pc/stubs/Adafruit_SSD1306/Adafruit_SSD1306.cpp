@@ -1,7 +1,7 @@
 #include "Adafruit_SSD1306.h"
 #include <iostream>
 
-Adafruit_SSD1306::Adafruit_SSD1306(int8_t w, int8_t h, void* wire, int8_t rst)
+Adafruit_SSD1306::Adafruit_SSD1306(int8_t w, int8_t h, void* wire, int8_t rst, uint32_t, uint32_t)
     : _width(w), _height(h), _wireInterface(wire), _resetPin(rst) {}
 
 bool Adafruit_SSD1306::begin(uint8_t vcc, uint8_t i2caddr, bool reset) {

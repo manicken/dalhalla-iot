@@ -46,10 +46,12 @@ namespace DALHAL {
 
         namespace REGO600 {
 
-            constexpr SchemaHardwarePin rxpinField = {"rxpin", FieldPolicy::Required, (GPIO_manager::PinFunc::IN)};
-            constexpr SchemaHardwarePin txpinField = {"txpin", FieldPolicy::Required, (GPIO_manager::PinFunc::OUT)};
+            constexpr SchemaHardwarePin rxpinField = {"rxpin", FieldPolicy::Required, (GPIO_manager::PinFunc::UART | GPIO_manager::PinFunc::IN)};
+            constexpr SchemaHardwarePin txpinField = {"txpin", FieldPolicy::Required, (GPIO_manager::PinFunc::UART | GPIO_manager::PinFunc::OUT)};
 
-            constexpr SchemaUInt requestDelayMsField = {"requestDelayMs", FieldPolicy::Optional, (uint32_t)0, (uint32_t)0, (uint32_t)10};
+            constexpr SchemaUInt uartField = {"uart", FieldPolicy::Optional, (uint32_t)0, (uint32_t)(DALHAL_UART_PORT_COUNT - 1), (uint32_t)DALHAL_UART_DEFAULT_PORT}; // the UART port (min, max, default)
+
+            constexpr SchemaUInt requestDelayMsField= {"requestDelayMs", FieldPolicy::Optional, (uint32_t)0, (uint32_t)0, (uint32_t)10};
 
             constexpr SchemaArrayOfObjects itemsField = {
                 "items", 
@@ -64,6 +66,7 @@ namespace DALHAL {
                 &CommonBase::disabled_type_uidreq_note_group, // DALHAL_CommonSchemas_Base
                 &rxpinField,
                 &txpinField,
+                &uartField,
                 &requestDelayMsField,
                 &CommonTime::refreshTimeGroupFieldsRequired,
                 &itemsField,
@@ -83,6 +86,7 @@ namespace DALHAL {
                 out->uid = encodeUID(JsonSchema::CommonBase::uidFieldRequired.ExtractFrom(*(context.jsonObjItem)));
                 out->rxPin = JsonSchema::REGO600::rxpinField.ExtractFrom(*(context.jsonObjItem));
                 out->txPin = JsonSchema::REGO600::txpinField.ExtractFrom(*(context.jsonObjItem));
+                out->uartPort = JsonSchema::REGO600::uartField.ExtractFrom(*(context.jsonObjItem));
 
                 const JsonArray items = JsonSchema::REGO600::itemsField.GetValidatedJsonArray(*(context.jsonObjItem));
                 int itemCount = items.size();
@@ -132,7 +136,12 @@ namespace DALHAL {
 
                 unsigned long requestDelayMs = JsonSchema::REGO600::requestDelayMsField.ExtractFrom(*(context.jsonObjItem));
                 
-                out->rego600 = new Drivers::REGO600::REGO600Driver(out->rxPin, out->txPin, out->requestList, out->registerItemCount, out->refreshTimeMs, requestDelayMs);
+                Drivers::UART_Port* uart = Drivers::UART_Port::Open(out->uartPort, out->rxPin, out->txPin, REGO600_UART_BAUD);
+                if (uart == nullptr) { // the reason is logged by Open
+                    GlobalLogger.Error(F("REGO600 has no UART port, it is not started"));
+                    return;
+                }
+                out->rego600 = new Drivers::REGO600::REGO600Driver(uart, out->requestList, out->registerItemCount, out->refreshTimeMs, requestDelayMs);
             }
 
         }

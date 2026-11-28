@@ -28,7 +28,7 @@
 
 #include <string>
 #include <ArduinoJson.h>
-#include <Wire.h>
+#include <DALHAL/Drivers/I2C/DALHAL_I2C_Bus.h>
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>
 
@@ -67,7 +67,7 @@ namespace DALHAL {
         uint8_t addr = 0;
         int8_t intPin = -1; // -1 (negative value mean unused)
         uint8_t intPinPrevState = 1;
-        TwoWire& wire;
+        Drivers::I2C_Bus& bus;
 
     public:
         PCF8574x(I2C_Master_CreateFunctionContext& context);

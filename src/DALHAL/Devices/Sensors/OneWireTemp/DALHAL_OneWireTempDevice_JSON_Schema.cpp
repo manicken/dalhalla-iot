@@ -89,7 +89,7 @@ namespace DALHAL {
                 &CommonTime::refreshTimeGroupFieldsRequired, // required for now as this device need to run refresh in background
                                                 // if it should not depend on automatic refresh, it do need a cmd that start a conversion
                                                 // that then emit a reactive event when the convertion is done
-                &CommonPins::InputOutputPinField,
+                &CommonPins::PulseInputOutputPinField,
                 &OneWireTempDevice::romIdField,
                 nullptr,
             };
@@ -105,7 +105,7 @@ namespace DALHAL {
 
             void Extractors::Apply(DALHAL::DeviceCreateContext& context, DALHAL::OneWireTempDeviceAtRoot* out) {
                 const JsonVariant& jsonObj = *(context.jsonObjItem);
-                out->pin = JsonSchema::CommonPins::InputOutputPinField.ExtractFrom(jsonObj);
+                out->pin = JsonSchema::CommonPins::PulseInputOutputPinField.ExtractFrom(jsonObj);
             }
 
         }

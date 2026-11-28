@@ -36,6 +36,9 @@
 #include "freertos/task.h"
 #include "esp_timer.h"
 #include "esp_rom_sys.h"
+#include "esp_random.h"
+#include <algorithm> // std::min/max
+#include <cstdlib>   // ::random() (no arguments), the overloads below are the Arduino ones
 
 // ---------------- time ----------------
 
@@ -45,6 +48,18 @@ inline void delay(unsigned long ms) { vTaskDelay(pdMS_TO_TICKS(ms)); }
 inline void delayMicroseconds(unsigned int us) { esp_rom_delay_us(us); }
 /** like the Arduino core: gives other tasks of the same priority a chance to run */
 inline void yield() { vPortYield(); }
+
+// ---------------- math / random (as the Arduino ESP32 core) ----------------
+
+using std::min;
+using std::max;
+
+/** 0 .. howbig-1, from the hardware random generator (esp_random, as the Arduino ESP32 core) */
+inline long random(long howbig) { return howbig <= 0 ? 0 : (long)(esp_random() % (uint32_t)howbig); }
+/** howsmall .. howbig-1 */
+inline long random(long howsmall, long howbig) { return howsmall >= howbig ? howsmall : random(howbig - howsmall) + howsmall; }
+/** esp_random is hardware random, nothing to seed */
+inline void randomSeed(unsigned long) {}
 
 // ---------------- GPIO ----------------
 

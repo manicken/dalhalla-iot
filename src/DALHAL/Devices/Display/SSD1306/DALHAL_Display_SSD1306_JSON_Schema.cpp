@@ -23,9 +23,9 @@
 
 #include "DALHAL_Display_SSD1306_JSON_Schema.h"
 
-#include <Wire.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
+#include "DALHAL_Adafruit_SSD1306.h"
+#include <string>
+#include <DALHAL/Support/DALHAL_Logger.h>
 #include <DALHAL/Devices/I2C_Master/_DevicesRegistry/DALHAL_I2C_Master_DevicesRegistry.h>
 
 #include <DALHAL/Core/JsonConfig/Types/Base/DALHAL_JSON_Schema_TypeBase.h>
@@ -87,7 +87,9 @@ namespace DALHAL {
                 uint8_t addr = static_cast<uint8_t>(std::strtoul(addrStr, nullptr, 16));
                 uint8_t textSize = JsonSchema::Display_SSD1306::textsizeField.ExtractFrom(*(context.jsonObjItem));
 
-                out->display = new Adafruit_SSD1306(width, height, &(context.wire), -1); // -1 = no reset pin
+                // -1 = no reset pin; 400 kHz while the display is written (Adafruit's default), then back to the bus
+                // clock (Adafruit's default is 100 kHz, which overwrote the I2C freq of the cfg and #speed)
+                out->display = new Adafruit_SSD1306(width, height, context.bus.Wire(), -1, 400000UL, context.bus.Freq());
                 
                 delay(200);
                 if (out->display->begin(SSD1306_SWITCHCAPVCC, addr))
@@ -98,6 +100,11 @@ namespace DALHAL {
                     out->display->setCursor(0,0);
                     //display.println(F("Hello ESP32!"));
                     out->display->display(); // <--- push buffer to screen
+                }
+                else
+                {
+                    // no answer on the address, or the frame buffer could not be allocated (width * height / 8 bytes)
+                    GlobalLogger.Error(F("SSD1306 did not start (no answer or no memory), address: "), std::to_string(addr).c_str());
                 }
 
                 const JsonArray& items = JsonSchema::Display_SSD1306::itemsField.GetValidatedJsonArray(*(context.jsonObjItem));

@@ -49,6 +49,12 @@ namespace DALHAL {
             extern const SchemaHardwarePin OutputPinField;
             /** defines a input/output pin field named 'pin' */
             extern const SchemaHardwarePin InputOutputPinField;
+            /** a required output pin 'pin' with PWM (LEDC on ESP32, analogWrite on ESP8266) */
+            extern const SchemaHardwarePin PwmOutputPinField;
+            /** a required output pin 'pin' with exact pulse timing (RMT on ESP32, bitbang on Arduino), e.g. WS2812, RF433 */
+            extern const SchemaHardwarePin PulseOutputPinField;
+            /** a required input/output pin 'pin' with exact pulse timing, e.g. 1-Wire, DHT */
+            extern const SchemaHardwarePin PulseInputOutputPinField;
 
             extern const JsonObjectSchema InputPinScheme;
             extern const JsonObjectSchema OutputPinScheme;

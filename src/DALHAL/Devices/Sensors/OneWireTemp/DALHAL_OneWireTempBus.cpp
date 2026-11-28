@@ -101,22 +101,19 @@ namespace DALHAL {
             delete[] devices;
             devices = nullptr;
         }
-        delete dTemp;
-        delete oneWire;
-        
-        pinMode(pin, INPUT); // "free" the pin
+        delete owBus; // the pin becomes an input
     }
 
     void OneWireTempBus::requestTemperatures()
     {
-        dTemp->requestTemperatures();
+        if (owBus) Drivers::DS18B20::RequestTemperatures(*owBus, false);
     }
 
     void OneWireTempBus::readAll()
     {
         for (int i=0;i<deviceCount;i++) {
             OneWireTempDevice* device = static_cast<OneWireTempDevice*>(devices[i]); // cast for fast exec not using vtable lockup
-            device->read(*dTemp);
+            if (owBus) device->read(*owBus);
         }
 #if HAS_REACTIVE_CYCLE_COMPLETE(ONE_WIRE_TEMP_BUS)
         triggerCycleComplete();
@@ -164,19 +161,17 @@ namespace DALHAL {
         sbs.write_jsonMemberStart(F("items"));
         sbs.write_json_array_begin();
         
-        if (printTemp) {
-            dTemp->setWaitForConversion(true);
-            dTemp->requestTemperatures();
-            dTemp->setWaitForConversion(false);
+        if (owBus == nullptr) done = 1; // no bus: an empty list
+        else if (printTemp) {
+            Drivers::DS18B20::RequestTemperatures(*owBus, true); // waits until the conversion is done
         }
-        
-        oneWire->reset_search();
+
+        if (owBus) owBus->ResetSearch();
         while(!done)
         {
-            if (oneWire->search(addr.bytes) != 1)
+            if (!owBus->Search(addr.bytes))
             {
-                
-                oneWire->reset_search();
+                owBus->ResetSearch();
                 done = 1;
             }
             else
@@ -197,8 +192,9 @@ namespace DALHAL {
                 sbs.write_doublequote();
                 
                 if (printTemp) {
-                    sbs.write_json_value_separator(); sbs.write_jsonNumber(F("tempC"), dTemp->getTempC(addr.bytes));
-                    sbs.write_json_value_separator(); sbs.write_jsonNumber(F("tempF"), dTemp->getTempF(addr.bytes));
+                    float tempC = Drivers::DS18B20::GetTempC(*owBus, addr.bytes);
+                    sbs.write_json_value_separator(); sbs.write_jsonNumber(F("tempC"), tempC);
+                    sbs.write_json_value_separator(); sbs.write_jsonNumber(F("tempF"), Drivers::DS18B20::CtoF(tempC));
                 }
                 sbs.write_json_object_end();
             }

@@ -33,14 +33,13 @@
 
 #include <DALHAL/API/DALHAL_StringBuilderStreamer.h>
 
-#include <DHTesp.h>
 #include "DALHAL_DHT.h"
 
 // DHT models
 #define DALHAL_TYPE_DHT_MODEL_DHT11       "DHT11"
 #define DALHAL_TYPE_DHT_MODEL_DHT22       "DHT22"
 #define DALHAL_TYPE_DHT_MODEL_AM2302      "AM2302"
-#define DALHAL_TYPE_DHT_MODEL_RHT03       "RTH03"
+#define DALHAL_TYPE_DHT_MODEL_RHT03       "RHT03"
 
 namespace DALHAL {
 
@@ -50,16 +49,16 @@ namespace DALHAL {
 
             struct ModelItem {
                 const char* name;
-                DHTesp::DHT_MODEL_t model;
+                Drivers::DHT_Sensor::Model model;
             };
 
-            constexpr ModelItem notFoundItem = {nullptr, DHTesp::DHT_MODEL_t::AUTO_DETECT};
+            constexpr ModelItem notFoundItem = {nullptr, Drivers::DHT_Sensor::Model::DHT11}; // not used: the model is validated
 
             constexpr ModelItem modelsTable[] = {
-                {DALHAL_TYPE_DHT_MODEL_DHT11, DHTesp::DHT_MODEL_t::DHT11},
-                {DALHAL_TYPE_DHT_MODEL_DHT22, DHTesp::DHT_MODEL_t::DHT22},
-                {DALHAL_TYPE_DHT_MODEL_AM2302, DHTesp::DHT_MODEL_t::AM2302},
-                {DALHAL_TYPE_DHT_MODEL_RHT03, DHTesp::DHT_MODEL_t::RHT03},
+                {DALHAL_TYPE_DHT_MODEL_DHT11, Drivers::DHT_Sensor::Model::DHT11},
+                {DALHAL_TYPE_DHT_MODEL_DHT22, Drivers::DHT_Sensor::Model::DHT22},
+                {DALHAL_TYPE_DHT_MODEL_AM2302, Drivers::DHT_Sensor::Model::DHT22}, // the same protocol
+                {DALHAL_TYPE_DHT_MODEL_RHT03, Drivers::DHT_Sensor::Model::DHT22},
             };
             constexpr size_t modelsTable_size = sizeof(modelsTable)/sizeof(modelsTable[0]);
 
@@ -98,7 +97,7 @@ namespace DALHAL {
                 &CommonBase::disabled_type_uidreq_note_group, // DALHAL_CommonSchemas_Base
                 &modelField,
                 &CommonTime::refreshTimeGroupFieldsRequired,
-                &CommonPins::InputOutputPinField,
+                &CommonPins::PulseInputOutputPinField,
                 nullptr,
             };
 
@@ -115,12 +114,12 @@ namespace DALHAL {
                 const JsonVariant& jsonObj = *(context.jsonObjItem);
                 
                 out->uid = encodeUID(JsonSchema::CommonBase::uidFieldRequired.ExtractFrom(jsonObj));
-                out->pin = JsonSchema::CommonPins::InputOutputPinField.ExtractFrom(jsonObj);
+                out->pin = JsonSchema::CommonPins::PulseInputOutputPinField.ExtractFrom(jsonObj);
                 out->refreshTimeMs = JsonSchema::CommonTime::refreshTimeGroupFieldsRequired.ExtractFrom(jsonObj).toUInt();
                 
                 const char* modelStr = JsonSchema::DHT::modelField.ExtractFrom(jsonObj);
                 const ModelItem& def = GetModel(modelStr);
-                out->dht.setup(out->pin, def.model);
+                out->sensor = Drivers::DHT_Sensor::Open(out->pin, def.model);
             }
             
         }

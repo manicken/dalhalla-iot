@@ -85,7 +85,7 @@ namespace DALHAL {
 
             constexpr const SchemaTypeBase* fields[] = {
                 &CommonBase::disabled_type_uidreq_note_group, // DALHAL_CommonSchemas_Base
-                &CommonPins::OutputPinField,
+                &CommonPins::PwmOutputPinField,
                 &chField,
                 &minPulseLengthField, // actually pulse length cfg fields are individually optional
                 &maxPulseLengthField,
@@ -126,7 +126,7 @@ namespace DALHAL {
 
             void Extractors::Apply(const DALHAL::DeviceCreateContext& context, DALHAL::PWM_Servo* out) {
                 out->uid = encodeUID(JsonSchema::CommonBase::uidFieldRequired.ExtractFrom(*(context.jsonObjItem)));
-                out->pin = JsonSchema::CommonPins::OutputPinField.ExtractFrom(*(context.jsonObjItem));
+                out->pin = JsonSchema::CommonPins::PwmOutputPinField.ExtractFrom(*(context.jsonObjItem));
                 out->pwmChannel = (uint8_t)JsonSchema::PWM_Servo::chField.ExtractFrom(*(context.jsonObjItem));
 
                 out->minPulseLength = JsonSchema::PWM_Servo::minPulseLengthField.ExtractFrom(*(context.jsonObjItem));

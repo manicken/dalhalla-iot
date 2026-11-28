@@ -35,6 +35,9 @@ namespace DALHAL {
         namespace CommonPins {
         
             constexpr SchemaHardwarePin InputOutputPinField = { DALHAL_COMMON_CFG_NAME_PIN, FieldPolicy::Required, (GPIO_manager::PinFunc::IN | GPIO_manager::PinFunc::OUT) };
+            constexpr SchemaHardwarePin PwmOutputPinField = { DALHAL_COMMON_CFG_NAME_PIN, FieldPolicy::Required, (GPIO_manager::PinFunc::PWM | GPIO_manager::PinFunc::OUT) };
+            constexpr SchemaHardwarePin PulseOutputPinField = { DALHAL_COMMON_CFG_NAME_PIN, FieldPolicy::Required, (GPIO_manager::PinFunc::PULSE | GPIO_manager::PinFunc::OUT) };
+            constexpr SchemaHardwarePin PulseInputOutputPinField = { DALHAL_COMMON_CFG_NAME_PIN, FieldPolicy::Required, (GPIO_manager::PinFunc::PULSE | GPIO_manager::PinFunc::IN | GPIO_manager::PinFunc::OUT) };
 
 
             constexpr SchemaHardwarePin InputPinField = { DALHAL_COMMON_CFG_NAME_PIN, FieldPolicy::Required, (GPIO_manager::PinFunc::IN), offsetof(JsonSchema::PinConfig, pin) };

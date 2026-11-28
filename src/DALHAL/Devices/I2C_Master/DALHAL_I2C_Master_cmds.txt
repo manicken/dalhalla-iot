@@ -21,24 +21,18 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-scan list all i2c devices connected to the bus, the output format is in json
-read/json/<i2c_bus_uid>/list
+the function name comes after # (hal/read/string/<uid>#<function>/<parameters>), ?<uid> lists the functions
 
-write 3 bytes to i2c device @ adress 0x38:
-write/string/<i2c_bus_uid>/raw/0x38/3/0x01/0x02/0x03
+scan the bus: every address that answers, with the device types that can have that address, as a json object
+hal/read/string/<i2c_bus_uid>#list
+  -> {"items":{"0x38":"PCF8574x","0x3C":"SSD1306,PCF8574x"}}
 
-write 3 bytes to i2c device @ adress 0x38 and then read 4 bytes:
-write/string/<i2c_bus_uid>/raw/0x38/3/0x01/0x02/0x03/4
+read 3 bytes from the i2c device @ address 0x38
+hal/read/string/<i2c_bus_uid>#raw/0x38/3
+  -> {"items":["0xFF","0xFF","0xFF"]}
 
-read 3 bytes from i2c device @ adress 0x38
-read/string/<i2c_bus_uid>/raw/0x38/3
+write 3 bytes to the i2c device @ address 0x38 (one transfer)
+hal/write/string/<i2c_bus_uid>#raw/0x38/3/0x01/0x02/0x03
 
-
-0x38/
-3/0x01/0x02/0x03
-
-0x38/
-3/0x01/0x02/0x03/4
-
-0x38/
-3
+set the clock (Hz), e.g. 400 kHz fast mode
+hal/write/string/<i2c_bus_uid>#speed/400000

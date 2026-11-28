@@ -32,6 +32,11 @@
 
 #include <DALHAL/Core/Types/DALHAL_DeviceFunctionTable.h>
 
+#include <Arduino.h> // Adafruit_NeoPixel.h includes it only when ARDUINO is defined (not on ESP-IDF)
+#include <System/Platform/Platform.h>
+#if defined(DALHAL_BACKEND_ESPIDF)
+#include <esp_idf_version.h> // Adafruit_NeoPixel.h tests ESP_IDF_VERSION
+#endif
 #include <WS2812FX.h>
 
 #include <DALHAL/Core/Reactive/DALHAL_ReactiveConfig.h>
@@ -73,11 +78,11 @@ namespace DALHAL {
         static HALOperationResult writeFxSpeed(Device* context, const HALValue& val);
 
     public:
-        WS2812FX* ws2812fx; // need to be public
+        WS2812FX* ws2812fx = nullptr; // need to be public
 
     public:
         WS2812(DeviceCreateContext& context);
-        ~WS2812() override = default;
+        ~WS2812() override;
 
         const Registry::DefineBase* GetRegistryDefine() override;
 

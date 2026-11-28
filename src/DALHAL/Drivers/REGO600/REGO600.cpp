@@ -155,7 +155,8 @@ namespace Drivers {
         //  ██   ██ ██      ██    ██ ██    ██ ██    ██ ████  ██ ████  ██ 
         //  ██   ██ ███████  ██████   ██████   ██████   ██████   ██████  
 
-        REGO600Driver::REGO600Driver(int8_t rxPin, int8_t txPin, Request** refreshLoopList, int refreshLoopCount, uint32_t refreshTimeMs, unsigned long requestDelayMs) : 
+        REGO600Driver::REGO600Driver(::Drivers::UART_Port* uart, Request** refreshLoopList, int refreshLoopCount, uint32_t refreshTimeMs, unsigned long requestDelayMs) :
+            uart(uart),
             refreshLoopList(refreshLoopList), 
             refreshLoopCount(refreshLoopCount),
             refreshTimeMs(refreshTimeMs)
@@ -173,13 +174,6 @@ namespace Drivers {
             pendingRequestDelayMs = requestDelayMs;
 
             uartTxBuffer[0] = 0x81; // constant
-            #if defined(ESP32) && !defined(seeed_xiao_esp32c3)
-            REGO600_UART_TO_USE.begin(19200, SERIAL_8N1, rxPin, txPin); // Set correct RX/TX pins for UART
-        #elif defined(ESP8266)
-            REGO600_UART_TO_USE.begin(19200, SERIAL_8N1); // note on esp8266 pins are not reconfigurable
-        #elif defined(seeed_xiao_esp32c3)
-            REGO600_UART_TO_USE.begin(19200);
-        #endif
         }
 
         REGO600Driver::~REGO600Driver() {
@@ -187,14 +181,13 @@ namespace Drivers {
                 delete[] readLCD_Text;
             if (ramDumpBytes != nullptr)
                 delete[] ramDumpBytes;
-            REGO600_UART_TO_USE.flush();
-            REGO600_UART_TO_USE.end(); // free up the UART hardware and release TX/RX pins for other use
+            delete uart; // waits for the last bytes, frees the UART port and releases the TX/RX pins for other use
             // special note here
             // Request* const* refreshLoopList; is deleted outside of this class
         }
 
         void REGO600Driver::begin() {
-            FlushCleanUARTRxBuffer(REGO600_UART_TO_USE, 260); // failsafe and also a quick way to determine if there are any hardware problems (it gets logged to GlobalLogger)
+            FlushCleanUARTRxBuffer(*uart, 260);// failsafe and also a quick way to determine if there are any hardware problems (it gets logged to GlobalLogger)
             RefreshLoop_Restart();
         }
 
@@ -437,7 +430,7 @@ namespace Drivers {
             lastRequestMs = millis();
             uartRxBufferIndex = 0;
             commState = CommState::AwaitingResponse;
-            REGO600_UART_TO_USE.write(uartTxBuffer, REGO600_UART_TX_BUFFER_SIZE);
+            uart->Write(uartTxBuffer, REGO600_UART_TX_BUFFER_SIZE);
         }
 
         void REGO600Driver::SetRequestAddr(uint16_t address) {
@@ -485,11 +478,9 @@ namespace Drivers {
             return (uartRxBuffer[1] << 14) + (uartRxBuffer[2] << 7) + uartRxBuffer[3];
         }
 
-        void REGO600Driver::FlushCleanUARTRxBuffer(REGO600_UART_TYPE& uart, size_t maxDrains) {
+        void REGO600Driver::FlushCleanUARTRxBuffer(::Drivers::UART_Port& uart, size_t maxDrains) {
             size_t count = 0;
-            while (uart.available() && count++ < maxDrains) {
-                uart.read();
-            }
+            while (count++ < maxDrains && uart.Read() >= 0) {}
         }
         void REGO600Driver::ScheduleNextRequest() {
             pendingRequestLastTime = millis();
@@ -497,7 +488,7 @@ namespace Drivers {
         }
 
         void REGO600Driver::ParseCurrentRxPacket() {
-            FlushCleanUARTRxBuffer(REGO600_UART_TO_USE); // allways flush remaining garbage if any
+            FlushCleanUARTRxBuffer(*uart); // allways flushremaining garbage if any
 
             if (uartRxBuffer[0] == 0x40) {
                 ErrorReport::DebugMessage(F("REGO600 RX failure: device returned error 0x40 in ACK, restarting request"));
@@ -534,10 +525,11 @@ namespace Drivers {
         #define REGO600_UART_RX_MAX_FAILSAFECOUNT 100
         void REGO600Driver::AwaitingResponseTask() {
             uint32_t failsafeReadCount = 0;
-            while (REGO600_UART_TO_USE.available() && failsafeReadCount++ < REGO600_UART_RX_MAX_FAILSAFECOUNT) {
+            int rx;
+            while (failsafeReadCount++ < REGO600_UART_RX_MAX_FAILSAFECOUNT && (rx = uart->Read()) >= 0) {
                 lastRequestMs = millis(); // update on every rx
                 if (uartRxBufferIndex < REGO600_UART_RX_BUFFER_SIZE) {
-                    uartRxBuffer[uartRxBufferIndex++] = REGO600_UART_TO_USE.read();
+                    uartRxBuffer[uartRxBufferIndex++] = (uint8_t)rx;
                     if (uartRxBufferIndex == currentExpectedRxLength) {
                         ParseCurrentRxPacket();
                         return;                    
@@ -545,8 +537,8 @@ namespace Drivers {
                 } else {
                     commState = CommState::Idle;
                     mode = RequestMode::RefreshLoop;
-                    FlushCleanUARTRxBuffer(REGO600_UART_TO_USE);
-                    ErrorReport::DebugMessage(F("uartRxBuffer full - this is likely to a hw problem"));
+                    FlushCleanUARTRxBuffer(*uart);
+                    ErrorReport::DebugMessage(F("uartRxBuffer full- this is likely to a hw problem"));
                 }
                 lastRequestMs = millis();
             }
@@ -560,7 +552,7 @@ namespace Drivers {
                 //GlobalLogger.Error(F("REGO600-request-timeout")); // only log to logger to not fill serial/websocket with stuff
                 //DALHAL::WebSocketAPI::Broadcast("REGO600-request-timeout"); // not needed anymore as logging to GlobalLogger automatically do it on websocket as well
                 
-                FlushCleanUARTRxBuffer(REGO600_UART_TO_USE);
+                FlushCleanUARTRxBuffer(*uart);
                 SendRequestFrameAndResetRx(); // retry @ timeout
             }
             if (failsafeReadCount >= REGO600_UART_RX_MAX_FAILSAFECOUNT) {
@@ -584,8 +576,8 @@ namespace Drivers {
                 }
                 case CommState::Idle: {
                     //  here we just take care of any glitches and receive garbage data if any
-                    FlushCleanUARTRxBuffer(REGO600_UART_TO_USE);
-                    // take care of any pending manual requests directly
+                    FlushCleanUARTRxBuffer(*uart);
+                    // take careof any pending manual requests directly
                     if (manualRequest_Pending) {
                         manualRequest_Pending = false;
                         if (ManualRequest_PrepareAndSend() == true) {

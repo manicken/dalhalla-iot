@@ -55,3 +55,9 @@ template<typename T, typename L, typename H>
 inline T constrain(T value, L low, H high) {
     return value < (T)low ? (T)low : (value > (T)high ? (T)high : value);
 }
+
+/** Arduino map: re-maps x from [in_min, in_max] to [out_min, out_max], integer math as in the Arduino core */
+inline long map(long x, long in_min, long in_max, long out_min, long out_max) {
+    if (in_max == in_min) return out_min; // the Arduino core divides by zero here
+    return (x - in_min) * (out_max - out_min) / (in_max - in_min) + out_min;
+}

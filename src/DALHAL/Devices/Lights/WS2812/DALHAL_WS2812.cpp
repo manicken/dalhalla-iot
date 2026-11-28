@@ -130,6 +130,12 @@ namespace DALHAL {
         JsonSchema::WS2812::Extractors::Apply(context, this);
     }
 
+    WS2812::~WS2812() {
+        // the Adafruit_NeoPixel destructor frees the pixels, releases the output (RMT channel) and makes the pin
+        // an input (WS2812FX has no destructor of its own, its small segment arrays are not freed by the library)
+        delete ws2812fx;
+    }
+
     void WS2812::loop() {
         //if (ws2812fx->getMode() != 0) // only service when non static mode
         ws2812fx->service();

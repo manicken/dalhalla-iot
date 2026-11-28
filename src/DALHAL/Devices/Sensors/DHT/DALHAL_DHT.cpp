@@ -82,6 +82,10 @@ namespace DALHAL {
         lastUpdateMs = millis()-refreshTimeMs; // direct update
     }
 
+    DHT::~DHT() {
+        delete sensor; // the pin becomes an input
+    }
+
     Device* DHT::Create(DeviceCreateContext& context) {
         return new DHT(context);
     }
@@ -102,9 +106,11 @@ namespace DALHAL {
         uint32_t now = millis();
         if ((now - lastUpdateMs) >= refreshTimeMs) {
             lastUpdateMs = millis();
-            TempAndHumidity tempData = dht.getTempAndHumidity(); // this could take up to 250mS (of what i have read, but the timing spec only make it to max ~23mS)
-            if (!isnan(tempData.humidity) && !isnan(tempData.temperature)) {
-                data = tempData;
+            float temperature = 0.0f, humidity = 0.0f;
+            // blocks for the start signal (DHT11 18 ms, DHT22 2 ms) and ~5 ms for the bits
+            if (sensor != nullptr && sensor->Read(temperature, humidity) == Drivers::DHT_Sensor::Result::OK) {
+                data.temperature = temperature;
+                data.humidity = humidity;
                 dataValid = true;
 #if HAS_REACTIVE_VALUE_CHANGE(DHT)
                 triggerValueChange();

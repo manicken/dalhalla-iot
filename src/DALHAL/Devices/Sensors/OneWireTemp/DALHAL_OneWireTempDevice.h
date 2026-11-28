@@ -26,8 +26,8 @@
 #include "DALHAL_OneWireTempAutoRefresh.h"
 
 
-#include <OneWire.h>
-#include <DallasTemperature.h>
+#include <DALHAL/Drivers/OneWire/DALHAL_OneWire_Bus.h>
+#include <DALHAL/Drivers/OneWire/DALHAL_DS18B20.h>
 
 #include <ArduinoJson.h>
 
@@ -96,7 +96,7 @@ namespace DALHAL {
 
         const Registry::DefineBase* GetRegistryDefine() override;
 
-        void read(DallasTemperature& dTemp);
+        void read(Drivers::OneWire_Bus& bus);
 
         
         void PrintTo(StringBuilderStreamer& sbs) override;
@@ -117,8 +117,7 @@ namespace DALHAL {
     private:
         OneWireTempAutoRefresh autoRefresh;
         uint8_t pin;
-        OneWire* oneWire = nullptr;
-        DallasTemperature* dTemp = nullptr;
+        Drivers::OneWire_Bus* owBus = nullptr; // nullptr when the pin could not be set up (logged)
         
         void requestTemperatures();
         void readAll();

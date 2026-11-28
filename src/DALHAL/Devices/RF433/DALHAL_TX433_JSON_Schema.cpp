@@ -43,7 +43,7 @@ namespace DALHAL {
 
             constexpr const SchemaTypeBase* fields[] = {
                 &CommonBase::disabled_type_uidreq_note_group,
-                &CommonPins::OutputPinField,
+                &CommonPins::PulseOutputPinField,
                 &unitsField,
                 nullptr,
             };
@@ -60,7 +60,7 @@ namespace DALHAL {
             void Extractors::Apply(DALHAL::DeviceCreateContext& context, DALHAL::TX433* out) {
                 const JsonVariant& jsonObj = *(context.jsonObjItem);
                 out->uid = encodeUID(JsonSchema::CommonBase::uidFieldRequired.ExtractFrom(jsonObj));
-                out->pin = JsonSchema::CommonPins::OutputPinField.ExtractFrom(jsonObj);
+                out->pin = JsonSchema::CommonPins::PulseOutputPinField.ExtractFrom(jsonObj);
 
                 // if this is optional we first see if it exists
                 /*if (JsonSchema::TX433::unitsField.policy == FieldPolicy::Optional && jsonObj.containsKey(JsonSchema::TX433::unitsField.name) == false) {

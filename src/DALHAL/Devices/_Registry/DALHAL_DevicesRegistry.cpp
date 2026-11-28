@@ -30,7 +30,7 @@
 #include "DALHAL_DevicesRegistry.h"
 #include <System/Platform/Platform.h>
 
-// devices that need drivers (Wire, OneWire, DHTesp, WS2812FX, UART) or network services (HTTP client)
+// devices that need network services (HTTP client)
 // that are not ported to the ESP-IDF backend yet, remove a device from this group when its port exists
 #if !defined(DALHAL_BACKEND_ESPIDF)
 #define DALHAL_REGISTRY_ARDUINO_ONLY_DEVICES
@@ -50,16 +50,14 @@
 //#include <DALHAL/Devices/GeneralOutputs/PWMAnalogWrite/DALHAL_PWMAnalogWrite.h> OBSOLETE TO BE REMOVED
 #include <DALHAL/Devices/GeneralOutputs/SinglePulseOutput/DALHAL_SinglePulseOutput.h>
 
-#if defined(DALHAL_REGISTRY_ARDUINO_ONLY_DEVICES)
-#include <DALHAL/Devices/I2C_Master/DALHAL_I2C_Master.h>
+#include <DALHAL/Devices/I2C_Master/DALHAL_I2C_Master.h> // Drivers/I2C, all backends
+#include <DALHAL/Devices/REGO600/DALHAL_REGO600.h> // Drivers/UART, all backends
 
-#include <DALHAL/Devices/Sensors/OneWireTemp/DALHAL_OneWireTemp.h>
-#include <DALHAL/Devices/Sensors/DHT/DALHAL_DHT.h>
+#include <DALHAL/Devices/Sensors/OneWireTemp/DALHAL_OneWireTemp.h> // Drivers/OneWire, all backends
 
-#include <DALHAL/Devices/REGO600/DALHAL_REGO600.h>
+#include <DALHAL/Devices/Sensors/DHT/DALHAL_DHT.h> // Drivers/DHT, all backends
 
-#include <DALHAL/Devices/Lights/WS2812/DALHAL_WS2812.h>
-#endif
+#include <DALHAL/Devices/Lights/WS2812/DALHAL_WS2812.h> // WS2812FX, ESP-IDF: Drivers/WS2812 (RMT)
 
 #include <DALHAL/Devices/RF433/DALHAL_TX433.h>
 
@@ -105,24 +103,26 @@ namespace DALHAL {
         //{"PWM_AW", PWMAnalogWrite::RegistryDefine}, OBSOLETE TO BE REMOVED
         //{"PWM_AW_CFG", PWMAnalogWriteConfig::RegistryDefine}, OBSOLETE TO BE REMOVED
 
-#if defined(DALHAL_REGISTRY_ARDUINO_ONLY_DEVICES)
         /** ---------------- OneWire / Sensors ---------------- */
 #if defined(DALHAL_DEVICE_ONEWIRE_TEMPERATURE_SENSORS)
         {"1WTG", &OneWireTempGroup::RegistryDefine},
         {"1WTB", &OneWireTempBusAtRoot::RegistryDefine},
         {"1WTD", &OneWireTempDeviceAtRoot::RegistryDefine},
 #endif
+
         /** ---------------- Other / Sensors ---------------- */
         {"DHT", &DHT::RegistryDefine},
 
+        /** ---------------- Lights ---------------- */
+        {"WS2812", &WS2812::RegistryDefine},
+
+        /** ---------------- Buses ---------------- */
+        {"I2C", &I2C_Master::RegistryDefine},
+
+        /** ---------------- Heat pump (UART) ---------------- */
 #if defined(DALHAL_DEVICE_REGO600_HEATPUMP_CONTROLLER)
         {"REGO600", &REGO600::RegistryDefine},
 #endif
-        {"I2C", &I2C_Master::RegistryDefine},
-
-        /** ---------------- Lights ---------------- */
-        {"WS2812", &WS2812::RegistryDefine},
-#endif // DALHAL_REGISTRY_ARDUINO_ONLY_DEVICES
 
         /** ---------------- RF / Communication ---------------- */
         {"TX433", &TX433::RegistryDefine},
