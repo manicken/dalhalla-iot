@@ -29,7 +29,7 @@
   Detect() tries, in this order:
   1. SDMMC (ESP32 only, slot 1 with the fixed IOMUX pins CLK 14, CMD 15, D0 2, D1 4, D2 12, D3 13), only when D0
      reads high against the internal pull-down, i.e. the board has the pull-ups an SD slot needs (nothing is driven
-     on a board without a slot). 4-bit first, then 1-bit (a slot wired for 1-bit only fails the 4-bit transfer).
+     on a board without a slot). CMD must be pulled up too (a DHT on GPIO2 is not a slot). 4-bit first, then 1-bit (a slot wired for 1-bit only fails the 4-bit transfer).
   2. SPI, only when DALHAL_SD_SPI_CS is set: on the dedicated SPI pins of the chip (full speed through the IOMUX)
      unless DALHAL_SD_SPI_SCK/MISO/MOSI say otherwise.
 

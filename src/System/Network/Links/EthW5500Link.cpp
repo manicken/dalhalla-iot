@@ -21,9 +21,11 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
+// the Arduino backend (arduino-esp32 3.x ETH), ESP-IDF: EthW5500Link_ESPIDF.cpp
+#include <System/Platform/Platform.h>
 #include "EthW5500Link.h"
 
-#if defined(ESP32) && defined(DALHAL_NET_LINK_W5500)
+#if defined(ESP32) && defined(DALHAL_NET_LINK_W5500) && defined(DALHAL_BACKEND_ARDUINO)
 
 #include <ETH.h>
 #include <SPI.h>

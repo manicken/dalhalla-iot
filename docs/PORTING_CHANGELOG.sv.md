@@ -42,6 +42,28 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 ## 2026-11-30
 
 ### Tillagt
+- W5500 Ethernet på ESP-IDF (`src/System/Network/Links/EthW5500Link_ESPIDF.cpp`): esp_eth:s W5500-drivare (rå MAC)
+  på spi_master med eget esp_netif, samma `EthW5500Link`-API och byggflaggor som Arduino 3.x-versionen
+  (nu `EthW5500Link.cpp` bara för Arduino-backenden). MAC från eFuse-intervallet för Ethernet, interrupt eller pollning
+  (`DALHAL_ETH_W5500_IRQ=-1`), statisk reserv-IP när DHCP inte svarar, pinnarna låses i GPIO-managern
+  (ägare "W5500"), en SPI-buss som SD-kortet redan öppnat på samma host delas. `CONFIG_ETH_SPI_ETHERNET_W5500=y`,
+  `esp_eth` i komponenten. Nytt env `esp32dev_w5500` i `targets/esp-idf` (W5500 + WiFi, VSPI-pinnar som platshållare).
+  Länk upp/ner och fått/förlorat IP loggas (`[ETH] link up`, `[ETH] got IP ...`). `EthW5500Link::Begin` väntar inte
+  (Arduino 3.x-versionen väntar upp till 13 s): `Network::Begin` startar alla länkar och väntar på den första som får
+  IP, högst WiFi:s STA-timeout (8 s) (`WiFiConnectionManager::WaitForConnectionUntilTimeout` fick en
+  stopEarly-callback), så cfg (HomeAssistant-discovery) hittar ett fungerande nät vid boot; den andra länken fortsätter
+  i bakgrunden. Länkändringar senare ger Up/Down (`Network::Loop`), som (om)startar nätverkstjänsterna, även efter
+  att kabeln varit borta. En modul som inte svarar vid boot
+  (ej inkopplad, ingen ström) provas igen var 10:e sekund, dess pinnar låses vid boot ändå.
+  - Testat på esp32dev med en riktig W5500-modul (VSPI 18/19/23, CS 5, INT 4, ingen RST): länk upp, DHCP-adress,
+    WiFi ansluten parallellt, /fs-testet 19/19 över Ethernet, cfg laddas utan fel (25 devicer), kabeln utdragen
+    och isatt under drift: Ethernet-adressen fungerar igen. Omförsöket för en saknad modul är inte testat.
+    Flash 1325 KB (87,9 %), W5500-länken kostar ~45 KB.
+- Design av systemkonfigurationen `/sys/cfg.json` ([SYSTEM_CONFIG.md](SYSTEM_CONFIG.md), inte implementerad än):
+  SD-kort, bussar, W5500 och en bootdisplay sätts upp före DALHAL, `/hal/cfg.json` oförändrad. Temporära
+  boot-enheter reserverar sina pinnar som `DYNAMIC`, så valideringen av `/hal/cfg.json` frigör dem; permanenta låser
+  sina med `ReserveSystemPin`. Bootdisplayen behåller sitt sista innehåll vid boot-slut om inte `onBootEnd` säger
+  annat. Samma JsonSchema-system och Config-tabb-editor som `/hal/cfg.json`.
 - `/failsafe/`: den inbyggda frontenden, som en LittleFS `/api/`-override inte kan dölja (båda backends,
   `WebSocketAPI::GetAnyFile_Handler` / `FileHandler` i ports/esp-idf). När en egen `/api/index.html` förstör
   huvudsidan ger `http://<ip>/failsafe/` fortfarande Files-tabben för att rätta det. `/failsafe` omdirigeras till
@@ -49,6 +71,11 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   LittleFS-reserv), `/failsafexyz` är inte failsafe.
   - Testat på esp32dev med båda firmwarena med en egen test-`/api/index.html` (borttagen efteråt): `/` ger
     overriden, `/failsafe/` med main.js och css den inbyggda frontenden, 404 för okända filer; samma md5.
+
+### Rättat
+- SD-kortets autodetektering (`Drivers::SD_Card`): en DHT-sensor på GPIO2 (dess pull-up på SDMMC D0) togs för en
+  SD-plats, monteringsförsöket drev då CLK/CMD (GPIO14/15, GPIO15 var en TX433-utgång) vid boot. Proben kräver nu
+  pull-up på både D0 och CMD, som varje SD-plats har. Testat: "SD: no SDMMC slot" med DHT:n på GPIO2.
 
 ## 2026-11-29
 

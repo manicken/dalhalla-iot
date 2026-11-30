@@ -71,7 +71,9 @@ public:
      */
     static void task();
 
-    static void WaitForConnectionUntilTimeout();
+    /** waits for the STA connection until the STA timeout; stopEarly (optional) ends the wait when it returns true,
+        e.g. another network link (Ethernet) got its IP first */
+    static void WaitForConnectionUntilTimeout(bool (*stopEarly)() = nullptr);
 
     /**
      * @brief Set callback for WiFi events

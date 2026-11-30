@@ -25,7 +25,9 @@
 
 /*
   W5500 over SPI in raw MAC mode (ESP-IDF esp_eth driver) under the ESP32 lwIP stack,
-  the WIZnet on-chip TCP/IP stack is not used. Requires arduino-esp32 3.x.
+  the WIZnet on-chip TCP/IP stack is not used. Backends: EthW5500Link.cpp (Arduino, needs arduino-esp32 3.x,
+  2.0.x has no W5500 in ETH) and EthW5500Link_ESPIDF.cpp (ESP-IDF: esp_eth + spi_master, the pins are locked in
+  the GPIO manager, a SPI bus already opened by the SD card on the same host is shared).
 
   All settings are build flags only (no LittleFS/cfg.json dependency), so the link
   also works in failsafe mode after a crash.
@@ -34,6 +36,8 @@
     -D DALHAL_NET_LINK_W5500
     -D DALHAL_ETH_W5500_CS=<pin> -D DALHAL_ETH_W5500_IRQ=<pin> -D DALHAL_ETH_W5500_RST=<pin or -1>
     -D DALHAL_ETH_W5500_SCK=<pin> -D DALHAL_ETH_W5500_MISO=<pin> -D DALHAL_ETH_W5500_MOSI=<pin>
+  Optional: -D DALHAL_ETH_W5500_SPI_MHZ=20, -D DALHAL_ETH_W5500_IRQ=-1 (poll instead of interrupt),
+    -D DALHAL_ETH_W5500_SPI_HOST=SPI2_HOST (ESP-IDF, default ESP32 SPI3_HOST = VSPI, C3/C6 SPI2_HOST)
   Optional static fallback, used when DHCP gives no address within DALHAL_ETH_DHCP_TIMEOUT_MS:
     -D DALHAL_ETH_FALLBACK_IP=\"192.168.1.250\" -D DALHAL_ETH_FALLBACK_GATEWAY=\"192.168.1.1\"
     -D DALHAL_ETH_FALLBACK_SUBNET=\"255.255.255.0\" -D DALHAL_ETH_FALLBACK_DNS=\"192.168.1.1\"
@@ -56,13 +60,15 @@
 #define DALHAL_ETH_W5500_SPI_MHZ 20
 #endif
 #ifndef DALHAL_ETH_DHCP_TIMEOUT_MS
-#define DALHAL_ETH_DHCP_TIMEOUT_MS 10000
+#define DALHAL_ETH_DHCP_TIMEOUT_MS 10000 // after link up, then the static fallback IP (when set), in the background
 #endif
-
 namespace Network {
 namespace EthW5500Link {
 
-    /** normal mode, starts the W5500 and waits for DHCP (or fallback IP) until DALHAL_ETH_DHCP_TIMEOUT_MS */
+    /** normal mode, starts the W5500; ESP-IDF: does not wait, link and DHCP come in the background and
+        Network::Loop emits Up when the IP is there (also after the cable was away), a module that does not
+        answer is retried every 10 s (Loop)
+        (Arduino 3.x version: waits for DHCP or the fallback IP until DALHAL_ETH_DHCP_TIMEOUT_MS + 3 s) */
     void Begin();
     void Loop();
 

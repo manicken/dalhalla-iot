@@ -193,9 +193,10 @@ void WiFiConnectionManager::handleAPRunning() {
     }
 }
 
-void WiFiConnectionManager::WaitForConnectionUntilTimeout() {
+void WiFiConnectionManager::WaitForConnectionUntilTimeout(bool (*stopEarly)()) {
     unsigned long t = millis();
     while (((millis() - t) < STA_TIMEOUT || (StaLinkUpWithoutIP() && (millis() - t) < 2 * STA_TIMEOUT)) && WiFi.status() != WL_CONNECTED) {
+        if (stopEarly != nullptr && stopEarly()) break; // STA continues in the background (task() in the loop)
         WiFiConnectionManager::task();
         delay(1); // not yield(): the main task must let the idle task run, else the task watchdog fires (ESP-IDF)
     }

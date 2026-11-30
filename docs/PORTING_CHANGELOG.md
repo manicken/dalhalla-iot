@@ -42,6 +42,28 @@ This file lists what has been done, one chapter per day, newest first.
 ## 2026-11-30
 
 ### Added
+- W5500 Ethernet on ESP-IDF (`src/System/Network/Links/EthW5500Link_ESPIDF.cpp`): the esp_eth W5500 driver (raw MAC)
+  on spi_master with its own esp_netif, the same `EthW5500Link` API and build flags as the Arduino 3.x version
+  (now `EthW5500Link.cpp` for the Arduino backend only). MAC from the eFuse Ethernet range, interrupt or polling
+  (`DALHAL_ETH_W5500_IRQ=-1`), static fallback IP when DHCP gives none, the pins are locked in the GPIO manager
+  (owner "W5500"), a SPI bus already opened by the SD card on the same host is shared. `CONFIG_ETH_SPI_ETHERNET_W5500=y`,
+  `esp_eth` in the component. New env `esp32dev_w5500` in `targets/esp-idf` (W5500 + WiFi, VSPI pins as placeholders).
+  Link up/down and got/lost IP are logged (`[ETH] link up`, `[ETH] got IP ...`). `EthW5500Link::Begin` does not wait
+  (the Arduino 3.x version waits up to 13 s): `Network::Begin` starts all links and waits for the first one with an
+  IP, at most the WiFi STA timeout (8 s) (`WiFiConnectionManager::WaitForConnectionUntilTimeout` got a stopEarly
+  callback), so the cfg (HomeAssistant discovery) finds a working network at boot; the other link continues in
+  the background. Link changes later emit Up/Down (`Network::Loop`), which (re)starts the network services, also
+  after the cable was away. A module that does
+  not answer at boot (not connected, no power) is retried every 10 s, its pins are locked at boot anyway.
+  - Tested on esp32dev with a real W5500 module (VSPI 18/19/23, CS 5, INT 4, no RST): link up, DHCP address,
+    WiFi connected in parallel, /fs test 19/19 over Ethernet, the cfg loads without errors (25 devices), cable
+    pulled and put back at runtime: the Ethernet address works again. The retry of a missing module is not tested.
+    Flash 1325 KB (87.9 %), the W5500 link costs ~45 KB.
+- Design of the system configuration `/sys/cfg.json` ([SYSTEM_CONFIG.md](SYSTEM_CONFIG.md), not implemented yet):
+  SD card, buses, W5500 and a boot display set up before DALHAL, `/hal/cfg.json` unchanged. Temporary boot
+  devices reserve their pins as `DYNAMIC`, so the `/hal/cfg.json` validation frees them; permanent ones lock
+  theirs with `ReserveSystemPin`. The boot display keeps its last content at boot end unless `onBootEnd` says
+  otherwise. Same JsonSchema system and Config tab editor as `/hal/cfg.json`.
 - `/failsafe/`: the built in frontend, which a LittleFS `/api/` override can not hide (both backends,
   `WebSocketAPI::GetAnyFile_Handler` / `FileHandler` of ports/esp-idf). When an own `/api/index.html` breaks the
   main page, `http://<ip>/failsafe/` still gives the Files tab to fix it. `/failsafe` redirects to `/failsafe/`
@@ -49,6 +71,11 @@ This file lists what has been done, one chapter per day, newest first.
   fallback), `/failsafexyz` is not failsafe.
   - Tested on esp32dev with both firmwares with an own test `/api/index.html` (removed afterwards): `/` gives the
     override, `/failsafe/` with main.js and css the built in frontend, 404 for unknown files; same md5.
+
+### Fixed
+- SD card autodetect (`Drivers::SD_Card`): a DHT sensor on GPIO2 (its pull-up on SDMMC D0) was taken for an SD
+  slot, the mount attempt then drove CLK/CMD (GPIO14/15, GPIO15 was a TX433 output) at boot. The probe now needs
+  pull-ups on both D0 and CMD, as every SD slot has. Tested: "SD: no SDMMC slot" with the DHT on GPIO2.
 
 ## 2026-11-29
 

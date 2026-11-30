@@ -59,8 +59,9 @@ namespace WiFiLink {
     /** settings that must be applied first in setup(), before the crash/failsafe check */
     void PreInit();
 
-    /** normal mode, starts STA with stored credentials and falls back to the config portal AP */
-    void Begin();
+    /** normal mode, starts STA with stored credentials and falls back to the config portal AP; waits for the STA
+        connection until DALHAL_WIFI_STA_TIMEOUT_MS, or until stopEarly returns true (another link is up first) */
+    void Begin(bool (*stopEarly)() = nullptr);
     void Loop();
 
     /** failsafe mode, minimal start without cfg dependencies: AP + STA with stored credentials */

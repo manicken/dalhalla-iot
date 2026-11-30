@@ -42,7 +42,7 @@ namespace WiFiLink {
         WiFi.setSleep(false);
     }
 
-    void Begin() {
+    void Begin(bool (*stopEarly)()) {
         WiFiConnectionManager::init(
             DALHAL_WIFI_PORTAL_AP_SSID,
             DALHAL_WIFI_PORTAL_AP_PASS,          // AP Password (min 8 chars)
@@ -50,7 +50,7 @@ namespace WiFiLink {
             DALHAL_WIFI_PORTAL_AP_TIMEOUT_MS,    // AP timeout before reconnect attempts
             DALHAL_WIFI_RECONNECT_INTERVAL_MS    // Reconnect interval
         );
-        WiFiConnectionManager::WaitForConnectionUntilTimeout();
+        WiFiConnectionManager::WaitForConnectionUntilTimeout(stopEarly);
     }
 
     void Loop() {

@@ -95,6 +95,7 @@ idf_component_register(
         "${REPO_ROOT}/lib/PubSubClient/src"
     REQUIRES driver esp_timer esp_system freertos lwip esp_wifi esp_netif esp_event nvs_flash esp_http_server app_update esp_partition spi_flash espcoredump
              fatfs sdmmc esp_driver_sdmmc esp_driver_sdspi esp_driver_spi # SD card (Drivers/SD)
+             esp_eth # W5500 link (System/Network/Links/EthW5500Link_ESPIDF.cpp)
 )
 
 # ESP32 = chip family, as the Arduino core defines it. DALHAL_BACKEND_ESPIDF comes from Platform.h

@@ -89,12 +89,21 @@ namespace Network {
         WiFiLink::PreInit();
     }
 
+    /** starts all links and waits for the first one with an IP (at most the WiFi STA timeout, 8 s), so the
+        network services and the cfg (HomeAssistant discovery) find a working network at boot; the other links
+        continue in the background */
     void Begin() {
 #if defined(DALHAL_NET_LINK_W5500)
-        EthW5500Link::Begin();
+        EthW5500Link::Begin(); // does not wait
 #endif
 #if defined(DALHAL_NET_LINK_WIFI)
-        WiFiLink::Begin();
+        WiFiLink::Begin(&IsUp); // waits for WiFi, or less when Ethernet got its IP first
+#else
+        const uint32_t t = millis();
+        while (!IsUp() && (millis() - t) < DALHAL_WIFI_STA_TIMEOUT_MS) {
+            Loop();
+            delay(1); // lets the idle task run (task watchdog)
+        }
 #endif
         CheckUpDown();
     }

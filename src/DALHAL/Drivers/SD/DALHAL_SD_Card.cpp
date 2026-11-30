@@ -72,10 +72,24 @@ namespace Drivers {
 
 #if SOC_SDMMC_HOST_SUPPORTED && CONFIG_IDF_TARGET_ESP32
         static constexpr int SDMMC_D0 = 2;
+        static constexpr int SDMMC_CMD = 15;
 
-        /** true when D0 has an external pull-up (an SD slot is wired), nothing is driven on the SD lines:
-            D0 is discharged with the internal pull-down, then read floating, a pull-up of any size has charged it
-            again by then (the internal pull-down alone, ~45 k, can win against a weak external pull-up) */
+        /** true when the pin has an external pull-up, nothing is driven: discharged with the internal pull-down,
+            then read floating, a pull-up of any size has charged it again by then (the internal pull-down alone,
+            ~45 k, can win against a weak external pull-up) */
+        static bool HasPullUp(int pin) {
+            gpio_reset_pin((gpio_num_t)pin);
+            gpio_set_direction((gpio_num_t)pin, GPIO_MODE_INPUT);
+            gpio_set_pull_mode((gpio_num_t)pin, GPIO_PULLDOWN_ONLY);
+            delay(2);
+            gpio_set_pull_mode((gpio_num_t)pin, GPIO_FLOATING);
+            delay(2);
+            return gpio_get_level((gpio_num_t)pin) == 1;
+        }
+
+        /** true when an SD slot is wired: an SD bus has pull-ups on CMD and the data lines. Both D0 and CMD are
+            checked, a single pulled up pin is often something else (e.g. a DHT sensor on GPIO2), and the mount
+            attempt would drive CLK/CMD (GPIO14/15) */
         static bool SdmmcSlotPresent() {
 #if defined(DALHAL_SD_SDMMC_PULLUP_PIN)
             gpio_reset_pin((gpio_num_t)DALHAL_SD_SDMMC_PULLUP_PIN);
@@ -83,13 +97,7 @@ namespace Drivers {
             gpio_set_level((gpio_num_t)DALHAL_SD_SDMMC_PULLUP_PIN, 1);
             delay(10);
 #endif
-            gpio_reset_pin((gpio_num_t)SDMMC_D0);
-            gpio_set_direction((gpio_num_t)SDMMC_D0, GPIO_MODE_INPUT);
-            gpio_set_pull_mode((gpio_num_t)SDMMC_D0, GPIO_PULLDOWN_ONLY);
-            delay(2);
-            gpio_set_pull_mode((gpio_num_t)SDMMC_D0, GPIO_FLOATING);
-            delay(2);
-            return gpio_get_level((gpio_num_t)SDMMC_D0) == 1;
+            return HasPullUp(SDMMC_D0) && HasPullUp(SDMMC_CMD);
         }
 
         static void SdmmcSlotRelease() {
@@ -100,7 +108,7 @@ namespace Drivers {
 
         static bool DetectSdmmc() {
             if (!SdmmcSlotPresent()) {
-                Serial.println(F("SD: no SDMMC slot (D0 has no pull-up)"));
+                Serial.println(F("SD: no SDMMC slot (no pull-ups on D0 and CMD)"));
                 SdmmcSlotRelease();
                 return false;
             }
@@ -108,7 +116,7 @@ namespace Drivers {
             if (DALHAL_SD_SDMMC_MAX_WIDTH >= 4 && Backend::MountSdmmc(4)) width = 4;
             else if (Backend::MountSdmmc(1)) width = 1;
             if (width == 0) {
-                Serial.println(F("SD: slot found (D0 pulled up) but no card could be mounted"));
+                Serial.println(F("SD: slot found (D0 and CMD pulled up) but no card could be mounted"));
                 SdmmcSlotRelease();
                 return false;
             }
