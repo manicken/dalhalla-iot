@@ -42,10 +42,14 @@ static esp_netif_t* apNetif = nullptr;
 static std::atomic<int> staStatus{WL_DISCONNECTED};
 static std::atomic<bool> staWanted{false};       // begin() was called and not disconnect()
 static std::atomic<bool> staAutoReconnect{true};
+static std::atomic<bool> staLinkUp{false};       // associated, set before the IP (DHCP) is there
 
 static void OnWiFiEvent(void* arg, esp_event_base_t base, int32_t id, void* data) {
     (void)arg;
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        staLinkUp = true;
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        staLinkUp = false;
         const wifi_event_sta_disconnected_t* ev = static_cast<const wifi_event_sta_disconnected_t*>(data);
         int prev = staStatus.load();
         if (ev->reason == WIFI_REASON_NO_AP_FOUND) staStatus = WL_NO_SSID_AVAIL;
@@ -82,6 +86,7 @@ bool WiFiClass::init() {
     if (esp_wifi_init(&cfg) != ESP_OK) return false;
     esp_wifi_set_storage(persistentStorage ? WIFI_STORAGE_FLASH : WIFI_STORAGE_RAM);
 
+    esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED, &OnWiFiEvent, nullptr);
     esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &OnWiFiEvent, nullptr);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &OnWiFiEvent, nullptr);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_LOST_IP, &OnWiFiEvent, nullptr);
@@ -168,12 +173,17 @@ bool WiFiClass::disconnect(bool wifioff, bool eraseap) {
     }
     if (wifioff) mode(WIFI_MODE_NULL);
     staStatus = WL_DISCONNECTED;
+    staLinkUp = false;
     return true;
 }
 
 wl_status_t WiFiClass::status() {
     if (!initialized) return WL_DISCONNECTED;
     return static_cast<wl_status_t>(staStatus.load());
+}
+
+bool WiFiClass::isLinkUp() {
+    return initialized && staLinkUp.load();
 }
 
 bool WiFiClass::setSleep(bool enable) {

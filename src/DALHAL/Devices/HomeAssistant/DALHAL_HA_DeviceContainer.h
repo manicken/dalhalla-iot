@@ -26,9 +26,9 @@
 #include <DALHAL/Devices/HomeAssistant/DALHAL_HA_DeviceTypeReg.h>
 
 
-#include <string>
-#include <ArduinoJson.h>
-#include <PubSubClient.h> // uses a modded PubSubClient placed in /lib folder
+//#include <string>
+//#include <ArduinoJson.h>
+//#include <PubSubClient.h> // uses a modded PubSubClient placed in /lib folder
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>
 

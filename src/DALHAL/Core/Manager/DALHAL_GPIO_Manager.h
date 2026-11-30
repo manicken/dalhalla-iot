@@ -26,7 +26,7 @@
 
 
 
-#include <ArduinoJson.h>
+//#include <ArduinoJson.h>
 #include <stdlib.h>
 
 #include <DALHAL/Core/Types/DALHAL_ZeroCopyString.h>
@@ -173,6 +173,14 @@ namespace DALHAL {
          * Not intended for incremental runtime allocation.
          */
         CheckPinResult TryReservePin(uint8_t pin, DALHAL_GPIO_MGR_PINFUNC_TYPE pinFuncMask);
+        /**
+         * Locks a pin for a part of the system that is found at boot (e.g. the SD card), before the config is
+         * loaded: ClearAllReservations() keeps it and a cfg.json device that uses it gets an error naming the owner.
+         * owner must be a static string. False when the pin is not in the list or already reserved.
+         */
+        bool ReserveSystemPin(uint8_t pin, const char* owner);
+        /** gives a pin of ReserveSystemPin() back (e.g. the boot probe found nothing) */
+        void ReleaseSystemPin(uint8_t pin);
         CheckPinResultError GetCheckPinResultError(CheckPinResult res, uint8_t pin, DALHAL_GPIO_MGR_PINFUNC_TYPE pinFuncMask);
 
         void triStateAvailablePins();

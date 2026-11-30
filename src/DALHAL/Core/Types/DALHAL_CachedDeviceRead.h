@@ -24,10 +24,10 @@
 #pragma once
 
 
-#include <Arduino.h>
+//#include <Arduino.h>
 
-#include <ArduinoJson.h>
-#include <stdlib.h>
+//#include <ArduinoJson.h>
+//#include <stdlib.h>
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>
 #include <DALHAL/Core/Types/DALHAL_Value.h>

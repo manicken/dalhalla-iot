@@ -17,8 +17,21 @@ CONFIG_LWIP_SO_RCVBUF=y
 # OTA (UDP + TCP while updating), MQTT, SNTP, DNS. Without a free socket accept() fails (ENFILE) before
 # httpd can drop its oldest connection, e.g. the WebSocket of the frontend could not connect.
 CONFIG_LWIP_MAX_SOCKETS=20
-# the same LittleFS on-disk version as the Arduino core (2.0.x is built with DISK_VERSION_2_0):
-# with the default (most recent = 2.1) the first write upgrades the filesystem, the Arduino firmware
-# then can not mount it and formats it (LittleFS.begin(formatOnFail = true)), all files are lost
+# the same LittleFS on-disk version as the Arduino core, else one of them can not mount the filesystem
+# (and the Arduino firmware formats it: LittleFS.begin(formatOnFail = true), all files lost).
+# The official Arduino-ESP32 2.0.17 (framework-arduinoespressif32 3.20017) writes v2.1: its first write
+# upgrades a v2.0 filesystem. (The unofficial "2.0.18+sha.8ba0dc0" core used before wrote v2.0, so this
+# was DISK_VERSION_2_0 until 2026-11-29; with that, ESP-IDF failed "Invalid version v2.1 != v2.0".)
+# MULTIVERSION: a v2.0 filesystem (older firmware) still mounts here.
 CONFIG_LITTLEFS_MULTIVERSION=y
-CONFIG_LITTLEFS_DISK_VERSION_2_0=y
+CONFIG_LITTLEFS_DISK_VERSION_2_1=y
+# SD card (Drivers/SD): long file names as on the Arduino core (else FAT gives 8.3 names only), on the heap
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_MAX_LFN=255
+# -Os as the Arduino core (the ESP-IDF default is -Og, for debugging): the C6 build was at 95 % of the app
+# partition with -Og. Delete the generated sdkconfig.<env> after changing this file, it keeps its old values.
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+# core dump after a crash, to the "coredump" partition of partitions_32mbit.csv (as the Arduino core),
+# App copies it to /last_core.dump on the next boot (src/App/App_ESPIDF.cpp)
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y

@@ -24,7 +24,7 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 | 2 | Portar i `ports/common` + `ports/pc` | klart |
 | 3 | ESP-IDF-target utan Arduino (`targets/esp-idf`) | körs på esp32dev |
 | 4 | Nätverk, webbserver/WebSocket, OTA, failsafe, HomeAssistant på ESP-IDF | WiFi, WebSocket, OTA, failsafe verifierade på esp32dev, HomeAssistant inte än; mDNS, SD-kort, W5500, HTTP-klient kvar |
-| 5 | Drivrutiner en i taget (I2C, OneWire, DHT, WS2812, REGO600 …) | |
+| 5 | Drivrutiner en i taget (I2C, OneWire, DHT, WS2812, REGO600 …) | I2C, UART, 1-Wire, DHT, WS2812, SSD1306 klara, hela användarens cfg körs på ESP-IDF |
 
 ## Byggen
 
@@ -34,8 +34,142 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 | ESP8266 (Arduino) | `pio run -e esp12e` |
 | PC-simulering | `pio run -e pc_sim`, för gdb `pio run -e pc_sim_debug`, eller CMake i `pc_simulation/` |
 | ESP32 på ren ESP-IDF | `pio run -d targets/esp-idf` |
+| ESP32-C6 på ren ESP-IDF | `pio run -d targets/esp-idf -e waveshare_esp32c6_zero` |
+| ESP32-C3 på ren ESP-IDF | `pio run -d targets/esp-idf -e seeed_xiao_esp32c3` / `-e waveshare_esp32c3_zero` |
 
 ---
+
+## 2026-11-30
+
+### Tillagt
+- `/failsafe/`: den inbyggda frontenden, som en LittleFS `/api/`-override inte kan dölja (båda backends,
+  `WebSocketAPI::GetAnyFile_Handler` / `FileHandler` i ports/esp-idf). När en egen `/api/index.html` förstör
+  huvudsidan ger `http://<ip>/failsafe/` fortfarande Files-tabben för att rätta det. `/failsafe` omdirigeras till
+  `/failsafe/` (sidan laddar sina filer relativt sin mapp), bara inbyggda filer finns där (annars 404, ingen
+  LittleFS-reserv), `/failsafexyz` är inte failsafe.
+  - Testat på esp32dev med båda firmwarena med en egen test-`/api/index.html` (borttagen efteråt): `/` ger
+    overriden, `/failsafe/` med main.js och css den inbyggda frontenden, 404 för okända filer; samma md5.
+
+## 2026-11-29
+
+### Tillagt
+- ESP32-C6 på ESP-IDF: env `waveshare_esp32c6_zero` i `targets/esp-idf/platformio.ini` (board esp32-c6-devkitc-1,
+  4 MB flash, samma partitionstabell och samma låsta ESP-IDF 5.5-plattform som esp32dev). Bygger, inte kört på
+  hårdvara än. CMake-bygget väljer redan `DALHAL_BOARD=waveshare_esp32c6_zero` utifrån `IDF_TARGET`.
+  - Env:et med samma namn i rotens `platformio.ini` (`framework = espidf`) kan inte bygga: `platform =
+    espressif32` utan version löses upp till en gammal plattform med ESP-IDF 4.4.8, som saknar ESP32-C6
+    (`KeyError: 'toolchain-xtensa-esp32c6'`), och den bygger rotprojektet (Arduino), inte `targets/esp-idf`.
+    Borttaget; en kommentar på dess plats pekar på `targets/esp-idf`. I VS Code är `targets/esp-idf` ett eget
+    PlatformIO-projekt (lägg till mappen i arbetsytan för att få dess env:er i env-väljaren).
+- ESP32-C3 på ESP-IDF: env:erna `seeed_xiao_esp32c3` (COM8) och `waveshare_esp32c3_zero` (board
+  esp32-c3-devkitm-1, OTA till 192.168.50.26 som Arduino-env:et) i `targets/esp-idf/platformio.ini`, 4 MB flash,
+  samma partitionstabell. Båda är `IDF_TARGET` esp32c3, så board-define:n (GPIO-lista, heartbeat-LED) skickas per
+  env med `board_build.cmake_extra_args = -DDALHAL_BOARD=...`. Inga kodändringar behövdes: drivrutinerna tar antal
+  portar och kanaler från SOC-caps (2 UART, 1 I2C, 2 RMT TX). Båda bygger (1293 KB, 85,8 % av app0, RAM 12,3 %),
+  inte körda på hårdvara än.
+- THINGSPEAK på ESP-IDF: `ports/esp-idf/HTTPClient`, den del av Arduinos HTTPClient som DALHAL använder
+  (`begin(client, url)`, `setTimeout`, `addHeader`, `GET`, `POST`, `getString`, `end`) på `WiFiClient`-porten (ett
+  vanligt lwIP-socket, så den fungerar även över en Ethernet-länk). HTTP/1.0-requests: servern stänger anslutningen
+  efter svaret och svarar aldrig chunked; bodyn begränsas till 4 KB. Bara http://, som förut (Arduino-env:erna
+  använder också WiFiClient utan TLS). Device-koden är oförändrad, den registreras nu på alla backends.
+  - Inte `esp_http_client`: den går alltid via `transport_ssl`/esp-tls och länkar in mbedtls, även för http:// och
+    med `CONFIG_ESP_HTTP_CLIENT_ENABLE_HTTPS` avstängd (provat: 1294 KB i stället för 1224 KB). Med den egna
+    klienten kostar ThingSpeak 5 KB: esp32dev 1219 -> 1224 KB (81,2 %).
+  - Bygger; inte testad på hårdvara: ts1 är avstängd i enhetens cfg.
+  - REST_VAR/REST_CMD registreras fortfarande inte (föråldrade, bortkommenterade i registret); en senare utgående
+    REST-device kan använda samma HTTPClient.
+
+- Core dump på ESP-IDF (den var avstängd: `CONFIG_ESP_COREDUMP_ENABLE_TO_NONE`): `CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH`
+  (ELF-format) i `sdkconfig.defaults`, partitionen `coredump` fanns redan i `partitions_32mbit.csv`. Efter en krasch
+  kopierar `App_ESPIDF.cpp` dumpen till `/last_core.dump` före failsafe: bara en giltig image
+  (`esp_core_dump_image_check`), med sin verkliga storlek (16 KB här, inte partitionens 128 KB), sedan raderas den i
+  flash. Hur den avkodas: `targets/esp-idf/README.md`. +14,5 KB flash.
+  - Testat på esp32dev med en avsiktlig krasch (`system/EnterRecoveryMode` = `abort()`), ESP-IDF- och
+    Arduino-firmware: dumpen sparades, hämtades via `/fs` och avkodades med `esp-coredump` + gdb: orsaken, den
+    kraschade tasken (`httpd` / `async_tcp`), stacken ner till `DALHAL::WsHandler` / `WebSocketAPI::onWsEvent` med
+    fil och rad, alla tasks. Arduino kopierar hela partitionen på 128 KB och raderar den inte (oförändrat).
+    Testdumparna togs bort efteråt, cfg.json och skripten har samma md5.
+- SD-kort, hittas vid boot (`src/DALHAL/Drivers/SD`, Arduino ESP32 och ESP-IDF), monteras på `/sd`:
+  `sd`-filsystemet i Files-tabben (`/fs?fs=sd`, nu även på ESP-IDF) och `/StartTimes.log` vid varje nätverk upp
+  (i App, så på båda backends). Inget cfg.json-item: kortet är board-hårdvara. `Drivers::SD_Card::Detect()` körs
+  efter LittleFS och före cfg:
+  - SDMMC (ESP32, fasta pinnar CLK 14, CMD 15, D0 2, D1 4, D2 12, D3 13): bara när D0 har en extern pull-up
+    (laddas ur med den interna pull-downen och läses sedan flytande), så inget drivs på ett kort utan plats;
+    4-bit först, sedan 1-bit.
+  - SPI bara med byggflaggan `DALHAL_SD_SPI_CS`, på chipets dedikerade SPI-pinnar (ESP32 VSPI 18/19/23,
+    C3/C6 FSPI 6/2/7) för full hastighet, andra pinnar med `DALHAL_SD_SPI_SCK/MISO/MOSI`.
+  - Board-flaggor: `DALHAL_SD_DISABLE`, `DALHAL_SD_SDMMC_PULLUP_PIN` (en GPIO som matar pull-upparna),
+    `DALHAL_SD_SDMMC_MAX_WIDTH`, `DALHAL_SD_SPI_KHZ`. På ESP-IDF ges de med
+    `board_build.cmake_extra_args = -DDALHAL_DEFINES=...` (nytt, `components/dalhal/CMakeLists.txt`).
+  - Formateras aldrig (kortet kan ha data). ESP-IDF: FAT med långa filnamn (`CONFIG_FATFS_LFN_HEAP`).
+- GPIO-managern: pinnar som låses vid boot (`ReserveSystemPin`, `SYSTEM_RESERVED`), SD-kortet låser sina pinnar
+  med den. De ligger kvar över cfg-omladdningar, tri-statas inte, en cfg.json-device som använder en får "pin locked
+  at boot by: SD card, GPIO n", och GPIO-listan (`GPIO_manager::GetList`) har dem i `"locked": {"pin": "ägare"}`.
+- ESP-IDF:s LittleFS-port: `VfsFS`, POSIX/VFS-delen av `LittleFSFS` (File, open, mkdir, rename, ...), delas med
+  SD-kortets FAT; `FS_Json::FsType` är `VfsFS` på ESP-IDF. FS_Json-storlekar är 64 bit (kort > 4 GB).
+  - Ersätter `InitSD_MMC()` (System.cpp, bortkommenterad i main.cpp, GPIO23 -> GPIO2 på ett visst kort) och
+    `SD_MMC` i main.cpp. Flash: ESP-IDF esp32dev +55 KB (85,0 %), Arduino esp32dev +56 KB (95,6 %, SD_MMC var
+    länkad men startades aldrig innan), C3/C6 utan SDMMC oförändrade om inte SPI slås på (C3 med SPI 91,5 %).
+  - Testat på esp32dev (192.168.50.29), båda firmwarena: den har ingen SD-plats på SDMMC-pinnarna (GPIO15 = TX433,
+    GPIO23 = DHT i dess cfg), "SD: no SDMMC slot", inget drivs, `fs=sd` svarar "not mounted", cfg laddas utan fel,
+    /fs-testet 19/19, samma md5. Inte testat med kort än. Byggen: ESP-IDF esp32dev, C3 (även med
+    `DALHAL_SD_SPI_CS`), C6, Arduino esp32dev (även med SPI), esp12e.
+
+### Rättat
+- ESP-IDF kunde inte längre montera LittleFS (`Invalid version v2.1 != v2.0`, bara i serieloggen; inga data
+  förlorade, ESP-IDF monterar med `begin(false)`): den officiella Arduino-ESP32 2.0.17 från den rena
+  PlatformIO-installationen skriver LittleFS disk-version 2.1, den inofficiella kärnan innan skrev 2.0, som
+  `sdkconfig.defaults` var låst till. Nu `CONFIG_LITTLEFS_DISK_VERSION_2_1` (med `MULTIVERSION`, så ett
+  2.0-filsystem fortfarande monteras). De genererade `sdkconfig.<env>`-filerna togs bort för att få med det.
+  Testat på esp32dev: ESP-IDF och sedan Arduino igen på samma filsystem, 26 devicer, inga fel, samma md5.
+- WiFi gick till portal-AP:t fast anslutningen höll på att lyckas: routern nekade första associationen efter
+  snabba omstarter, omförsöket associerade vid ~8,3 s och DHCP gav IP vid ~9,4 s, efter STA-timeouten på 8 s.
+  `WiFiConnectionManager` väntar nu upp till en timeout till medan länken är uppe och bara IP saknas (ESP-IDF:
+  ny `WiFi.isLinkUp()` från `WIFI_EVENT_STA_CONNECTED`; Arduino ESP32: `STA_CONNECTED_BIT`; ESP8266 oförändrad).
+  Ett nät som verkligen är borta ger fortfarande AP:t efter 8 s.
+- Task-watchdog "IDLE0 did not reset" medan WiFi ansluter (ESP-IDF): `WaitForConnectionUntilTimeout()` snurrade
+  med `yield()`, som aldrig låter idle-tasken köra (ESP-IDF:s main-task kör på kärna 0, där IDLE0 bevakas;
+  Arduinos loopTask är på kärna 1). Nu `delay(1)`.
+- ESP-IDF varnade `handler /fs ... already registered` vid varje nätverk upp: `FS_Http::setup()` lägger nu till
+  routen en gång per server.
+  - Testat på esp32dev (ESP-IDF) med nekad första association: STA_CONNECTED, ingen watchdog, /fs-testet
+    19/19, samma md5. Arduino esp32dev och esp12e bygger.
+
+### Ändrat
+- En route för filsystemen: `/fs?op=mounts|list|get|put|delete|mkdir|rename&fs=..&path=..` (rename
+  `&from=..&to=..`) i stället för de sju `/fs/mounts`, `/fs/list`, `/fs/file` (GET/PUT/DELETE), `/fs/mkdir`,
+  `/fs/rename`, på båda backends (`src/System/FS_Http.cpp`, `ports/esp-idf/FS_Http`). Alla op utom uppladdningen
+  fungerar med GET, så en fil kan döpas om eller tas bort från webbläsarens adressfält, t.ex. en trasig
+  `/api/index.html`-override som döljer frontenden:
+  `http://<ip>/fs?op=rename&from=/api/index.html&to=/api/index.html.bak`. Utan `op` avgör metoden
+  (GET = get, PUT/POST = put, DELETE = delete), GET på en mapp ger dess listning; `op=put` med GET nekas
+  (405, en länk får aldrig tömma en fil), en okänd op svarar med användningen. En handler i stället för sju:
+  mindre heap på Arduino, 1 i stället för 7 av de 16 `max_uri_handlers` på ESP-IDF. ESPAsyncWebServer ger även
+  `/fs/...` till `/fs`-handlern, den svarar 404 där som ESP-IDF. Frontenden (Files, Config, Scripts, Transfer)
+  använder den nya formen.
+  - Testat på esp32dev med båda firmwarena (19 kontroller: alla op, GET/PUT/POST/DELETE, 405, 400, mapplistning,
+    gamla routes borta), bara i en egen mapp `/fsoptest`; cfg.json och skripten har samma md5.
+- En firmware-kärna för alla targets: `src/App/App.cpp` (`App::Setup()`, `App::Loop()`) har startordningen,
+  nätverkstjänsterna (WebSocket, NTP, OTA, Scheduler med sin funktionslista, webbservern) och huvudloopen;
+  startpunkterna är tunna: `src/main.cpp` (Arduino: `setup()`/`loop()`) och `targets/esp-idf/main/app_main.cpp`
+  (`App::Setup(); while (true) { App::Loop(); vTaskDelay(1); }`). Förut var de två main-filerna separata kopior som
+  måste hållas i synk.
+  - Det som skiljer per backend är `App::Backend` (`App_Arduino.cpp`, `App_ESPIDF.cpp`): failsafe efter en krasch,
+    monteringen av LittleFS, webbroutes, webbservern när nätverket kommer upp. ESP-IDF:s failsafe flyttades dit från
+    `targets/esp-idf/main/failsafe.cpp`; kopieringen av core dump för ESP32 Arduino ligger i `App_Arduino.cpp`.
+  - Tillägg per target körs från `App::Hooks` (`afterCrashCheck`, `onNetworkUp`), så en krasch går fortfarande till
+    failsafe före allt annat. Arduinos startpunkt behåller sina tillägg oförändrade: debugkonsolen, OTA:s
+    logg-callbacks, WiFi-status på bootdisplayen (`USE_DISPLAY`), starttidsloggen på SD-kortet.
+  - ESP-IDF får det som bara Arduino-main hade: Schedulerns funktionslista (`ntp_sync`, `halcmd`) och
+    `Info::startTime`. Webbroutes läggs nu till före `DALHAL::begin()` på båda (som Arduino gjorde).
+  - pc_sim behåller sin egen loop tills vidare (`ports/pc` har ingen OTA / webbserver).
+  - Testat på esp32dev, ESP-IDF- och Arduino-firmware med användarens cfg: 26 enheter, inga fel, `/fs`, frontend
+    och WebSocket-kommandona, alla enheters värden, OTA åt båda hållen.
+- ESP-IDF-byggena använder `-Os` (`CONFIG_COMPILER_OPTIMIZATION_SIZE=y` i `sdkconfig.defaults`), som Arduino-kärnan;
+  ESP-IDF:s default är `-Og`. esp32dev 1312581 -> 1204627 byte (80 % av app-partitionen), C6 1434211 ->
+  1310265 byte (95 % -> 87 %). De genererade `sdkconfig.<env>` behåller sina värden: ta bort dem efter en ändring i
+  `sdkconfig.defaults` (bara optimeringsinställningarna skilde). Kontrollerat på esp32dev med hela cfg:n: 26 enheter,
+  inga fel, 1-Wire 75 av 75, DHT, I2C (de bittimade drivrutinerna fungerar likadant med -Os).
 
 ## 2026-11-28
 

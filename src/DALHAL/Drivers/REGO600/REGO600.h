@@ -24,7 +24,6 @@
 #pragma once
 
 #include <Arduino.h> // TODO remove dependency of Arduino framework
-#include <ArduinoJson.h>
 #include <memory>
 
 #include <DALHAL/Core/Types/DALHAL_Value.h>

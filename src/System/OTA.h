@@ -30,7 +30,6 @@
 #include <ESP8266httpUpdate.h>
 #elif defined(ESP32)
 #include <WiFi.h>
-#include <HTTPUpdate.h>
 #endif
 #include <ArduinoOTA.h>
 

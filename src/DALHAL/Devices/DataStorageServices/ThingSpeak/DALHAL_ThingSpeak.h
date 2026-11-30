@@ -25,7 +25,7 @@
 
 
 #include <string>
-#include <ArduinoJson.h>
+//#include <ArduinoJson.h>
 
 #include <DALHAL/Core/Types/DALHAL_FlexibleString.h>
 

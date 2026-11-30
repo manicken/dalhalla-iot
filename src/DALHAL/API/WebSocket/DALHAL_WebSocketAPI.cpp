@@ -202,23 +202,43 @@ namespace DALHAL {
         String path;
         // avoid heap fragmentation
         path.reserve(5 + (isRoot ? sizeof("/index.html") : url.length()));
-        
-        path = F("/api");
-        if (isRoot) {
-            path += F("/index.html");
-        } else {
-            path += url;
+
+        // /failsafe/ is always the built in frontend, a LittleFS /api/ override can not hide it
+        if (url == F("/failsafe")) { // the page loads its files relative to its folder: needs the trailing /
+            request->redirect(F("/failsafe/"));
+            return;
+        }
+        const bool isFailsafe = url.startsWith(F("/failsafe/"));
+
+        if (isFailsafe == false) {
+            path = F("/api");
+            if (isRoot) {
+                path += F("/index.html");
+            } else {
+                path += url;
+            }
         }
 
-        if (LittleFS.exists(path)) {
+        if (isFailsafe == false && LittleFS.exists(path)) {
             request->send(LittleFS, path);
         } else {
             
             ZeroCopyString zcFilePath = isRoot ? "index.html" : url.c_str(); // the built in frontend at /
-            if (zcFilePath.StartsWith('/')) {
-                zcFilePath.start++;
+            
+            if (isFailsafe == false) {
+                if (zcFilePath.StartsWith('/')) {
+                    zcFilePath.start++;
+                }
+            } else if (url.length() == sizeof("/failsafe/") - 1) {
+                zcFilePath = "index.html"; // /failsafe/
+            } else {
+                zcFilePath.start += sizeof("/failsafe/") - 1; // after the /
             }
             const ApiVirtualFile* vFile = GetApiVirtualFile(zcFilePath);
+            if (vFile == nullptr && isFailsafe) { // only the built in files
+                request->send(404, F("text/plain"), F("404: Not Found"));
+                return;
+            }
             if (vFile == nullptr) {
                 // any other LittleFS file (own pages), a folder gives its index.htm
                 if (!isRoot) {

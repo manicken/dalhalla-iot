@@ -32,6 +32,8 @@
 
 #include "DALHAL_ThingSpeak_JSON_Schema.h"
 
+#include <DALHAL/API/WebSocket/DALHAL_WebSocketAPI_Backend.h> // the WebSocketAPI of the current backend
+
 
 namespace DALHAL {
 
@@ -131,6 +133,7 @@ namespace DALHAL {
         int httpCode = self.http.GET();
         if (httpCode <= 0) {
             GlobalLogger.Error(F("ThingSpeak post"));
+            WebSocketAPI::Broadcast(F("ThingSpeak post"));
         }
         /*else {
             GlobalLogger.Info(F("ThingSpeak post [OK]"));

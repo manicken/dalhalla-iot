@@ -3,7 +3,7 @@
 // what the running firmware reports, so it always matches the firmware:
 //   hal/meta/reg/cfgschema   the json schema of every device type (WebSocket, tag "schema")
 //   hal/meta/gpio            the GPIOs of this chip and what each can do (tag "getAvailableGPIOs")
-// The cfg is read and written with the /fs/... routes (/hal/cfg.json on LittleFS).
+// The cfg is read and written with the /fs route (/hal/cfg.json on LittleFS).
 // Apply = write /hal/cfg.new.json, let the firmware validate and load it (hal/config/reload/cfg.new.json);
 // only when that succeeds it is written to /hal/cfg.json. When it fails the running config stays and
 // the new log entries of the firmware are shown.
@@ -42,7 +42,7 @@
   // ── small helpers ──
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const has = (o, k) => isObj(o) && Object.prototype.hasOwnProperty.call(o, k);
-  const fsUrl = (name) => `/fs/file?fs=littlefs&path=${encodeURIComponent(CFG_DIR + '/' + name)}`;
+  const fsUrl = (name) => `/fs?fs=littlefs&path=${encodeURIComponent(CFG_DIR + '/' + name)}`;
 
   function status(text, kind = 'ok') {
     el('cfg-smsg').textContent = text;
@@ -454,14 +454,14 @@
   /** reads the scripts and list.txt from the device (fresh before save/apply) */
   async function loadScripts() {
     try {
-      const items = JSON.parse(await http('GET', '/fs/list?fs=littlefs&path=' + encodeURIComponent('/scripts')));
+      const items = JSON.parse(await http('GET', '/fs?op=list&fs=littlefs&path=' + encodeURIComponent('/scripts')));
       let listText = '';
-      try { listText = await http('GET', '/fs/file?fs=littlefs&path=' + encodeURIComponent('/scripts/list.txt')); } catch (e) { /* no list */ }
+      try { listText = await http('GET', '/fs?fs=littlefs&path=' + encodeURIComponent('/scripts/list.txt')); } catch (e) { /* no list */ }
       const activeNames = ScriptTools.listNames(listText);
       const names = items.filter((i) => !i.dir && i.name !== 'list.txt').map((i) => i.name);
       scripts = [];
       for (const name of names) {
-        const text = await http('GET', '/fs/file?fs=littlefs&path=' + encodeURIComponent('/scripts/' + name));
+        const text = await http('GET', '/fs?fs=littlefs&path=' + encodeURIComponent('/scripts/' + name));
         scripts.push({ name, active: activeNames.includes(name), refs: ScriptTools.refs(text.replace(/\r\n/g, '\n')) });
       }
     } catch (e) {

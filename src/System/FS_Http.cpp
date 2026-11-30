@@ -183,14 +183,56 @@ namespace FS_Http {
         SendText(request, 200, F("OK"));
     }
 
+    /** ?op=, or from the method when it is missing: GET = get, PUT/POST = put, DELETE = delete */
+    static String GetOp(AsyncWebServerRequest* request) {
+        if (request->hasParam("op")) return request->getParam("op")->value();
+        switch (request->method()) {
+            case HTTP_PUT: case HTTP_POST: return F("put");
+            case HTTP_DELETE: return F("delete");
+            default: return F("get");
+        }
+    }
+
+    // the body of an upload (op=put), other ops have no body
+    static void HandleFsBody(AsyncWebServerRequest* request, uint8_t* data, size_t len, size_t index, size_t total) {
+        if (GetOp(request) == F("put")) HandlePutBody(request, data, len, index, total);
+    }
+
+    // one route for everything (FS_Http.h): a single handler on the server, and every op but the upload works
+    // from the address bar of a browser
+    static void HandleFs(AsyncWebServerRequest* request) {
+        // ESPAsyncWebServer also gives "/fs/..." to this handler, ESP-IDF matches "/fs" only: the same on both
+        if (request->url() != F("/fs")) { SendText(request, 404, F("404: Not Found")); return; }
+        const String op = GetOp(request);
+        if (op == F("get")) {
+            // a folder gives its listing, so /fs?path=/dir works in a browser too
+            FsType* fs = FS_Json::Get(request->hasParam("fs") ? request->getParam("fs")->value().c_str() : nullptr);
+            if (fs != nullptr && request->hasParam("path")) {
+                File f = fs->open(request->getParam("path")->value(), "r");
+                const bool isDir = f && f.isDirectory();
+                f.close();
+                if (isDir) { HandleList(request); return; }
+            }
+            HandleGet(request);
+        }
+        else if (op == F("list")) HandleList(request);
+        else if (op == F("mounts")) HandleMounts(request);
+        else if (op == F("delete")) HandleDelete(request);
+        else if (op == F("mkdir")) HandleMkdir(request);
+        else if (op == F("rename")) HandleRename(request);
+        else if (op == F("put")) {
+            // never from a plain GET (a link would empty the file)
+            if (request->method() != HTTP_PUT && request->method() != HTTP_POST) {
+                SendText(request, 405, F("op=put needs a PUT or POST request, the body is the file content"));
+                return;
+            }
+            HandlePut(request);
+        }
+        else SendText(request, 400, F(FS_HTTP_USAGE));
+    }
+
     void setup(AsyncWebServer& server) {
-        server.on("/fs/mounts", HTTP_GET, HandleMounts);
-        server.on("/fs/list", HTTP_GET, HandleList);
-        server.on("/fs/file", HTTP_GET, HandleGet);
-        server.on("/fs/file", HTTP_PUT, HandlePut, nullptr, HandlePutBody);
-        server.on("/fs/file", HTTP_DELETE, HandleDelete);
-        server.on("/fs/mkdir", HTTP_POST, HandleMkdir);
-        server.on("/fs/rename", HTTP_POST, HandleRename);
+        server.on("/fs", HTTP_ANY, HandleFs, nullptr, HandleFsBody);
     }
 }
 

@@ -29,7 +29,6 @@
 #include <DALHAL/Drivers/OneWire/DALHAL_OneWire_Bus.h>
 #include <DALHAL/Drivers/OneWire/DALHAL_DS18B20.h>
 
-#include <ArduinoJson.h>
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>
 #include <DALHAL/Core/Types/DALHAL_Registry.h>

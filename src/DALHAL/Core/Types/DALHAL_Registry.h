@@ -25,16 +25,16 @@
 
 #include "DALHAL_DeviceCreateContext.h"
 
-#include <DALHAL/API/DALHAL_CommandCallback.h> 
+//#include <DALHAL/API/DALHAL_CommandCallback.h> 
 
 //#include <DALHAL/Core/Types/DALHAL_Device.h>
 //#include <DALHAL/Core/Types/DALHAL_DeviceFunctionTable.h>
 #include <DALHAL/Core/Reactive/DALHAL_ReactiveEventDescriptor.h>
 #include <DALHAL/Core/JsonConfig/Types/Root/DALHAL_JSON_Schema_JsonObjectSchema.h>
 
-#include <ArduinoJson.h> // this dependency can be removed when I begin to use the new config schema validator
+//#include <ArduinoJson.h> // this dependency can be removed when I begin to use the new config schema validator
 
-#include <string>
+//#include <string>
 
 namespace DALHAL {
 

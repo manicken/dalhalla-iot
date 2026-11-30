@@ -67,6 +67,8 @@ public:
     bool reconnect();
     bool disconnect(bool wifioff = false, bool eraseap = false);
     wl_status_t status();
+    /** associated with the AP (the IP may still be missing, DHCP), as STA_CONNECTED_BIT of arduino-esp32 */
+    bool isLinkUp();
 
     bool setAutoReconnect(bool enable) { autoReconnect = enable; return true; }
     bool setAutoConnect(bool enable) { (void)enable; return true; } // esp_wifi has no auto connect, begin() is always called

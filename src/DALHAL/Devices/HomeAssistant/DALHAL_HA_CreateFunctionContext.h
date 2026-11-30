@@ -24,10 +24,10 @@
 #pragma once
 
 #include <PubSubClient.h>
-#include <ArduinoJson.h>
+//#include <ArduinoJson.h>
 
 #include <DALHAL/Core/Types/DALHAL_DeviceCreateContext.h>
-#include <System/DeviceUID.h>
+//#include <System/DeviceUID.h>
 
 namespace DALHAL {
 

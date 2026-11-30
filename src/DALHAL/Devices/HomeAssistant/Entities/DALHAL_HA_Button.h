@@ -26,7 +26,6 @@
 #include <DALHAL/Devices/HomeAssistant/DALHAL_HA_DeviceTypeReg.h>
 
 #include <string>
-#include <ArduinoJson.h>
 #include <WiFiClient.h>
 #include <PubSubClient.h>
 

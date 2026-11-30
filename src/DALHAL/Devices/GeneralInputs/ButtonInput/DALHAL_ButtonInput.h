@@ -24,7 +24,6 @@
 #pragma once
 
 #include <Arduino.h>
-#include <ArduinoJson.h>
 
 #include <DALHAL/Core/Types/DALHAL_Registry.h>
 #include <DALHAL/Core/Types/DALHAL_Device.h>

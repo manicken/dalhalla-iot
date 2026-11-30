@@ -27,7 +27,6 @@
 #include <DALHAL/Devices/HomeAssistant/DALHAL_HA_CreateFunctionContext.h>
 
 #include <string>
-#include <ArduinoJson.h>
 #include <WiFiClient.h>
 #include <PubSubClient.h>
 

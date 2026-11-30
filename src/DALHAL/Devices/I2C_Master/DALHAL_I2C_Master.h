@@ -25,7 +25,6 @@
 
 
 #include <string>
-#include <ArduinoJson.h>
 #include <DALHAL/Drivers/I2C/DALHAL_I2C_Bus.h>
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>

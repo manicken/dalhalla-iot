@@ -1,10 +1,10 @@
 // ── Files tab, FSBrowser style ───────────────────────────────────────────────
 // Folder tree on the left (one root per mounted filesystem), editor (ACE) or preview on the right.
 // The filesystems over HTTP, the same routes on every firmware (Arduino and ESP-IDF):
-//   GET /fs/mounts   GET /fs/list?fs=&path=   GET/PUT/DELETE /fs/file?fs=&path=
-//   POST /fs/mkdir?fs=&path=   POST /fs/rename?fs=&from=&to=
+//   GET /fs?op=mounts   GET /fs?op=list&fs=&path=   GET/PUT/DELETE /fs?fs=&path=
+//   POST /fs?op=mkdir&fs=&path=   POST /fs?op=rename&fs=&from=&to=
 // A location in this file is "fs:/path", e.g. "littlefs:/cfg.json" or "sd:/logs/a.txt".
-// A .zip is unpacked here in the browser (zip.js) and its files are sent one by one with PUT /fs/file;
+// A .zip is unpacked here in the browser (zip.js) and its files are sent one by one with PUT /fs?path=..;
 // the other way, a folder is read file by file and packed into a .zip in the browser (download / backup).
 // The editor (ACE or a textarea) comes from codeEditor.js.
 
@@ -47,7 +47,7 @@
   const extOf = (name) => (baseName(name).includes('.') ? name.split('.').pop().toLowerCase() : '');
   /** fs=..&path=.. for a location */
   const params = (l, key = 'path') => { const { fs, path } = split(l); return `fs=${q(fs)}&${key}=${q(path)}`; };
-  const fileUrl = (l) => `/fs/file?${params(l)}`;
+  const fileUrl = (l) => `/fs?${params(l)}`;
   /** a name typed by the user: absolute path (in the same filesystem) or a name in dir */
   const resolve = (dir, name) => (name.startsWith('/') ? loc(split(dir).fs, name) : join(dir, name));
 
@@ -114,7 +114,7 @@
     let items;
     try {
       const { fs, path } = split(l);
-      items = JSON.parse(await api('GET', `/fs/list?fs=${q(fs)}&path=${q(path)}`));
+      items = JSON.parse(await api('GET', `/fs?op=list&fs=${q(fs)}&path=${q(path)}`));
     } catch (e) {
       msg(`could not list ${l}: ${e.message}`, true);
       return;
@@ -151,7 +151,7 @@
   /** the mounted filesystems from the device, [] on error */
   async function getMounts() {
     try {
-      return JSON.parse(await api('GET', '/fs/mounts'));
+      return JSON.parse(await api('GET', '/fs?op=mounts'));
     } catch (e) {
       msg(`could not get the filesystems: ${e.message}`, true);
       return [];
@@ -394,7 +394,7 @@
     const existing = new Set();
     for (const f of [dir, ...[...folders].map((d) => join(dir, d))]) {
       try {
-        JSON.parse(await api('GET', `/fs/list?${params(f)}`)).forEach((x) => existing.add(join(f, x.name)));
+        JSON.parse(await api('GET', `/fs?op=list&${params(f)}`)).forEach((x) => existing.add(join(f, x.name)));
       } catch (e) { /* the folder does not exist yet */ }
     }
     const clashes = files.filter((f) => existing.has(join(dir, f.rel))).length;
@@ -406,7 +406,7 @@
       const l = join(dir, d);
       if (existing.has(l)) continue;
       try {
-        await api('POST', `/fs/mkdir?${params(l)}`);
+        await api('POST', `/fs?op=mkdir&${params(l)}`);
       } catch (e) {
         if (!e.message.startsWith('409')) { msg(`could not create ${l}: ${e.message}`, true); reloadTree(); return; }
       }
@@ -488,7 +488,7 @@
 
   /** all files and folders below dir as [{ name: relative path, data }] for Zip.create, folders end with / */
   async function collect(dir, rel = '', out = [], progress = { n: 0 }) {
-    const items = JSON.parse(await api('GET', `/fs/list?${params(dir)}`));
+    const items = JSON.parse(await api('GET', `/fs?op=list&${params(dir)}`));
     if (rel && !items.length) out.push({ name: rel + '/' }); // keep empty folders
     for (const it of items) {
       const l = join(dir, it.name);
@@ -547,7 +547,7 @@
     const l = resolve(dir, name);
     try {
       const parent = parentOf(l);
-      const items = JSON.parse(await api('GET', `/fs/list?${params(parent)}`));
+      const items = JSON.parse(await api('GET', `/fs?op=list&${params(parent)}`));
       if (items.some((it) => it.name === baseName(l))) { msg(`${l} already exists`, true); return; }
       await api('PUT', fileUrl(l), asBinary(''));
       expanded.add(parent);
@@ -561,7 +561,7 @@
     if (!name) return;
     const l = resolve(dir, name);
     try {
-      await api('POST', `/fs/mkdir?${params(l)}`);
+      await api('POST', `/fs?op=mkdir&${params(l)}`);
       expanded.add(parentOf(l));
       msg(`created ${l}`);
     } catch (e) { msg(`mkdir failed: ${e.message}`, true); }
@@ -574,7 +574,7 @@
     if (!to || to === path) return;
     const target = resolve(parentOf(l), to);
     try {
-      await api('POST', `/fs/rename?fs=${q(fs)}&from=${q(path)}&to=${q(split(target).path)}`);
+      await api('POST', `/fs?op=rename&fs=${q(fs)}&from=${q(path)}&to=${q(split(target).path)}`);
       if (open && open.path === l) { open.path = target; updateFileBar(); }
       if (expanded.delete(l)) expanded.add(target);
       msg(`renamed to ${target}`);

@@ -25,7 +25,6 @@
 
 
 
-#include <ArduinoJson.h>
 #include <DALHAL/Drivers/DHT/DALHAL_DHT_Sensor.h>
 
 #include <DALHAL/Core/Types/DALHAL_Registry.h>

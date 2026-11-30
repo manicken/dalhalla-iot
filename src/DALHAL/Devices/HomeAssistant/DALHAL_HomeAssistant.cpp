@@ -33,8 +33,8 @@
 #include <DALHAL/Devices/HomeAssistant/Core/DALHAL_HA_DeviceDiscovery.h>
 
 #include <DALHAL/Support/DALHAL_Logger.h>
-#include <DALHAL/Core/JsonConfig/DALHAL_JSON_Config_Strings.h>
-#include <DALHAL/Core/JsonConfig/DALHAL_ArduinoJSON_ext.h>
+//#include <DALHAL/Core/JsonConfig/DALHAL_JSON_Config_Strings.h>
+//#include <DALHAL/Core/JsonConfig/DALHAL_ArduinoJSON_ext.h>
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>
 #include "Core/DALHAL_HA_Device.h"

@@ -108,7 +108,7 @@ namespace DALHAL {
                     out->ts_root_url.SetCopy(serverOverride);
                     GlobalLogger.Info(F("TS using serverOverride: "), out->ts_root_url.c_str());
                 } else {
-                    out->ts_root_url = "http://api.thingspeak.com/update?api_key=";
+                    out->ts_root_url = F("http://api.thingspeak.com/update?api_key="); // stays in flash (ESP8266), FlexibleString::appendTo reads it
                 }
 
                 const char* keyStr = JsonSchema::ThingSpeak::keyField.ExtractFrom(*(context.jsonObjItem));

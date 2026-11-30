@@ -225,6 +225,7 @@ namespace DALHAL {
         constexpr size_t PinModeStrings_size = sizeof(PinModeStrings) / sizeof(PinModeStrings[0]);
         
         PinReservationType reservedPins[available_gpio_list_size];
+        static const char* systemPinOwner[available_gpio_list_size]; // the owner of a SYSTEM_RESERVED pin
 
         void describePinFunctions(DALHAL_GPIO_MGR_PINFUNC_TYPE pinFuncMask, StringBuilderStreamer& sbs) {
 
@@ -267,6 +268,23 @@ namespace DALHAL {
             }
         }
 
+        bool ReserveSystemPin(uint8_t pin, const char* owner) {
+            int index = 0;
+            GetPinInfo(pin, index);
+            if (index == -1 || reservedPins[index] != PinReservationType::FREE) return false;
+            reservedPins[index] = PinReservationType::SYSTEM_RESERVED;
+            systemPinOwner[index] = owner;
+            return true;
+        }
+
+        void ReleaseSystemPin(uint8_t pin) {
+            int index = 0;
+            GetPinInfo(pin, index);
+            if (index == -1 || reservedPins[index] != PinReservationType::SYSTEM_RESERVED) return;
+            reservedPins[index] = PinReservationType::FREE;
+            systemPinOwner[index] = nullptr;
+        }
+
         CheckPinResult TryReservePin(uint8_t pin, DALHAL_GPIO_MGR_PINFUNC_TYPE pinFuncMask) {
             int index = 0;
             const gpio_pin& pinInfo = GetPinInfo(pin, index);
@@ -291,6 +309,12 @@ namespace DALHAL {
 
         CheckPinResultError GetCheckPinResultError(CheckPinResult res, uint8_t pin, DALHAL_GPIO_MGR_PINFUNC_TYPE pinFuncMask) {
             if (res == CheckPinResult::InUse) {
+                int index = 0;
+                GetPinInfo(pin, index);
+                if (index != -1 && reservedPins[index] == PinReservationType::SYSTEM_RESERVED) {
+                    std::string owner = systemPinOwner[index] ? systemPinOwner[index] : "the system";
+                    return {BASE_MSG_TYPE_FUNC("CheckIfPinAvailable error - pin locked at boot by: "), owner + ", GPIO " + std::to_string(pin)};
+                }
                 return {BASE_MSG_TYPE_FUNC("CheckIfPinAvailable error - pin allready reserved: "), std::to_string(pin)};
             } else if (res == CheckPinResult::ModeMismatch) {
                 int index = 0;
@@ -321,6 +345,7 @@ namespace DALHAL {
             for (int i = 0; i < (int)available_gpio_list_size; ++i) {
                 const auto& g = available_gpio_list[i];
 
+                if (reservedPins[i] == PinReservationType::SYSTEM_RESERVED) continue; // in use by the system (SD card)
                 if (g.func & (
                     PinFunc::Reserved |
                     PinFunc::SpecialAtBoot |
@@ -344,6 +369,7 @@ namespace DALHAL {
             for (int i = 0; i < (int)available_gpio_list_size; ++i) {
                 const auto& g = available_gpio_list[i];
 
+                if (reservedPins[i] == PinReservationType::SYSTEM_RESERVED) continue; // in use by the system (SD card)
                 if (g.func & (
                     PinFunc::Reserved |
                     PinFunc::SpecialAtBoot |
@@ -445,6 +471,23 @@ namespace DALHAL {
                 sbs.write_char(':');
                 sbs.write_doublequote();
                 sbs.write(available_gpio_list[i].hw);
+                sbs.write_doublequote();
+            }
+            sbs.write_json_object_end();
+
+            // "locked": { "pin": "owner" } for the pins locked at boot (ReserveSystemPin), cfg.json can not use them
+            sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("locked")); sbs.write_json_object_begin();
+            bool anyLocked = false;
+            for (int i = 0; i < (int)available_gpio_list_size; i++) {
+                if (reservedPins[i] != PinReservationType::SYSTEM_RESERVED) continue;
+                if (anyLocked) { sbs.write_json_value_separator(); }
+                anyLocked = true;
+                sbs.write_doublequote();
+                sbs.write((int32_t)available_gpio_list[i].pin);
+                sbs.write_doublequote();
+                sbs.write_char(':');
+                sbs.write_doublequote();
+                sbs.write(systemPinOwner[i] ? systemPinOwner[i] : "system");
                 sbs.write_doublequote();
             }
             sbs.write_json_object_end();

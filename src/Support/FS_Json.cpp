@@ -28,8 +28,8 @@
 #include <cstring>
 #include <cstdint>
 #include <LittleFS.h>
-#if defined(FS_JSON_HAS_SD_MMC)
-#include <SD_MMC.h>
+#if defined(DALHAL_PLATFORM_ESP32)
+#include <DALHAL/Drivers/SD/DALHAL_SD_Card.h>
 #endif
 
 #define FS_JSON_MAX_PATH 128
@@ -40,36 +40,34 @@ namespace FS_Json {
 
     struct Mount {
         const char* name;
-        FsType* fs;
-        bool (*mounted)();
-        void (*usage)(uint32_t& total, uint32_t& used);
+        FsType* (*fs)(); // nullptr when not mounted
+        void (*usage)(uint64_t& total, uint64_t& used); // 64 bit: SD cards are larger than 4 GB
     };
 
-    static void LittleFsUsage(uint32_t& total, uint32_t& used) {
+    static void LittleFsUsage(uint64_t& total, uint64_t& used) {
 #if defined(DALHAL_PLATFORM_ESP8266)
         FSInfo info;
-        if (LittleFS.info(info)) { total = (uint32_t)info.totalBytes; used = (uint32_t)info.usedBytes; }
+        if (LittleFS.info(info)) { total = info.totalBytes; used = info.usedBytes; }
 #else
-        total = (uint32_t)LittleFS.totalBytes();
-        used = (uint32_t)LittleFS.usedBytes();
+        total = LittleFS.totalBytes();
+        used = LittleFS.usedBytes();
 #endif
     }
 
     static const Mount mounts[] = {
-        { "littlefs", &LittleFS,
-          []() { uint32_t t = 0, u = 0; LittleFsUsage(t, u); return t > 0; },
+        { "littlefs",
+          []() -> FsType* { uint64_t t = 0, u = 0; LittleFsUsage(t, u); return t > 0 ? &LittleFS : nullptr; },
           LittleFsUsage },
-#if defined(FS_JSON_HAS_SD_MMC)
-        { "sd", &SD_MMC,
-          []() { return SD_MMC.cardType() != CARD_NONE; }, // CARD_NONE also when SD_MMC.begin() was never called
-          [](uint32_t& total, uint32_t& used) { total = (uint32_t)SD_MMC.totalBytes(); used = (uint32_t)SD_MMC.usedBytes(); } },
+#if defined(DALHAL_PLATFORM_ESP32)
+        { "sd", Drivers::SD_Card::Fs, // found at boot (Drivers::SD_Card::Detect)
+          [](uint64_t& total, uint64_t& used) { total = Drivers::SD_Card::TotalBytes(); used = Drivers::SD_Card::UsedBytes(); } },
 #endif
     };
 
     FsType* Get(const char* name) {
         if (name == nullptr || *name == '\0') name = "littlefs";
         for (const Mount& m : mounts) {
-            if (strcmp(m.name, name) == 0) return m.mounted() ? m.fs : nullptr;
+            if (strcmp(m.name, name) == 0) return m.fs();
         }
         return nullptr;
     }
@@ -77,8 +75,8 @@ namespace FS_Json {
     void Mounts(std::string& out) {
         out = "[";
         for (const Mount& m : mounts) {
-            if (!m.mounted()) continue;
-            uint32_t total = 0, used = 0;
+            if (m.fs() == nullptr) continue;
+            uint64_t total = 0, used = 0;
             m.usage(total, used);
             if (out.size() > 1) out += ',';
             out += "{\"fs\":\"";

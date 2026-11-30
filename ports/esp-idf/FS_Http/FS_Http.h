@@ -24,13 +24,16 @@
 /**
   The filesystems over HTTP, ESP-IDF backend (on the HttpServer, port 80). The same routes and answers
   as the Arduino version (src/System/FS_Http), used by the Files tab of the frontend:
-    GET    /fs/mounts                          [{"fs":"littlefs","total":..,"used":..}, ...]
-    GET    /fs/list?fs=&path=/dir              folder content as JSON (FS_Json::List)
-    GET    /fs/file?fs=&path=/dir/name         download
-    PUT    /fs/file?fs=&path=/dir/name         upload, the request body is the file content
-    DELETE /fs/file?fs=&path=/dir/name         delete a file or an empty folder
-    POST   /fs/mkdir?fs=&path=/dir             create a folder
-    POST   /fs/rename?fs=&from=..&to=..        rename/move within one filesystem
+  one route, the operation is ?op= (any method), or from the method when op is missing:
+    /fs?op=mounts                       [{"fs":"littlefs","total":..,"used":..}, ...]
+    /fs?op=list&fs=&path=/dir           folder content as JSON (FS_Json::List)
+    /fs?op=get&fs=&path=/dir/name       download (also GET without op; a folder gives its listing)
+    /fs?op=put&fs=&path=/dir/name       upload, PUT or POST only (also without op), the body is the file content
+    /fs?op=delete&fs=&path=/dir/name    delete a file or an empty folder (also DELETE without op)
+    /fs?op=mkdir&fs=&path=/dir          create a folder
+    /fs?op=rename&fs=&from=..&to=..     rename/move within one filesystem
+  Everything but the upload works from the address bar of a browser, e.g. to rename a broken /api/ override.
+  One handler instead of seven: less RAM (Arduino), fewer of the max_uri_handlers slots (ESP-IDF).
   fs= selects the filesystem ("littlefs" when missing), see FS_Json::Get.
   An upload is written to <path>.tmp first and replaces the file only when it is complete,
   so a broken upload never leaves a half written cfg.json.
@@ -38,7 +41,10 @@
 
 #pragma once
 
+/** the answer to an unknown op */
+#define FS_HTTP_USAGE "usage: /fs?op=mounts|list|get|put|delete|mkdir|rename&fs=littlefs&path=/... (rename: &from=/..&to=/..)"
+
 namespace FS_Http {
-    /** adds the /fs/... routes, call after HttpServer::Start() */
+    /** adds the /fs route, call after HttpServer::Start() */
     void setup();
 }

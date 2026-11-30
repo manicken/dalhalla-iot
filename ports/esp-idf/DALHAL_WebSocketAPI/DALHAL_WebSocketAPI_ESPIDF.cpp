@@ -151,16 +151,28 @@ namespace DALHAL {
         if (q != std::string::npos) url.resize(q);
         const bool isRoot = url == "/";
 
-        // a file in LittleFS /api/ overrides the built in frontend, as on the Arduino version
-        if (SendLittleFSFile(req, std::string("/api") + (isRoot ? "/index.html" : url))) return ESP_OK;
+        // /failsafe/ is always the built in frontend, a LittleFS /api/ override can not hide it (as on Arduino)
+        if (url == "/failsafe") { // the page loads its files relative to its folder: needs the trailing /
+            httpd_resp_set_status(req, "302 Found");
+            httpd_resp_set_hdr(req, "Location", "/failsafe/");
+            return httpd_resp_send(req, nullptr, 0);
+        }
+        static constexpr size_t FAILSAFE_LEN = sizeof("/failsafe/") - 1;
+        const bool isFailsafe = url.compare(0, FAILSAFE_LEN, "/failsafe/") == 0;
 
-        ZeroCopyString zcFilePath(isRoot ? "index.html" : url.c_str() + 1);
+        // a file in LittleFS /api/ overrides the built in frontend, as on the Arduino version
+        if (!isFailsafe && SendLittleFSFile(req, std::string("/api") + (isRoot ? "/index.html" : url))) return ESP_OK;
+
+        const char* name = isFailsafe ? url.c_str() + FAILSAFE_LEN : (isRoot ? "index.html" : url.c_str() + 1);
+        if (*name == '\0') name = "index.html"; // /failsafe/
+        ZeroCopyString zcFilePath(name);
         const ApiVirtualFile* vFile = GetApiVirtualFile(zcFilePath);
         if (vFile != nullptr) {
             httpd_resp_set_type(req, vFile->mime);
             if (vFile->gzip) httpd_resp_set_hdr(req, "Content-Encoding", "gzip");
             return httpd_resp_send(req, reinterpret_cast<const char*>(vFile->data), vFile->size);
         }
+        if (isFailsafe) return HttpServer::SendText(req, "404 Not Found", "404: Not Found"); // only built in files
 
         // any other file in LittleFS (own pages, as on the Arduino port 80 server), a folder gives its index.htm
         if (!isRoot && SendLittleFSFile(req, url)) return ESP_OK;

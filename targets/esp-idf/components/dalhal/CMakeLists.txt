@@ -28,7 +28,10 @@ set(DALHAL_SRC_DIRS
     src/DALHAL/Drivers/DHT
     src/DALHAL/Devices/Lights/WS2812
     src/DALHAL/Drivers/WS2812
+    src/DALHAL/Drivers/SD
     src/DALHAL/Devices/Display
+    src/DALHAL/Devices/DataStorageServices/ThingSpeak
+    src/App
     src/DALHAL/Devices/_Registry
     src/DALHAL/Devices/Template
     src/Scheduler
@@ -90,7 +93,8 @@ idf_component_register(
         "${LIBDEPS}/Adafruit GFX Library"
         "${LIBDEPS}/Adafruit SSD1306"
         "${REPO_ROOT}/lib/PubSubClient/src"
-    REQUIRES driver esp_timer esp_system freertos lwip esp_wifi esp_netif esp_event nvs_flash esp_http_server app_update esp_partition spi_flash
+    REQUIRES driver esp_timer esp_system freertos lwip esp_wifi esp_netif esp_event nvs_flash esp_http_server app_update esp_partition spi_flash espcoredump
+             fatfs sdmmc esp_driver_sdmmc esp_driver_sdspi esp_driver_spi # SD card (Drivers/SD)
 )
 
 # ESP32 = chip family, as the Arduino core defines it. DALHAL_BACKEND_ESPIDF comes from Platform.h
@@ -107,6 +111,11 @@ if(NOT DALHAL_BOARD)
     endif()
 endif()
 target_compile_definitions(${COMPONENT_LIB} PUBLIC ESP32 ${DALHAL_BOARD})
+# board settings as build flags (as -D in the Arduino envs), e.g. the SD card wiring (Drivers/SD/DALHAL_SD_Card.h):
+# board_build.cmake_extra_args = -DDALHAL_DEFINES=DALHAL_SD_SDMMC_PULLUP_PIN=23 (more: separated with ;)
+if(DALHAL_DEFINES)
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC ${DALHAL_DEFINES})
+endif()
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-unused-variable -Wno-unused-function)
 
 # Adafruit_NeoPixel / WS2812FX: Adafruit_NeoPixel.h includes Arduino.h only when ARDUINO is defined (not on this

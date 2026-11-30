@@ -27,7 +27,6 @@
 #include "DALHAL_OneWireTempAutoRefresh.h"
 
 
-#include <ArduinoJson.h>
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>
 #include <DALHAL/Core/Types/DALHAL_Registry.h>

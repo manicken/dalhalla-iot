@@ -30,8 +30,8 @@
 #include "DALHAL_DevicesRegistry.h"
 #include <System/Platform/Platform.h>
 
-// devices that need network services (HTTP client)
-// that are not ported to the ESP-IDF backend yet, remove a device from this group when its port exists
+// devices that are not ported to the ESP-IDF backend yet, remove a device from this group when its port exists
+// (now only the obsolete REST_VAR/REST_CMD, which are not registered anyway)
 #if !defined(DALHAL_BACKEND_ESPIDF)
 #define DALHAL_REGISTRY_ARDUINO_ONLY_DEVICES
 #endif
@@ -63,9 +63,7 @@
 
 #include <DALHAL/Devices/DeviceContainer/DALHAL_DeviceContainer.h>
 
-#if defined(DALHAL_REGISTRY_ARDUINO_ONLY_DEVICES)
 #include <DALHAL/Devices/DataStorageServices/ThingSpeak/DALHAL_ThingSpeak.h>
-#endif
 
 #include <DALHAL/Devices/HomeAssistant/DALHAL_HomeAssistant.h>
 
@@ -135,9 +133,7 @@ namespace DALHAL {
         {"CONTAINER", &DeviceContainer::RegistryDefine},
         
         /** ---------------- External / Cloud / API Devices ---------------- */
-#if defined(DALHAL_REGISTRY_ARDUINO_ONLY_DEVICES)
         {"THINGSPEAK", &ThingSpeak::RegistryDefine},
-#endif
         {"HOMEASSISTANT", &HomeAssistant::RegistryDefine},
         
         /** ---------------- Actuators / Outputs ---------------- */

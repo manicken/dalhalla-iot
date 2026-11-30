@@ -28,7 +28,7 @@
   const devices = new Map(); // uid path -> { type, functions: [{ text, kind, help }], events: [names] }
 
   const q = encodeURIComponent;
-  const fileUrl = (name) => `/fs/file?fs=littlefs&path=${q(DIR + '/' + name)}`;
+  const fileUrl = (name) => `/fs?fs=littlefs&path=${q(DIR + '/' + name)}`;
 
   function msg(text, isErr = false) {
     el('scr-msg').textContent = text;
@@ -107,7 +107,7 @@
 
   async function loadDevices() {
     try {
-      const cfg = JSON.parse(await http('GET', `/fs/file?fs=littlefs&path=${q('/hal/cfg.json')}`));
+      const cfg = JSON.parse(await http('GET', `/fs?fs=littlefs&path=${q('/hal/cfg.json')}`));
       const fn = JSON.parse(await wsRequest('hal/meta/reg/functions', 'registry', 20000));
       const ev = JSON.parse(await wsRequest('hal/meta/reg/events', 'registry', 20000));
       indexDevices(cfg, fn, ev);
@@ -286,7 +286,7 @@
   // ═══════════════════════════════════════════════════════════════
   async function loadList() {
     try {
-      const items = JSON.parse(await http('GET', `/fs/list?fs=littlefs&path=${q(DIR)}`));
+      const items = JSON.parse(await http('GET', `/fs?op=list&fs=littlefs&path=${q(DIR)}`));
       files = items.filter((i) => !i.dir && i.name !== LIST_FILE && !i.name.endsWith('.tmp')).map((i) => i.name).sort();
     } catch (e) {
       files = []; // no /scripts folder yet
@@ -440,7 +440,7 @@
     if (name.includes('/') || name === LIST_FILE) { msg('not a valid script file name', true); return; }
     if (files.includes(name)) { msg(`${name} already exists`, true); return; }
     try {
-      await http('POST', `/fs/mkdir?fs=littlefs&path=${q(DIR)}`).catch(() => {}); // 409 when it is there
+      await http('POST', `/fs?op=mkdir&fs=littlefs&path=${q(DIR)}`).catch(() => {}); // 409 when it is there
       await put(name, TEMPLATE);
       await loadList();
       openFile(name);
@@ -453,7 +453,7 @@
     if (!name || name === open) return;
     if (!name.includes('.')) name += '.txt';
     try {
-      await http('POST', `/fs/rename?fs=littlefs&from=${q(DIR + '/' + open)}&to=${q(DIR + '/' + name)}`);
+      await http('POST', `/fs?op=rename&fs=littlefs&from=${q(DIR + '/' + open)}&to=${q(DIR + '/' + name)}`);
       if (active.includes(open)) {
         listText = changeList(changeList(listText, open, false), name, true);
         active = activeNames(listText);

@@ -26,12 +26,15 @@
   Mounted with esp_littlefs on the VFS at /littlefs, partition "spiffs", the same as arduino-esp32,
   so partition tables and filesystem images are shared with the Arduino builds.
   Paths given to this API are relative to the mount point ("/hal/cfg.json"), as on the Arduino core.
+  VfsFS is the part that only uses the POSIX/VFS calls, it is shared with the FAT of the SD card
+  (DALHAL/Drivers/SD), so both filesystems have the same File class and API (FS_Json::FsType).
 */
 
 #pragma once
 
 #include <Stream.h>
 #include <cstdio>
+#include <cstdint>
 #include <string>
 #include <dirent.h>
 
@@ -70,18 +73,17 @@ public:
     File openNextFile();
 
 private:
-    friend class LittleFSFS;
+    friend class VfsFS;
     FILE* fp = nullptr;
     DIR* dir = nullptr;
     std::string relPath;
+    class VfsFS* owner = nullptr; // the filesystem it was opened on (openNextFile)
 };
 
-class LittleFSFS {
+/** a filesystem mounted on the VFS at base, paths relative to it; the subclass mounts it */
+class VfsFS {
 public:
-    /** mounts the filesystem, basePath is where it shows up on the VFS */
-    bool begin(bool formatOnFail = false, const char* basePath = "/littlefs", uint8_t maxOpenFiles = 10, const char* partitionLabel = "spiffs");
-    void end();
-    bool format();
+    virtual ~VfsFS() = default;
 
     File open(const char* path, const char* mode = "r");
     bool exists(const char* path);
@@ -90,16 +92,32 @@ public:
     bool remove(const char* path);
     bool rename(const char* from, const char* to);
 
-    size_t totalBytes();
-    size_t usedBytes();
+    virtual uint64_t totalBytes() = 0;
+    virtual uint64_t usedBytes() = 0;
 
+    bool isMounted() const { return mounted; }
     /** the VFS path for a path relative to the mount point, for code that uses stdio directly */
     std::string vfsPath(const char* path) const;
 
-private:
-    std::string base = "/littlefs";
-    std::string label = "spiffs";
+protected:
+    explicit VfsFS(const char* basePath) : base(basePath) {}
+    std::string base;
     bool mounted = false;
+};
+
+class LittleFSFS : public VfsFS {
+public:
+    LittleFSFS() : VfsFS("/littlefs") {}
+    /** mounts the filesystem, basePath is where it shows up on the VFS */
+    bool begin(bool formatOnFail = false, const char* basePath = "/littlefs", uint8_t maxOpenFiles = 10, const char* partitionLabel = "spiffs");
+    void end();
+    bool format();
+
+    uint64_t totalBytes() override;
+    uint64_t usedBytes() override;
+
+private:
+    std::string label = "spiffs";
 };
 
 extern LittleFSFS LittleFS;

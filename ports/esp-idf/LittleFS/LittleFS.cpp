@@ -35,7 +35,7 @@ LittleFSFS LittleFS;
 File& File::operator=(File&& other) noexcept {
     if (this != &other) {
         close();
-        fp = other.fp; dir = other.dir; relPath = std::move(other.relPath);
+        fp = other.fp; dir = other.dir; relPath = std::move(other.relPath); owner = other.owner;
         other.fp = nullptr; other.dir = nullptr;
     }
     return *this;
@@ -107,24 +107,26 @@ const char* File::name() const {
 
 File File::openNextFile() {
     File f;
-    if (!dir) return f;
+    if (!dir || !owner) return f;
     struct dirent* entry = readdir(dir);
     if (!entry) return f;
     std::string childRel = relPath;
     if (childRel.empty() || childRel.back() != '/') childRel += '/';
     childRel += entry->d_name;
-    f = LittleFS.open(childRel.c_str(), "r");
+    f = owner->open(childRel.c_str(), "r");
     return f;
 }
 
-// ---------------- LittleFSFS ----------------
+// ---------------- VfsFS ----------------
 
-std::string LittleFSFS::vfsPath(const char* path) const {
+std::string VfsFS::vfsPath(const char* path) const {
     std::string full = base;
     if (path == nullptr || path[0] != '/') full += '/';
     if (path) full += path;
     return full;
 }
+
+// ---------------- LittleFSFS ----------------
 
 bool LittleFSFS::begin(bool formatOnFail, const char* basePath, uint8_t maxOpenFiles, const char* partitionLabel) {
     (void)maxOpenFiles; // esp_littlefs has no open file limit
@@ -151,11 +153,12 @@ bool LittleFSFS::format() {
     return esp_littlefs_format(label.c_str()) == ESP_OK;
 }
 
-File LittleFSFS::open(const char* path, const char* mode) {
+File VfsFS::open(const char* path, const char* mode) {
     File f;
     if (!mounted || path == nullptr) return f;
     std::string full = vfsPath(path);
     f.relPath = path;
+    f.owner = this;
 
     struct stat st;
     if (strchr(mode, 'r') && strchr(mode, '+') == nullptr && stat(full.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
@@ -166,35 +169,35 @@ File LittleFSFS::open(const char* path, const char* mode) {
     return f;
 }
 
-bool LittleFSFS::exists(const char* path) {
+bool VfsFS::exists(const char* path) {
     if (!mounted || path == nullptr) return false;
     struct stat st;
     return stat(vfsPath(path).c_str(), &st) == 0;
 }
 
-bool LittleFSFS::mkdir(const char* path) {
+bool VfsFS::mkdir(const char* path) {
     return mounted && path && ::mkdir(vfsPath(path).c_str(), 0775) == 0;
 }
 
-bool LittleFSFS::rmdir(const char* path) {
+bool VfsFS::rmdir(const char* path) {
     return mounted && path && ::rmdir(vfsPath(path).c_str()) == 0;
 }
 
-bool LittleFSFS::remove(const char* path) {
+bool VfsFS::remove(const char* path) {
     return mounted && path && ::unlink(vfsPath(path).c_str()) == 0;
 }
 
-bool LittleFSFS::rename(const char* from, const char* to) {
+bool VfsFS::rename(const char* from, const char* to) {
     return mounted && from && to && ::rename(vfsPath(from).c_str(), vfsPath(to).c_str()) == 0;
 }
 
-size_t LittleFSFS::totalBytes() {
+uint64_t LittleFSFS::totalBytes() {
     size_t total = 0, used = 0;
     esp_littlefs_info(label.c_str(), &total, &used);
     return total;
 }
 
-size_t LittleFSFS::usedBytes() {
+uint64_t LittleFSFS::usedBytes() {
     size_t total = 0, used = 0;
     esp_littlefs_info(label.c_str(), &total, &used);
     return used;

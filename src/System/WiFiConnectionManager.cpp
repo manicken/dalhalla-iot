@@ -1,4 +1,5 @@
 #include "WiFiConnectionManager.h"
+#include <System/Platform/Platform.h> // DALHAL_BACKEND_*
 
 #if defined(ESP8266)
 #include <ESP8266WiFi.h>
@@ -26,6 +27,17 @@ const uint8_t WiFiConnectionManager::MAX_BACKOFF_EXPONENT = 10; // ~17 min max
 
 const char* WiFiConnectionManager::apSSID = nullptr;
 const char* WiFiConnectionManager::apPassword = nullptr;
+
+/** associated with the AP but the IP (DHCP) is not there yet: the connection is about to succeed */
+static bool StaLinkUpWithoutIP() {
+#if defined(DALHAL_BACKEND_ESPIDF)
+    return WiFi.isLinkUp();
+#elif defined(ESP32)
+    return (WiFiGenericClass::getStatusBits() & STA_CONNECTED_BIT) != 0;
+#else
+    return false; // ESP8266: no such state, the timeout applies as before
+#endif
+}
 
 // ============================================================================
 // INITIALIZATION
@@ -121,7 +133,9 @@ void WiFiConnectionManager::handleSTAConnecting() {
         return;
     }
 
-    // Timeout reached, switch to AP mode
+    // Timeout reached, switch to AP mode. Not while the link is up and only DHCP is missing (the router
+    // refused the first association, the retry associated just before the timeout): up to one more timeout.
+    if (elapsed >= STA_TIMEOUT && StaLinkUpWithoutIP() && elapsed < 2 * STA_TIMEOUT) return;
     if (elapsed >= STA_TIMEOUT) {
         emitEvent(Event::STA_CONNECT_FAILED, "Connection timeout");
         Serial.print(F("[WiFiMgr] STA connection failed after")); Serial.print(STA_TIMEOUT); Serial.println(F("ms → Starting AP"));
@@ -181,9 +195,9 @@ void WiFiConnectionManager::handleAPRunning() {
 
 void WiFiConnectionManager::WaitForConnectionUntilTimeout() {
     unsigned long t = millis();
-    while ((millis() - t) < STA_TIMEOUT && WiFi.status() != WL_CONNECTED) {
+    while (((millis() - t) < STA_TIMEOUT || (StaLinkUpWithoutIP() && (millis() - t) < 2 * STA_TIMEOUT)) && WiFi.status() != WL_CONNECTED) {
         WiFiConnectionManager::task();
-        yield();
+        delay(1); // not yield(): the main task must let the idle task run, else the task watchdog fires (ESP-IDF)
     }
 }
 

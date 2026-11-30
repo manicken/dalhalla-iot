@@ -30,7 +30,6 @@
 #if defined(ESP8266)
 #include <ESP8266mDNS.h>
 #elif defined(ESP32) && !defined(seeed_xiao_esp32c3)
-#include <SD_MMC.h>
 #include <ESPmDNS.h>
 #endif
 
@@ -55,56 +54,6 @@ namespace System {
         // needed before all access to the internal flash filesystem (cfg.json, scripts, /fs/... routes)
         if (!LITTLEFS_BEGIN_FUNC_CALL) Serial.println(F("LittleFS mount failed"));
     }
-
-#if defined(ESP32) && !defined(esp32c3)
-
-#define INIT_SDMMC_PRINT_INFO
-#define INIT_SDMMC_PRINT_DIR
-    bool InitSD_MMC()
-    {
-        pinMode(23, OUTPUT); // output
-        digitalWrite(23, HIGH); // enable pullup on IO2(SD_D0), IO12(SD_D2)
-        pinMode(2, INPUT); // input
-        if (digitalRead(2) == 0) return false; // no pullup connected to GPIO2 from GPIO23
-        delay(10);
-        log_e("SD-card initialialize...");
-
-        if (SD_MMC.begin("/sdcard", false, false, 20000)) {
-            DEBUG_UART.println("SD-card initialized OK");
-#if defined(INIT_SDMMC_PRINT_INFO)
-            DEBUG_UART.print("SD card size:"); DEBUG_UART.println(SD_MMC.cardSize());
-            DEBUG_UART.print("SD card type:"); 
-            if (SD_MMC.cardType() == sdcard_type_t::CARD_SD) DEBUG_UART.println("CARD_SD");
-            else if (SD_MMC.cardType() == sdcard_type_t::CARD_MMC) DEBUG_UART.println("CARD_MMC");
-            else if (SD_MMC.cardType() == sdcard_type_t::CARD_NONE) DEBUG_UART.println("CARD_NONE");
-            else if (SD_MMC.cardType() == sdcard_type_t::CARD_SDHC) DEBUG_UART.println("CARD_SDHC");
-            else if (SD_MMC.cardType() == sdcard_type_t::CARD_UNKNOWN) DEBUG_UART.println("CARD_UNKNOWN");
-
-            DEBUG_UART.print("SD card totalBytes:"); DEBUG_UART.println(SD_MMC.totalBytes());
-            DEBUG_UART.print("SD card usedBytes:"); DEBUG_UART.println(SD_MMC.usedBytes());
-#endif
-#if defined(INIT_SDMMC_PRINT_DIR)
-            FS* fileSystem = &SD_MMC;
-            File root = fileSystem->open("/");
-
-            File file;
-            while (file = root.openNextFile())
-            {
-                DEBUG_UART.print("Name:"); DEBUG_UART.print(file.name());
-                DEBUG_UART.print(", Size:"); DEBUG_UART.print(file.size());
-                DEBUG_UART.print(", Dir:"); DEBUG_UART.print(file.isDirectory()?"true":"false");
-                DEBUG_UART.println();
-            }
-#endif
-            return true;
-        }
-        else
-        {
-            log_e("could not initialize/find any connected sd-card.");
-            return false;
-        }
-    }
-#endif
 
     void failsafeLoop_API_exec_cmd() {
          while (true) {

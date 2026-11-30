@@ -9,120 +9,31 @@
 
   This program is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by
-  the Free Software Foundation, either version 3 of the License, or 
+  the Free Software Foundation, either version 3 of the License, or
   (at your option) any later version.
 
   This program is distributed in the hope that it will be useful,
   but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the 
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
   GNU General Public License for more details.
 
-  You should have received a copy of the GNU General Public License 
+  You should have received a copy of the GNU General Public License
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
+
+// The Arduino entry point (ESP32, ESP8266): the firmware itself is src/App/App.cpp, the same for every target.
+// What is here are the Arduino only additions, run from the App hooks: the debug console, the OTA callbacks,
+// the WiFi status on the boot display (USE_DISPLAY in main.h) and the start time log on the SD card.
 #if defined(ESP32) || defined(ESP8266)
 
 #include "main.h"
 
-#ifdef DALHAL_H_
-#include <DALHAL/Core/Types/DALHAL_ZeroCopyString.h>
-#include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h>
+#include <App/App.h>
 #include <DALHAL/API/DALHAL_StringBuilderStreamer.h>
-#endif
-
-#if defined(ESP32)
-#include <SD_MMC.h>
-#endif
-
 #include <System/WiFiConnectionManager.h>
-#include <System/Network/Network.h>
-#include <DALHAL/API/WebSocket/DALHAL_WebSocketAPI.h>
-#include <System/HttpServer.h>
-#ifndef ESP8266
-#include <LittleFS.h>
-#include "esp_partition.h"
-#include "esp_system.h"
-#endif
+
+
 #define BUILD_VER "1.0"
-
-#ifndef ESP8266
-/**
- * Initialize crash handling system
- */
-void saveCoreDumpToLittleFS()
-{
-    if (esp_reset_reason() != ESP_RST_PANIC) {
-        return;
-    }
-
-    const esp_partition_t* part =
-        esp_partition_find_first(
-            ESP_PARTITION_TYPE_DATA,
-            ESP_PARTITION_SUBTYPE_DATA_COREDUMP,
-            "coredump"
-        );
-
-    if (!part) {
-        Serial.println("No coredump partition found");
-        return;
-    }
-
-    size_t size = part->size;
-    uint8_t* buffer = (uint8_t*)malloc(4096);
-
-    if (!buffer) return;
-    LittleFS.begin();
-    File f = LittleFS.open("/last_core.dump", "w");
-    if (!f) {
-        free(buffer);
-        return;
-    }
-
-    for (size_t offset = 0; offset < size; offset += 4096) {
-        size_t chunk = (size - offset > 4096) ? 4096 : (size - offset);
-
-        esp_partition_read(part, offset, buffer, chunk);
-        f.write(buffer, chunk);
-    }
-
-    f.close();
-    free(buffer);
-
-    Serial.println("Core dump saved to LittleFS");
-}
-#endif
-
-void Timer_SyncTime() {
-    DEBUG_UART.println("Timer_SyncTime");
-    NTP::NTPConnect();
-    tmElements_t now2;
-    breakTime(time(nullptr), now2);
-    int year = (int)now2.Year + 1970;
-    setTime(now2.Hour+1, now2.Minute, now2.Second, now2.Day, now2.Month, year);
-}
-
-#if defined(DALHAL_H_)
-void Alarm_SendToHalCmdExec(const OnTickExtParameters *param)
-{
-    DEBUG_UART.println("Alarm_SendToHalCmdExec");
-    const AsStringParameter* casted_param = static_cast<const AsStringParameter*>(param);
-    if (casted_param != nullptr)
-    {
-        DALHAL::ZeroCopyString zcCmd(casted_param->str.c_str());
-        //std::string dummy;
-        DALHAL::CommandExecutor::execute(zcCmd,nullptr);
-    }
-}
-#endif
-
-Scheduler::NameToFunction nameToFunctionList[] = {
-//   name         , onTick            , onTickExt
-    {"ntp_sync"   , &Timer_SyncTime   , nullptr           }
-#if defined(DALHAL_H_)
-    ,{"halcmd"     , nullptr           , &Alarm_SendToHalCmdExec}
-#endif
-};
-
 
 #ifdef WIFI_CONNECTION_MANAGER_H
 void onWiFiEvent(WiFiConnectionManager::Event event, const char* info) {
@@ -140,7 +51,7 @@ void onWiFiEvent(WiFiConnectionManager::Event event, const char* info) {
             display.display();
             delay(2000); // allow user to see result
 #endif
-            // network services are started by onNetworkEvent(Up), which follows directly after this event
+            // network services are started by App (network up), which follows directly after this event
             break;
         }
 
@@ -192,33 +103,7 @@ void onWiFiEvent(WiFiConnectionManager::Event event, const char* info) {
 }
 #endif
 
-/** link independent, (re)starts the network services every time the network goes from down to up */
-void onNetworkEvent(Network::Event event) {
-    if (event != Network::Event::Up) {
-        Serial.println(F("network/status/down"));
-        return;
-    }
-    DALHAL::WebSocketAPI::setup();
-    NTP::NTPConnect();
-    //ArduinoOTA.end();
-    ArduinoOTA.begin();
-
-    Scheduler::setup(nameToFunctionList, sizeof(nameToFunctionList) / sizeof(nameToFunctionList[0]));
-    Info::startTime = now();
-
-#if defined(ESP32) && !defined(esp32c3)
-    File test = SD_MMC.open("/StartTimes.log", "a", true);
-    test.println(Time_ext::GetTimeAsString(now()).c_str());
-    test.close();
-#endif
-    HttpServer::Get().end();
-    HttpServer::Get().begin();
-}
-
 /**************************************************************************/
-/**************************************************************************/
-/**************************************************************************/
-
 
 using FlashStringGetter = void (*)(DALHAL::StringBuilderStreamer& sbs);
 
@@ -245,23 +130,12 @@ bool DebugPrint(const char* str, size_t len) {
     return true;
 }
 
-void setup() {
-    Network::PreInit();
-#ifdef DALHAL_H_
-    DALHAL::GPIO_manager::triStateAvailablePins();
-#endif
-
-    if (Info::resetReason_is_crash(true)) {
-#ifndef ESP8266
-        saveCoreDumpToLittleFS();
-#endif
-        System::failsafeLoop();
-    }
+/** App hook: after the crash check, before the rest of App::Setup() */
+static void afterCrashCheck() {
     DEBUG_UART.begin(115200);
     DEBUG_UART.setDebugOutput(true);
 
     DALHAL::StringBuilderStreamer sbs(nullptr, DebugPrint);
-
     for (size_t i=0;i<devices_count;i++) {
         devices[i].fstr(sbs);
         sbs.write_char('\r');
@@ -269,56 +143,33 @@ void setup() {
     }
     sbs.flush();
 
-    OTA::pre_setup();
-
-    DEBUG_UART.println(F("\r\n!!!!!Start of MAIN Setup!!!!!\r\n"));
-    Info::PrintHeapInfo();
+    OTA::pre_setup(); // the ArduinoOTA callbacks (progress log)
 
     DEBUG_UART.printf_P(Info::getResetReasonStr());
-
-    System::Setup(); // only littlefs init
 
 #if defined(USE_DISPLAY)
     init_display();
 #endif
-    // SD card (fs=sd in the /fs/... routes when mounted), board specific: InitSD_MMC() probes GPIO23 -> GPIO2
-    //InitSD_MMC();
+    // the SD card is found at boot by App (DALHAL/Drivers/SD), the board settings are build flags there
 #ifdef WIFI_CONNECTION_MANAGER_H
 #if defined(USE_DISPLAY)
     display.setCursor(0, 0);
     display.println(F("WiFi connecting..."));
     display.display();
 #endif
-    // WiFi specific events (display/log), the link independent service start is in onNetworkEvent
+    // WiFi specific events (display/log), the link independent service start is in App
     WiFiConnectionManager::setEventCallback(onWiFiEvent);
 #endif
-    Network::SetEventCallback(onNetworkEvent);
-    Network::Begin();
+}
 
-    Serial.println(F("Setup complete - network initialized"));
-   
-    HeartbeatLed::setup();
-    
-    System::initWebServerHandlers(HttpServer::Get());
-#ifdef DALHAL_H_
-    DALHAL::begin();
-#endif
-    
-
-    // make sure that the following are allways at the end of this function
-    Info::PrintHeapInfo();
-    DEBUG_UART.println(F("\r\n!!!!!End of MAIN Setup!!!!!\r\n"));
+void setup() {
+    App::Hooks hooks;
+    hooks.afterCrashCheck = afterCrashCheck;
+    App::Setup(hooks);
 }
 
 void loop() {
-    ArduinoOTA.handle();
-    HeartbeatLed::task();
-    Scheduler::HandleAlarms();
-#ifdef DALHAL_H_
-    DALHAL::loop();
-#endif
-    Network::Loop();
-
+    App::Loop();
 }
 
 #if defined(USE_DISPLAY)

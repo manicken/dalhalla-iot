@@ -171,13 +171,47 @@ namespace FS_Http {
         return HttpServer::SendText(req, "200 OK", "OK");
     }
 
+    // one route for everything (FS_Http.h): one of the max_uri_handlers slots, and every op but the upload
+    // works from the address bar of a browser
+    static esp_err_t FsHandler(httpd_req_t* req) {
+        char op[16] = "";
+        if (!HttpServer::GetQueryParam(req, "op", op, sizeof(op))) {
+            // no op: from the method
+            strcpy(op, (req->method == HTTP_PUT || req->method == HTTP_POST) ? "put" : (req->method == HTTP_DELETE) ? "delete" : "get");
+        }
+        if (strcmp(op, "get") == 0) {
+            // a folder gives its listing, so /fs?path=/dir works in a browser too
+            char name[FS_HTTP_MAX_FS_NAME] = "", path[FS_HTTP_MAX_PATH];
+            HttpServer::GetQueryParam(req, "fs", name, sizeof(name));
+            FsType* fs = FS_Json::Get(name);
+            if (fs != nullptr && HttpServer::GetQueryParam(req, "path", path, sizeof(path)) && FS_Json::IsValidPath(path)) {
+                File f = fs->open(path, "r");
+                const bool isDir = f && f.isDirectory();
+                f.close();
+                if (isDir) return ListHandler(req);
+            }
+            return GetHandler(req);
+        }
+        if (strcmp(op, "list") == 0) return ListHandler(req);
+        if (strcmp(op, "mounts") == 0) return MountsHandler(req);
+        if (strcmp(op, "delete") == 0) return DeleteHandler(req);
+        if (strcmp(op, "mkdir") == 0) return MkdirHandler(req);
+        if (strcmp(op, "rename") == 0) return RenameHandler(req);
+        if (strcmp(op, "put") == 0) {
+            // never from a plain GET (a link would empty the file)
+            if (req->method != HTTP_PUT && req->method != HTTP_POST) {
+                return HttpServer::SendText(req, "405 Method Not Allowed", "op=put needs a PUT or POST request, the body is the file content");
+            }
+            return PutHandler(req);
+        }
+        return HttpServer::SendText(req, "400 Bad Request", FS_HTTP_USAGE);
+    }
+
     void setup() {
-        HttpServer::On("/fs/mounts", HTTP_GET, MountsHandler);
-        HttpServer::On("/fs/list", HTTP_GET, ListHandler);
-        HttpServer::On("/fs/file", HTTP_GET, GetHandler);
-        HttpServer::On("/fs/file", HTTP_PUT, PutHandler);
-        HttpServer::On("/fs/file", HTTP_DELETE, DeleteHandler);
-        HttpServer::On("/fs/mkdir", HTTP_POST, MkdirHandler);
-        HttpServer::On("/fs/rename", HTTP_POST, RenameHandler);
+        // called on every network up (App_ESPIDF.cpp): add the route once per server, esp_http_server
+        // warns "already registered" for a second one
+        static httpd_handle_t registeredOn = nullptr;
+        if (HttpServer::Handle() == nullptr || HttpServer::Handle() == registeredOn) return;
+        if (HttpServer::On("/fs", (httpd_method_t)HTTP_ANY, FsHandler)) registeredOn = HttpServer::Handle(); // HTTP_ANY is an int
     }
 }

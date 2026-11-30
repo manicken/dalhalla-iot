@@ -27,7 +27,7 @@
   gets the same answers from every firmware.
 
   A filesystem is selected by name (the ?fs= parameter): "littlefs" (internal flash, the default)
-  or "sd" (SD card, ESP32 with SDMMC on the Arduino core, only when a card is mounted).
+  or "sd" (SD card, ESP32, only when a card was found at boot: DALHAL/Drivers/SD).
 */
 
 #pragma once
@@ -39,12 +39,6 @@
 
 #if defined(DALHAL_BACKEND_ARDUINO)
 #include <FS.h>
-#if defined(DALHAL_PLATFORM_ESP32)
-#include <soc/soc_caps.h>
-#if SOC_SDMMC_HOST_SUPPORTED
-#define FS_JSON_HAS_SD_MMC
-#endif
-#endif
 #else
 #include <LittleFS.h> // ports/esp-idf/LittleFS
 #endif
@@ -54,7 +48,7 @@ namespace FS_Json {
 #if defined(DALHAL_BACKEND_ARDUINO)
     using FsType = fs::FS;
 #else
-    using FsType = LittleFSFS;
+    using FsType = VfsFS; // LittleFS and the FAT of the SD card
 #endif
 
     /** the filesystem for a name, "littlefs" when name is null or empty;

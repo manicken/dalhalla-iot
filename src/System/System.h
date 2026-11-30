@@ -44,10 +44,6 @@ namespace System {
 
     void Setup();
 
-    #if defined(ESP32)
-    bool InitSD_MMC();
-    #endif
-
     void failsafeLoop();
 
     void EnterRecoveryMode();

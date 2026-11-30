@@ -26,7 +26,6 @@
 
 
 #include <string>
-#include <ArduinoJson.h>
 
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>

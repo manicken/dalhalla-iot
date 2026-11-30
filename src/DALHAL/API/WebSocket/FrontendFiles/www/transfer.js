@@ -20,7 +20,7 @@
   const SCRIPTS_DIR = '/scripts';
   const FLAG = 'NoExport';
 
-  const fileUrl = (path) => `/fs/file?fs=${FS}&path=${encodeURIComponent(path)}`;
+  const fileUrl = (path) => `/fs?fs=${FS}&path=${encodeURIComponent(path)}`;
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const names = (list) => list.map((x) => `${x.path}.${x.key}`).join(', ');
   const fmtSize = (n) => n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} kB`;
@@ -76,7 +76,7 @@
   /** every file of /scripts: [{ name, data }] */
   async function readScripts() {
     let items;
-    try { items = JSON.parse(await http('GET', `/fs/list?fs=${FS}&path=${encodeURIComponent(SCRIPTS_DIR)}`)); } catch (e) { return []; }
+    try { items = JSON.parse(await http('GET', `/fs?op=list&fs=${FS}&path=${encodeURIComponent(SCRIPTS_DIR)}`)); } catch (e) { return []; }
     const out = [];
     for (const it of items) {
       if (it.dir || it.name.endsWith('.tmp')) continue;
@@ -238,7 +238,7 @@
 
   /** the device checks the cfg text and loads it when it is valid (then the scripts too), the running one stays when not */
   async function reloadCfg(text) {
-    await http('POST', `/fs/mkdir?fs=${FS}&path=%2Fhal`).catch(() => {}); // there already: fine
+    await http('POST', `/fs?op=mkdir&fs=${FS}&path=%2Fhal`).catch(() => {}); // there already: fine
     await put(`/hal/${CFG_TEST}`, text);
     return JSON.parse(await wsRequest(`hal/config/reload/${CFG_TEST}`, 'reloadJSON', 30000));
   }
@@ -267,7 +267,7 @@
       oldScripts = await readScripts();
 
       if (doScripts) {
-        await http('POST', `/fs/mkdir?fs=${FS}&path=${encodeURIComponent(SCRIPTS_DIR)}`).catch(() => {}); // there already: fine
+        await http('POST', `/fs?op=mkdir&fs=${FS}&path=${encodeURIComponent(SCRIPTS_DIR)}`).catch(() => {}); // there already: fine
         for (const s of p.scripts) {
           await put(`${SCRIPTS_DIR}/${s.name}`, s.data);
           written.push(s.name);
@@ -288,7 +288,7 @@
       const s = JSON.parse(await wsRequest('hal/scripts/reload', 'hal/scripts/reload', 30000));
       if (s.error) throw new Error('the scripts are not valid with this config (see the Console log, or check them in the Scripts tab)');
       step('the scripts run', 'ok');
-      await http('DELETE', `/fs/file?fs=${FS}&path=${encodeURIComponent('/hal/' + CFG_TEST)}`).catch(() => {});
+      await http('DELETE', `/fs?fs=${FS}&path=${encodeURIComponent('/hal/' + CFG_TEST)}`).catch(() => {});
       msg(`imported ${p.name}`, 'ok');
       pending = null;
       el('xp-preview').innerHTML = '';
@@ -304,7 +304,7 @@
         } else if (written.length) {
           await wsRequest('hal/scripts/reload', 'hal/scripts/reload', 30000);
         }
-        await http('DELETE', `/fs/file?fs=${FS}&path=${encodeURIComponent('/hal/' + CFG_TEST)}`).catch(() => {});
+        await http('DELETE', `/fs?fs=${FS}&path=${encodeURIComponent('/hal/' + CFG_TEST)}`).catch(() => {});
         step('the device is as before the import', 'ok');
         msg(`import of ${p.name} failed, nothing changed`, 'err');
       } catch (e2) {
