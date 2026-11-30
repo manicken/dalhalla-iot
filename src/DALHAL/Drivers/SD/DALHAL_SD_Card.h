@@ -22,16 +22,21 @@
 */
 
 /**
-  The SD card, found at boot (autodetect) and mounted at /sd: the "sd" filesystem of FS_Json (Files tab, /fs?fs=sd)
-  and for logs/data. Its pins are locked in the GPIO manager (ReserveSystemPin) before cfg.json is loaded, so no
-  cfg device can use them; without a card they stay free.
+  The SD card, mounted at /sd at boot: the "sd" filesystem of FS_Json (Files tab, /fs?fs=sd) and for logs/data.
+  Its pins are locked in the GPIO manager (ReserveSystemPin) before /hal/cfg.json is loaded, so no cfg device can
+  use them; without a card they stay free.
 
-  Detect() tries, in this order:
-  1. SDMMC (ESP32 only, slot 1 with the fixed IOMUX pins CLK 14, CMD 15, D0 2, D1 4, D2 12, D3 13), only when D0
-     reads high against the internal pull-down, i.e. the board has the pull-ups an SD slot needs (nothing is driven
-     on a board without a slot). CMD must be pulled up too (a DHT on GPIO2 is not a slot). 4-bit first, then 1-bit (a slot wired for 1-bit only fails the 4-bit transfer).
-  2. SPI, only when DALHAL_SD_SPI_CS is set: on the dedicated SPI pins of the chip (full speed through the IOMUX)
-     unless DALHAL_SD_SPI_SCK/MISO/MOSI say otherwise.
+  The configuration comes from the SD item of /sys/cfg.json (docs/SYSTEM_CONFIG.md), else from the build flags
+  below (DefaultConfig()). Modes:
+  - Auto: the boot autodetect, tried in this order:
+    1. SDMMC (ESP32 only, slot 1 with the fixed IOMUX pins CLK 14, CMD 15, D0 2, D1 4, D2 12, D3 13), only when D0
+       and CMD read high against the internal pull-down, i.e. the board has the pull-ups an SD slot needs (nothing
+       is driven on a board without a slot, a DHT on GPIO2 alone is not a slot), and only when /sys/cfg.json has
+       not given those pins to something else. 4-bit first, then 1-bit (a slot wired for 1-bit only fails the
+       4-bit transfer).
+    2. SPI, only when a CS pin is set (DALHAL_SD_SPI_CS).
+  - Sdmmc: the slot is known, no pull-up probe.
+  - Spi: on an SPI bus (Drivers::SPI_Bus on ESP-IDF, shared with e.g. the W5500), own CS.
 
   Board settings (build flags), all optional:
     DALHAL_SD_DISABLE             no detection at all
@@ -55,7 +60,24 @@
 namespace Drivers {
     namespace SD_Card {
 
-        /** at boot, before the config is loaded: finds and mounts a card, locks its pins; false when there is none */
+        struct Config {
+            enum class Mode : uint8_t { Off, Auto, Sdmmc, Spi };
+            Mode mode = Mode::Auto;
+            // SDMMC
+            uint8_t maxWidth = 4;   // 4: 4-bit first, then 1-bit; 1: only 1-bit (GPIO 4, 12, 13 untouched)
+            int pullupPin = -1;     // a GPIO that powers the pull-ups, set high first
+            // SPI
+            uint8_t spiBus = 0;     // Drivers::SPI_Bus index
+            int sck = -1, miso = -1, mosi = -1, cs = -1;
+            uint32_t khz = 20000;
+        };
+
+        /** the configuration from the build flags (used when /sys/cfg.json has no SD item) */
+        Config DefaultConfig();
+        /** at boot, before /hal/cfg.json is loaded: mounts a card as configured, locks its pins;
+            false when there is none (only one card, a second call while mounted returns true) */
+        bool Begin(const Config& cfg);
+        /** Begin(DefaultConfig()) */
         bool Detect();
         /** the mounted card, nullptr when there is none */
         FS_Json::FsType* Fs();
@@ -67,7 +89,8 @@ namespace Drivers {
         // the backend part (DALHAL_SD_Card_Arduino.cpp / _ESPIDF.cpp), used by Detect()
         namespace Backend {
             bool MountSdmmc(uint8_t width);
-            bool MountSpi(int sck, int miso, int mosi, int cs, uint32_t khz);
+            /** ESP-IDF: the bus is opened with Drivers::SPI_Bus (shared); Arduino: only with DALHAL_SD_SPI_CS (SD library) */
+            bool MountSpi(uint8_t spiBus, int sck, int miso, int mosi, int cs, uint32_t khz);
             FS_Json::FsType* Fs();
             uint64_t TotalBytes();
             uint64_t UsedBytes();

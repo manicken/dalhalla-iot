@@ -25,7 +25,8 @@
 #include <System/Platform/Platform.h>
 #include "EthW5500Link.h"
 
-#if defined(ESP32) && defined(DALHAL_NET_LINK_W5500) && defined(DALHAL_BACKEND_ARDUINO)
+// only the build flags configure it here (DALHAL_NET_W5500_SUPPORT is on with DALHAL_NET_LINK_W5500 on Arduino)
+#if defined(ESP32) && DALHAL_NET_W5500_SUPPORT && defined(DALHAL_BACKEND_ARDUINO) && defined(DALHAL_NET_LINK_W5500)
 
 #include <ETH.h>
 #include <SPI.h>
@@ -34,12 +35,23 @@ namespace Network {
 namespace EthW5500Link {
 
     static bool started = false;
+    static bool configured = false;
+
+    bool Configure(const Config& config) {
+        (void)config;
+        Serial.println(F("[ETH] W5500 from /sys/cfg.json is not supported on the Arduino backend, use the build flags"));
+        return false;
+    }
+
+    void ConfigureFromBuildFlags() { configured = true; }
+
+    bool IsConfigured() { return configured; }
     static bool fallbackApplied = false;
     static uint32_t linkUpSinceMs = 0;
     static bool wasLinkUp = false;
 
     static void Start() {
-        if (started) { return; }
+        if (started || !configured) { return; }
         SPI.begin(DALHAL_ETH_W5500_SCK, DALHAL_ETH_W5500_MISO, DALHAL_ETH_W5500_MOSI);
         started = ETH.begin(ETH_PHY_W5500, DALHAL_ETH_W5500_PHY_ADDR,
                             DALHAL_ETH_W5500_CS, DALHAL_ETH_W5500_IRQ, DALHAL_ETH_W5500_RST,

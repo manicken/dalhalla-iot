@@ -30,6 +30,13 @@ CONFIG_ETH_SPI_ETHERNET_W5500=y
 # SD card (Drivers/SD): long file names as on the Arduino core (else FAT gives 8.3 names only), on the heap
 CONFIG_FATFS_LFN_HEAP=y
 CONFIG_FATFS_MAX_LFN=255
+# size: ESP-IDF keeps a message for every ESP_RETURN_ON_*/ESP_GOTO_ON_* check and the expression + file path of
+# every assert (~800 strings). SILENT keeps the checks and asserts (error codes, abort with a backtrace/core dump)
+# without the texts. Measured with the Enterprise line below: C6 -123 KB, esp32dev -104 KB.
+CONFIG_COMPILER_OPTIMIZATION_CHECKS_SILENT=y
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y
+# WPA2/WPA3-Enterprise (EAP) is not used
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
 # -Os as the Arduino core (the ESP-IDF default is -Og, for debugging): the C6 build was at 95 % of the app
 # partition with -Og. Delete the generated sdkconfig.<env> after changing this file, it keeps its old values.
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y

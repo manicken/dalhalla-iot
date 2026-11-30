@@ -110,6 +110,10 @@
 <div id="tab-config" class="tab-page" hidden>
   <div id="cfg-topbar">
     <div class="logo">cfg<span>::</span>editor</div>
+    <select id="cfg-file" title="the file to edit: the DALHAL devices, or the system config read at boot (SD card, SPI buses, W5500)">
+      <option value="hal">/hal/cfg.json</option>
+      <option value="sys">/sys/cfg.json (system)</option>
+    </select>
     <button class="btn" id="cfg-reload" title="load /hal/cfg.json from the device (discards changes)">⟳ load</button>
     <button class="btn" id="cfg-import" title="load a cfg.json from this computer into the editor">↑ import</button>
     <button class="btn" id="cfg-export" title="download the config in the editor">↓ export</button>

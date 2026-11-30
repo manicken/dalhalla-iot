@@ -39,6 +39,10 @@
 #include <DALHAL/Core/Types/DALHAL_DeviceFunctionTable.h>
 
 #include <DALHAL/Devices/_Registry/DALHAL_DevicesRegistry.h>
+#if defined(DALHAL_PLATFORM_ESP32)
+#include <DALHAL/Devices/System/DALHAL_SystemDevices.h> // SystemRegistry (/sys/cfg.json)
+#include <DALHAL/Devices/System/DALHAL_SystemConfig.h>
+#endif
 #include <DALHAL/ScriptEngine/DALHAL_SCRIPT_ENGINE.h>
 #include <System/Platform/Platform.h> // DALHAL_BACKEND_*, DALHAL_HAS_*
 #include <System/Info.h> // system/info
@@ -202,6 +206,10 @@ namespace DALHAL {
     HALOperationResult Exec_Hal_PrintRegistry_Functions(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_Hal_PrintRegistry_Events(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_Hal_PrintJsonSchemas(ZeroCopyString& zcStr, CommandCallback cb);
+#if defined(DALHAL_PLATFORM_ESP32)
+    HALOperationResult Exec_Hal_PrintSysJsonSchemas(ZeroCopyString& zcStr, CommandCallback cb);
+    HALOperationResult Exec_System_SysCfg(ZeroCopyString& zcStr, CommandCallback cb);
+#endif
 
     HALOperationResult Exec_Api_PrintVirtualFiles(ZeroCopyString& zcStr, CommandCallback cb);
 
@@ -239,6 +247,9 @@ namespace DALHAL {
         DALHAL_CMD_EXEC_ENTRY_WFLAG("functions", Exec_Hal_PrintRegistry_Functions, CommandNode::Flags::AUTOGEN_BUTTON, "print device type registry with functions"),
         DALHAL_CMD_EXEC_ENTRY_WFLAG("events", Exec_Hal_PrintRegistry_Events, CommandNode::Flags::AUTOGEN_BUTTON, "print device type registry with events"),
         DALHAL_CMD_EXEC_ENTRY_WFLAG("cfgschema", Exec_Hal_PrintJsonSchemas, CommandNode::Flags::AUTOGEN_BUTTON, "print config json schema"),
+#if defined(DALHAL_PLATFORM_ESP32)
+        DALHAL_CMD_EXEC_ENTRY_WFLAG("syscfgschema", Exec_Hal_PrintSysJsonSchemas, CommandNode::Flags::AUTOGEN_BUTTON, "print the json schema of /sys/cfg.json"),
+#endif
     };
 
     static constexpr CommandNode HalMetaItems[] = {
@@ -273,6 +284,9 @@ namespace DALHAL {
 #endif
         DALHAL_CMD_EXEC_ENTRY("HeartbeatLed", Exec_System_HeartbeatLed, "HeartBeatLed set timings"),
         DALHAL_CMD_EXEC_ENTRY("ver", Exec_System_Build_Ver_Print, "Print current build version"),
+#if defined(DALHAL_PLATFORM_ESP32)
+        DALHAL_CMD_EXEC_ENTRY_WFLAG("syscfg", Exec_System_SysCfg, CommandNode::Flags::AUTOGEN_BUTTON, "the items of /sys/cfg.json and their state"),
+#endif
     };
 
     static constexpr CommandNode ApiItems[] = {
@@ -1063,6 +1077,18 @@ namespace DALHAL {
         JsonSchema::ToJsonString::buildCompleteJsonSchemasStartingFrom(RootDevicesRegistry, bs.writer());
         return HALOperationResult::Success;
     }
+#if defined(DALHAL_PLATFORM_ESP32)
+    HALOperationResult Exec_Hal_PrintSysJsonSchemas(ZeroCopyString& zcStr, CommandCallback cb) {
+        DALHAL::BlockStreamer bs(cb, "schema", BlockStreamer::DataType::Json); // same tag and format as cfgschema
+        JsonSchema::ToJsonString::buildCompleteJsonSchemasStartingFrom(SystemRegistry, bs.writer());
+        return HALOperationResult::Success;
+    }
+    HALOperationResult Exec_System_SysCfg(ZeroCopyString& zcStr, CommandCallback cb) {
+        DALHAL::BlockStreamer bs(cb, "syscfg", BlockStreamer::DataType::Json);
+        SystemConfig::PrintTo(bs.writer());
+        return HALOperationResult::Success;
+    }
+#endif
     HALOperationResult Exec_Api_PrintVirtualFiles(ZeroCopyString& zcStr, CommandCallback cb) {
         DALHAL::BlockStreamer bs(cb, "api/vFiles", BlockStreamer::DataType::Json);
         GetVirtualFiles(bs.writer());

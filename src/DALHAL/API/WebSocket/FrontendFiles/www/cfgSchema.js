@@ -16,11 +16,15 @@
 //   CfgSchema.fillFrom(cfg, old, flag, replace)  puts the flagged fields that cfg does not have from old (same item path)
 //                                       into cfg; the ones in replace ([{ path, key }], defaulted by strip) also when cfg has them
 //   CfgSchema.format(cfg)               cfg.json text: one root item per line, child item arrays one item per line
+//   CfgSchema.create(cmd, rootReg)      an independent instance for another schema, e.g. /sys/cfg.json:
+//                                       CfgSchema.create('hal/meta/reg/syscfgschema') (the schema names its root registry ROOT)
 
 window.CfgSchema = (() => {
   const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const has = (o, k) => isObj(o) && Object.prototype.hasOwnProperty.call(o, k);
-  const ROOT = { kind: 'reg', regPath: 'ROOT' };
+
+  function create(schemaCmd = 'hal/meta/reg/cfgschema', rootReg = 'ROOT') {
+  const ROOT = { kind: 'reg', regPath: rootReg };
 
   let SCHEMA = null;
   let loading = null;
@@ -37,7 +41,7 @@ window.CfgSchema = (() => {
 
   function load() {
     if (!loading) {
-      loading = wsRequest('hal/meta/reg/cfgschema', 'schema', 30000).then((t) => init(JSON.parse(t)));
+      loading = wsRequest(schemaCmd, 'schema', 30000).then((t) => init(JSON.parse(t)));
       loading.catch(() => { loading = null; }); // try again next time
     }
     return loading;
@@ -182,7 +186,12 @@ window.CfgSchema = (() => {
   }
 
   return {
-    load, init, get raw() { return SCHEMA; },
+    load, init, get raw() { return SCHEMA; }, rootReg,
     expand, fieldsOf, typeDef, objectDef, defOf, hasGui, walk, flagged, strip, fillFrom, format,
   };
+  }
+
+  const hal = create(); // /hal/cfg.json, also used by the Import/Export tab
+  hal.create = create;
+  return hal;
 })();

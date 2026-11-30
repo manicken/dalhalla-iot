@@ -271,10 +271,17 @@ namespace DALHAL {
         bool ReserveSystemPin(uint8_t pin, const char* owner) {
             int index = 0;
             GetPinInfo(pin, index);
-            if (index == -1 || reservedPins[index] != PinReservationType::FREE) return false;
+            // DYNAMIC: reserved by the validation of /sys/cfg.json, the system object that uses it takes it over
+            if (index == -1 || reservedPins[index] == PinReservationType::SYSTEM_RESERVED || reservedPins[index] == PinReservationType::STATIC) return false;
             reservedPins[index] = PinReservationType::SYSTEM_RESERVED;
             systemPinOwner[index] = owner;
             return true;
+        }
+
+        bool IsPinFree(uint8_t pin) {
+            int index = 0;
+            GetPinInfo(pin, index);
+            return index != -1 && reservedPins[index] == PinReservationType::FREE;
         }
 
         void ReleaseSystemPin(uint8_t pin) {

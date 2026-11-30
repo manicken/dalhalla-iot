@@ -4,6 +4,8 @@
 //   hal/meta/reg/cfgschema   the json schema of every device type (WebSocket, tag "schema")
 //   hal/meta/gpio            the GPIOs of this chip and what each can do (tag "getAvailableGPIOs")
 // The cfg is read and written with the /fs route (/hal/cfg.json on LittleFS).
+// The file selector also edits /sys/cfg.json, the system configuration (docs/SYSTEM_CONFIG.md): its own schema
+// (hal/meta/reg/syscfgschema, an own CfgSchema instance), read only at boot, so apply = save + restart.
 // Apply = write /hal/cfg.new.json, let the firmware validate and load it (hal/config/reload/cfg.new.json);
 // only when that succeeds it is written to /hal/cfg.json. When it fails the running config stays and
 // the new log entries of the firmware are shown.
@@ -17,9 +19,18 @@
 // So save/apply is refused while an active script (list.txt) uses such a device; inactive scripts give warnings.
 
 (() => {
-  const CFG_DIR = '/hal';
-  const CFG_FILE = 'cfg.json';
-  const CFG_TEST_FILE = 'cfg.new.json';
+  // the files the editor can edit: the DALHAL config and the system config (read at boot only)
+  const FILES = {
+    hal: { dir: '/hal', file: 'cfg.json', test: 'cfg.new.json', schema: () => CfgSchema, exportName: 'cfg.json' },
+    sys: { dir: '/sys', file: 'cfg.json', schema: () => (sysSchema = sysSchema || CfgSchema.create('hal/meta/reg/syscfgschema', 'ROOT')), exportName: 'syscfg.json' },
+  };
+  let sysSchema = null;
+  let MODE = 'hal';
+  let S = CfgSchema;         // the schema instance of the file being edited
+  let ROOT_REG = 'ROOT';     // its root registry
+  let CFG_DIR = '/hal';
+  let CFG_FILE = 'cfg.json';
+  let CFG_TEST_FILE = 'cfg.new.json';
   const UID_MAX = 8;
   // the pin function bits (GPIO_manager::PinFunc), the device sends them with hal/meta/gpio ("PinModes"), these are
   // only used when it does not
@@ -37,6 +48,7 @@
   let jsonOpen = false;
   let problems = [];     // [{ item, arr, ctx, parents, field, msg, level: 'err'|'warn' }]
   let formErr = {};      // field name -> element showing its error, for the selected item
+  let loadedOk = false;  // the file was read from the device (or does not exist yet), with the schema of this firmware
   let scripts = [];      // [{ name, active, refs: [{ row, column, path, suffix }] }] from /scripts (scriptTools.js)
 
   // ── small helpers ──
@@ -60,9 +72,13 @@
   // SCHEMA
   // ═══════════════════════════════════════════════════════════════
   // the schema helpers are shared with the Import/Export tab (cfgSchema.js)
-  const { fieldsOf, typeDef, objectDef, defOf } = CfgSchema;
+  // the helpers of the active schema instance (hal or sys)
+  const fieldsOf = (d) => S.fieldsOf(d);
+  const typeDef = (r, t) => S.typeDef(r, t);
+  const objectDef = (t) => S.objectDef(t);
+  const defOf = (i, c) => S.defOf(i, c);
   function initSchema(raw) {
-    SCHEMA = CfgSchema.init(raw);
+    SCHEMA = S.init(raw);
   }
 
   /** the fields that hold child items shown in the tree: registry arrays and object arrays (not inline ones) */
@@ -200,7 +216,7 @@
   /** every uid path in the config, e.g. temps, temps:a, temps:a:b (for StringUID_Path) */
   function allUidPaths() {
     const out = [];
-    walk(cfg, { kind: 'reg', regPath: 'ROOT' }, [], (item, arr, ctx, parents) => {
+    walk(cfg, { kind: 'reg', regPath: ROOT_REG }, [], (item, arr, ctx, parents) => {
       if (typeof item.uid !== 'string' || !item.uid) return;
       out.push([...parents.map((p) => p.item.uid), item.uid].join(':'));
     });
@@ -223,7 +239,7 @@
         }
       }
     };
-    walk(cfg, { kind: 'reg', regPath: 'ROOT' }, [], (item, arr, ctx, parents) => {
+    walk(cfg, { kind: 'reg', regPath: ROOT_REG }, [], (item, arr, ctx, parents) => {
       const disabled = item.disabled === true || parents.some((p) => p.item.disabled === true);
       scan(item, defOf(item, ctx), item, disabled);
     });
@@ -255,6 +271,9 @@
 
   /** the dedicated hardware signals of a pin ("VSPI_MOSI"), from the device */
   const pinHw = (pin) => (GPIO && GPIO.hw && GPIO.hw[pin]) || '';
+  /** the owner of a pin locked at boot by /sys/cfg.json (SD card, W5500, ...), '' when free; in the editor of
+      /sys/cfg.json these are its own pins, so they count as free there */
+  const pinLocked = (pin) => (MODE === 'hal' && GPIO && GPIO.locked && GPIO.locked[pin]) || '';
 
   /** problems of one value; returns [msg, level] or null */
   function checkValue(f, v, ctx) {
@@ -314,6 +333,7 @@
         const mask = pinMask(v);
         if (mask === null) return [`GPIO ${v} is not available on this ${GPIO.MCU || 'chip'}`, 'err'];
         if (mask & PIN_BAD) return [`GPIO ${v} is reserved (flash/UART/JTAG)`, 'err'];
+        if (pinLocked(v)) return [`GPIO ${v} is locked at boot by ${pinLocked(v)} (/sys/cfg.json)`, 'err'];
         const need = pinNeeds(f);
         if ((mask & need) !== need) {
           const missing = Object.entries(pinBits()).filter(([, b]) => (need & ~mask) & b).map(([n]) => n);
@@ -393,7 +413,7 @@
     problems = [];
     const vctx = { uidPaths: new Set(allUidPaths()) };
     const users = pinUsers();
-    const root = { kind: 'reg', regPath: 'ROOT' };
+    const root = { kind: 'reg', regPath: ROOT_REG };
     if (!cfg.some((x) => isObj(x) && x.disabled !== true)) {
       problems.push({ item: null, field: '', msg: 'the config has no enabled devices, the firmware will not load it', level: 'err' });
     }
@@ -428,7 +448,7 @@
   /** the uid paths of the devices the firmware will create: enabled, with all parents enabled */
   function enabledUidPaths() {
     const out = new Set();
-    walk(cfg, { kind: 'reg', regPath: 'ROOT' }, [], (item, arr, ctx, parents) => {
+    walk(cfg, { kind: 'reg', regPath: ROOT_REG }, [], (item, arr, ctx, parents) => {
       if (typeof item.uid !== 'string' || item.disabled === true || parents.some((p) => p.item.disabled === true)) return;
       out.add([...parents.map((p) => p.item.uid), item.uid].join(':'));
     });
@@ -437,7 +457,7 @@
 
   /** every device a script uses must be an enabled device of this config */
   function checkScripts() {
-    if (!scripts.length) return;
+    if (MODE !== 'hal' || !scripts.length) return; // the scripts use the DALHAL devices only (a load started before a switch)
     const enabled = enabledUidPaths();
     const all = new Set(allUidPaths());
     for (const sc of scripts) {
@@ -453,6 +473,7 @@
 
   /** reads the scripts and list.txt from the device (fresh before save/apply) */
   async function loadScripts() {
+    if (MODE !== 'hal') { scripts = []; return; }
     try {
       const items = JSON.parse(await http('GET', '/fs?op=list&fs=littlefs&path=' + encodeURIComponent('/scripts')));
       let listText = '';
@@ -471,6 +492,7 @@
 
   /** true when no active script uses a device that this config does not create; else it says so */
   async function scriptsOk() {
+    if (MODE !== 'hal') return true; // the scripts use the DALHAL devices only
     await loadScripts();
     validate();
     const bad = problems.filter((p) => p.script && p.level === 'err');
@@ -505,7 +527,7 @@
   /** expands (all = true) or collapses every node */
   function expandAll(all) {
     expanded.clear();
-    if (all) walk(cfg, { kind: 'reg', regPath: 'ROOT' }, [], (item, arr, ctx, parents) => expanded.add(pathOf(parents, item)));
+    if (all) walk(cfg, { kind: 'reg', regPath: ROOT_REG }, [], (item, arr, ctx, parents) => expanded.add(pathOf(parents, item)));
     saveExpanded();
     renderTree();
   }
@@ -514,7 +536,7 @@
     const list = el('cfg-tree');
     list.innerHTML = '';
     treeRows.clear();
-    renderTreeLevel(list, cfg, { kind: 'reg', regPath: 'ROOT' }, [], 0);
+    renderTreeLevel(list, cfg, { kind: 'reg', regPath: ROOT_REG }, [], 0);
     el('cfg-dev-cnt').textContent = cfg.filter(isObj).length;
     renderTreeBadges();
   }
@@ -605,7 +627,7 @@
   function fillAddSelect() {
     const s = el('cfg-add-type');
     s.innerHTML = '';
-    for (const [k, def] of Object.entries(SCHEMA.registers.ROOT || {})) {
+    for (const [k, def] of Object.entries(SCHEMA.registers[ROOT_REG] || {})) {
       s.append(newEl('option', { value: k, text: `${k} – ${def.name}` }));
     }
   }
@@ -833,7 +855,8 @@
       else if (pinHw(p)) txt += `  (${pinHw(p)})`;
       if (mask & PIN_WARN) txt += '  ⚠ boot';
       if (others.length) txt += `  ← ${others.map((u) => u.item.uid).join(', ')}`;
-      const unusable = (mask & PIN_BAD) || (mask & need) !== need;
+      if (pinLocked(p)) txt += `  🔒 ${pinLocked(p)}`;
+      const unusable = (mask & PIN_BAD) || (mask & need) !== need || !!pinLocked(p);
       s.append(newEl('option', { value: p, text: txt, disabled: unusable && p !== val }));
     }
     if (typeof val === 'number' && val < 0) s.append(newEl('option', { value: val, text: `GPIO ${-val} disabled (${val})` }));
@@ -1124,14 +1147,16 @@
   async function loadFromDevice(force = false) {
     if (!force && refreshDirty() && !confirm('Discard the unsaved changes and load the config from the device?')) return;
     status('loading the config from the device…', 'warn');
+    loadedOk = false;
     try {
       const text = await http('GET', fsUrl(CFG_FILE));
       const parsed = JSON.parse(text);
       if (!Array.isArray(parsed)) throw new Error('cfg.json is not a JSON array');
       setCfg(parsed);
-      status(`loaded ${CFG_DIR}/${CFG_FILE}: ${cfg.filter(isObj).length} root devices`);
+      loadedOk = true;
+      status(`loaded ${CFG_DIR}/${CFG_FILE}: ${cfg.filter(isObj).length} root items`);
     } catch (e) {
-      if (String(e.message).startsWith('404')) { setCfg([]); status(`${CFG_DIR}/${CFG_FILE} does not exist yet, start with an empty config`, 'warn'); }
+      if (String(e.message).startsWith('404')) { setCfg([]); loadedOk = true; status(`${CFG_DIR}/${CFG_FILE} does not exist yet, start with an empty config`, 'warn'); }
       else status(`could not load the config: ${e.message}`, 'err');
     }
   }
@@ -1149,7 +1174,15 @@
     await http('PUT', fsUrl(name), new Blob([text], { type: 'application/octet-stream' }));
   }
 
+  /** never write a file the editor could not load properly (no schema = no checks, maybe an empty cfg) */
+  function canWrite() {
+    if (SCHEMA && loadedOk) return true;
+    status('not saved: the schema or the config could not be loaded from the device, reload the page', 'err');
+    return false;
+  }
+
   async function saveOnly() {
+    if (!canWrite()) return;
     if (!(await scriptsOk())) return;
     const errs = problems.filter((p) => p.level === 'err').length;
     if (errs && !confirm(`The config has ${errs} error(s), the firmware will not load it at the next start.\n\nSave it anyway?`)) return;
@@ -1169,7 +1202,46 @@
   }
   const logLines = (t) => t.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
+  /** /sys/cfg.json is read at boot only: save it, restart the device and show the state of its items */
+  async function applySys() {
+    if (!canWrite()) return;
+    const errs = problems.filter((p) => p.level === 'err').length;
+    if (errs && !confirm(`The editor found ${errs} error(s).\n\nA /sys/cfg.json with errors is ignored at boot (the board defaults are used). Save and restart anyway?`)) return;
+    if (!confirm(`${CFG_DIR}/${CFG_FILE} is read at boot only.\n\nSave it and restart the device now?`)) return;
+    showDeviceLog(null);
+    try {
+      await writeFile(CFG_FILE, cfgText());
+      savedText = JSON.stringify(cfg);
+      refreshDirty();
+    } catch (e) { status(`save failed: ${e.message}`, 'err'); return; }
+    status('saved, the device restarts…', 'warn');
+    const oldWs = ws;
+    wsRequest('system/restart', 'reset', 3000).catch(() => {}); // no answer when it restarts at once
+    // the device restarts without closing the TCP connection, so the old WebSocket would look open for minutes:
+    // close it, main.js then reconnects by itself; wait for the new connection, then show the system items
+    await new Promise((r) => setTimeout(r, 1500));
+    try { oldWs.close(); } catch (e) { /* already closed */ }
+    for (let i = 0; i < 90 && !(ws && ws !== oldWs && ws.readyState === WebSocket.OPEN); i++) await new Promise((r) => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 1000)); // the first messages of a new connection (the mode line)
+    try {
+      const items = JSON.parse(await wsRequest('system/syscfg', 'syscfg', 10000));
+      const log = logLines(await wsRequest('printLog', 'logs').catch(() => ''));
+      const sysLog = log.filter((l) => /sys cfg|CheckIfPinAvailable|SPI|W5500|SD/.test(l));
+      const lines = items.length
+        ? items.map((it) => `${it.type} ${it.uid}: ${it.state || ''}${it.ip ? ' ' + it.ip : ''}${it.bus ? ' (' + it.bus + ')' : ''}`)
+        : ['no items were loaded from /sys/cfg.json: the board defaults are used'];
+      const failed = !items.length || items.some((it) => /error|no card/.test(it.state || ''));
+      showDeviceLog([...lines, ...sysLog], failed);
+      status(failed ? 'restarted, but not every system item works (see below)' : 'restarted with the new system config', failed ? 'err' : 'ok');
+      try { GPIO = JSON.parse(await wsRequest('hal/meta/gpio', 'getAvailableGPIOs')); } catch (e) { /* keep the old list */ }
+    } catch (e) {
+      status(`saved; the device did not answer after the restart yet (${e.message}), check it with system/syscfg`, 'warn');
+    }
+  }
+
   async function apply() {
+    if (MODE === 'sys') return applySys();
+    if (!canWrite()) return;
     if (!(await scriptsOk())) return;
     const errs = problems.filter((p) => p.level === 'err').length;
     if (errs && !confirm(`The editor found ${errs} error(s).\n\nSend it to the device anyway? The device checks it again and keeps the running config if it is not valid.`)) return;
@@ -1218,12 +1290,13 @@
   // ═══════════════════════════════════════════════════════════════
   function wire() {
     el('cfg-reload').onclick = loadFromDevice;
+    el('cfg-file').onchange = (e) => setMode(e.target.value);
     el('cfg-save').onclick = saveOnly;
     el('cfg-apply').onclick = apply;
     el('cfg-problems').onclick = () => { el('cfg-problem-list').hidden = !el('cfg-problem-list').hidden || !problems.length; };
     el('cfg-export').onclick = () => { // a config to share: the NoExport fields (secrets) are left out
-      const { cfg: out, removed } = CfgSchema.strip(cfg, 'NoExport');
-      downloadUrl(URL.createObjectURL(new Blob([CfgSchema.format(out)], { type: 'application/json' })), 'cfg.json');
+      const { cfg: out, removed } = S.strip(cfg, 'NoExport');
+      downloadUrl(URL.createObjectURL(new Blob([CfgSchema.format(out)], { type: 'application/json' })), FILES[MODE].exportName);
       status(`exported cfg.json` + (removed.length ? `, without the values of ${removed.map((r) => r.path + '.' + r.key).join(', ')} (NoExport)` : ''));
     };
     el('cfg-import').onclick = () => el('cfg-import-file').click();
@@ -1235,7 +1308,7 @@
         const parsed = JSON.parse(await f.text());
         if (!Array.isArray(parsed)) throw new Error('not a JSON array');
         if (refreshDirty() && !confirm('Replace the config in the editor (not saved yet)?')) return;
-        const { filled } = CfgSchema.fillFrom(parsed, cfg, 'NoExport'); // an exported cfg has no secrets: keep the current ones
+        const { filled } = S.fillFrom(parsed, cfg, 'NoExport'); // an exported cfg has no secrets: keep the current ones
         cfg = parsed;
         sel = null;
         renderTree(); renderForm(); changed();
@@ -1268,7 +1341,7 @@
     el('cfg-collapse-all').onclick = () => expandAll(false);
     el('cfg-add').onclick = () => {
       const t = el('cfg-add-type').value;
-      const root = { kind: 'reg', regPath: 'ROOT' };
+      const root = { kind: 'reg', regPath: ROOT_REG };
       const n = newItem(cfg, root, t);
       cfg.push(n);
       changed({ tree: true });
@@ -1316,6 +1389,44 @@
   // ═══════════════════════════════════════════════════════════════
   // INIT
   // ═══════════════════════════════════════════════════════════════
+  /** button texts/titles of the edited file */
+  function updateModeUi() {
+    const path = `${CFG_DIR}/${CFG_FILE}`;
+    el('cfg-reload').title = `load ${path} from the device (discards changes)`;
+    el('cfg-save').title = `save ${path}, used at the next start`;
+    el('cfg-apply').textContent = MODE === 'sys' ? '▶ save + restart' : '▶ apply';
+    el('cfg-apply').title = MODE === 'sys'
+      ? 'read at boot only: save it and restart the device, then the state of the system items is shown'
+      : 'the device checks and loads it now; saved only when it is accepted';
+    el('cfg-file').value = MODE;
+  }
+
+  /** switches the edited file: hal (/hal/cfg.json, the DALHAL devices) or sys (/sys/cfg.json, the system) */
+  async function setMode(mode) {
+    if (mode === MODE || !FILES[mode]) return;
+    if (refreshDirty() && !confirm('Discard the unsaved changes and edit the other file?')) { el('cfg-file').value = MODE; return; }
+    const f = FILES[mode];
+    status('loading the schema from the firmware…', 'warn');
+    let inst, raw;
+    try {
+      inst = f.schema();
+      raw = await inst.load();
+    } catch (e) {
+      el('cfg-file').value = MODE;
+      status(`this firmware has no schema for ${f.dir}/${f.file} (${e.message})`, 'err');
+      return;
+    }
+    MODE = mode; S = inst; ROOT_REG = inst.rootReg;
+    CFG_DIR = f.dir; CFG_FILE = f.file; CFG_TEST_FILE = f.test || null;
+    initSchema(raw);
+    try { GPIO = JSON.parse(await wsRequest('hal/meta/gpio', 'getAvailableGPIOs')); } catch (e) { /* keep the old list */ }
+    updateModeUi();
+    fillAddSelect();
+    await loadFromDevice(true);
+    await loadScripts();
+    validate();
+  }
+
   async function waitForWs() {
     // ws is a global "let" of main.js: visible here, but not as window.ws
     for (let i = 0; i < 100 && !(typeof ws !== 'undefined' && ws && ws.readyState === WebSocket.OPEN); i++) await new Promise((r) => setTimeout(r, 100));
@@ -1334,6 +1445,7 @@
       return;
     }
     fillAddSelect();
+    updateModeUi();
     await loadFromDevice(true);
     await loadScripts();
     validate();
@@ -1344,7 +1456,7 @@
   function openFromHash() {
     if (!SCHEMA || !location.hash.startsWith('#config=')) return;
     const want = decodeURIComponent(location.hash.slice(8));
-    walk(cfg, { kind: 'reg', regPath: 'ROOT' }, [], (item, arr, ctx, parents) => {
+    walk(cfg, { kind: 'reg', regPath: ROOT_REG }, [], (item, arr, ctx, parents) => {
       if ([...parents.map((p) => p.item.uid), item.uid].join(':') === want && (!sel || sel.item !== item)) {
         select(item, arr, ctx, parents);
         treeRows.get(item)?.scrollIntoView({ block: 'nearest' });

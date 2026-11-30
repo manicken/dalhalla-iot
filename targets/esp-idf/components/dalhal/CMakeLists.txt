@@ -29,6 +29,8 @@ set(DALHAL_SRC_DIRS
     src/DALHAL/Devices/Lights/WS2812
     src/DALHAL/Drivers/WS2812
     src/DALHAL/Drivers/SD
+    src/DALHAL/Drivers/SPI
+    src/DALHAL/Devices/System
     src/DALHAL/Devices/Display
     src/DALHAL/Devices/DataStorageServices/ThingSpeak
     src/App

@@ -12,31 +12,31 @@
             "type": "platformio-debug",
             "request": "launch",
             "name": "PIO Debug",
-            "executable": "G:/_git/__ESP/dalhalla-iot/targets/esp-idf/.pio/build/esp32dev/firmware.elf",
-            "projectEnvName": "esp32dev",
-            "toolchainBinDir": "C:/Users/tde04/.platformio/packages/toolchain-xtensa-esp-elf/bin",
+            "executable": "G:/_git/__ESP/dalhalla-iot/targets/esp-idf/.pio/build/waveshare_esp32c6_zero/firmware.elf",
+            "projectEnvName": "waveshare_esp32c6_zero",
+            "toolchainBinDir": "C:/Users/tde04/.platformio/packages/toolchain-riscv32-esp/bin",
             "internalConsoleOptions": "openOnSessionStart",
             "preLaunchTask": {
                 "type": "PlatformIO",
-                "task": "Pre-Debug (esp32dev)"
+                "task": "Pre-Debug (waveshare_esp32c6_zero)"
             }
         },
         {
             "type": "platformio-debug",
             "request": "launch",
             "name": "PIO Debug (skip Pre-Debug)",
-            "executable": "G:/_git/__ESP/dalhalla-iot/targets/esp-idf/.pio/build/esp32dev/firmware.elf",
-            "projectEnvName": "esp32dev",
-            "toolchainBinDir": "C:/Users/tde04/.platformio/packages/toolchain-xtensa-esp-elf/bin",
+            "executable": "G:/_git/__ESP/dalhalla-iot/targets/esp-idf/.pio/build/waveshare_esp32c6_zero/firmware.elf",
+            "projectEnvName": "waveshare_esp32c6_zero",
+            "toolchainBinDir": "C:/Users/tde04/.platformio/packages/toolchain-riscv32-esp/bin",
             "internalConsoleOptions": "openOnSessionStart"
         },
         {
             "type": "platformio-debug",
             "request": "launch",
             "name": "PIO Debug (without uploading)",
-            "executable": "G:/_git/__ESP/dalhalla-iot/targets/esp-idf/.pio/build/esp32dev/firmware.elf",
-            "projectEnvName": "esp32dev",
-            "toolchainBinDir": "C:/Users/tde04/.platformio/packages/toolchain-xtensa-esp-elf/bin",
+            "executable": "G:/_git/__ESP/dalhalla-iot/targets/esp-idf/.pio/build/waveshare_esp32c6_zero/firmware.elf",
+            "projectEnvName": "waveshare_esp32c6_zero",
+            "toolchainBinDir": "C:/Users/tde04/.platformio/packages/toolchain-riscv32-esp/bin",
             "internalConsoleOptions": "openOnSessionStart",
             "loadMode": "manual"
         }

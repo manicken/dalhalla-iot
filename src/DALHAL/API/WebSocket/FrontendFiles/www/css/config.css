@@ -28,6 +28,7 @@ body.dark #tab-config {
 #cfg-topbar { display: flex; align-items: center; gap: 8px; padding: 7px 14px; background: var(--bg1); border-bottom: 1px solid var(--line); flex-shrink: 0; flex-wrap: wrap; }
 #cfg-topbar .logo { font-family: var(--font); font-size: 13px; font-weight: 700; color: var(--acc); letter-spacing: 0.05em; margin-right: 8px; }
 #cfg-topbar .logo span { color: var(--txt2); font-weight: 400; }
+#cfg-file { font-family: var(--font); font-size: 11px; padding: 3px 6px; background: var(--bg1); color: var(--txt0); border: 1px solid var(--line2); border-radius: var(--r); }
 #cfg-main { display: flex; flex: 1; min-height: 0; }
 
 /* ── buttons ── */

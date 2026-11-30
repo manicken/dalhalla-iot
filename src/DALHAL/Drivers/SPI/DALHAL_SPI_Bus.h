@@ -1,0 +1,52 @@
+/*
+  Dalhalla IoT — JSON-configured HAL/DAL + Script Engine
+  HAL = Hardware Abstraction Layer
+  DAL = Device Abstraction Layer
+
+  Provides IoT firmware building blocks for home automation and smart sensors.
+
+  Copyright (C) 2026 Jannik Svensson
+
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+/**
+  The general purpose SPI buses (ESP-IDF spi_master). A bus is opened once (DMA) and shared by every device
+  added to it with its own CS (SD card, W5500, ...); the driver serialises their transactions.
+  busIndex: ESP32 0 = VSPI (SPI3_HOST), 1 = HSPI (SPI2_HOST); ESP32-C3/C6 0 = FSPI (SPI2_HOST).
+*/
+
+#pragma once
+
+#include <System/Platform/Platform.h>
+
+#if defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF)
+
+#include <cstdint>
+
+namespace Drivers {
+    namespace SPI_Bus {
+
+        /** the number of general purpose SPI buses of the chip */
+        uint8_t Count();
+
+        /**
+         * Opens bus busIndex with these pins, returns its spi_host_device_t, or -1 (logged).
+         * A bus that is already open is shared when the pins are the same, other pins are an error.
+         */
+        int Open(uint8_t busIndex, int sck, int miso, int mosi);
+    }
+}
+
+#endif

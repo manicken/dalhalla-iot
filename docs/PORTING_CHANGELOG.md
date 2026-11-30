@@ -42,6 +42,47 @@ This file lists what has been done, one chapter per day, newest first.
 ## 2026-11-30
 
 ### Added
+- Config tab edits `/sys/cfg.json` too: a file selector (`/hal/cfg.json` | `/sys/cfg.json (system)`), the same
+  editor with the schema of `SystemRegistry` (new command `hal/meta/reg/syscfgschema`; `cfgSchema.js` is a
+  factory now, `CfgSchema.create(cmd)`, the Import/Export tab keeps the DALHAL instance). The system config is
+  read at boot only, so "apply" is "save + restart": after the restart the tab shows the state of every item
+  (new command `system/syscfg`: SPI open, W5500 up + IP, SD mounted). In `/hal/cfg.json` a pin locked by the
+  system config is an error ("GPIO 5 is locked at boot by W5500 (/sys/cfg.json)") and marked 🔒 in the pin list.
+  Save/apply are refused when the schema or the file could not be loaded (no writing of an unchecked or empty
+  config).
+  - Tested on esp32dev with headless Edge: switch to the system file, form of the W5500 item, a CS on the SCK
+    pin is shown as a conflict, save + restart shows `SPI spi0: open`, `W5500 eth: up 192.168.50.195`, the locked
+    GPIO5 in the DALHAL config (changed in the browser only); `/hal/cfg.json` has the same md5.
+- System configuration `/sys/cfg.json`, step 1 ([SYSTEM_CONFIG.md](SYSTEM_CONFIG.md)), `src/DALHAL/Devices/System`:
+  read at boot after LittleFS and before the network and `/hal/cfg.json` (`DALHAL::SystemConfig::Load` in `App`).
+  An array of items like `/hal/cfg.json`, validated with the same JsonSchema system against its own
+  `SystemRegistry`; the items are `Device`s in their own list. Types: `SPI` (a bus, `Drivers::SPI_Bus`, ESP-IDF),
+  `SD` (`auto`/`sdmmc`/on a SPI bus), `W5500` (on a SPI bus, shared with the SD card, own CS). A missing or broken
+  file is logged and the board defaults are used (SD autodetect, W5500 build flags); failsafe does not read it.
+  - Pins: reserved `DYNAMIC` while validating (conflicts inside the file are found), the item takes them over
+    with `ReserveSystemPin` when it is created (owner "SPI bus", "W5500", "SD card"), what is left is cleared, so
+    temporary items will not block `/hal/cfg.json`. `GPIO_manager::IsPinFree`: the SD autodetect leaves pins the
+    system config uses alone, 4-bit SDMMC falls back to 1-bit when D1..D3 are used.
+  - `Drivers::SD_Card::Config` / `Begin(cfg)` (build flags: `DefaultConfig()`), `Drivers::SPI_Bus` (ESP-IDF: opens
+    a bus once, shares it on the same pins, other pins are an error), `EthW5500Link::Config` / `Configure()`
+    (build flags: `ConfigureFromBuildFlags()`, used by `Network::Begin` and failsafe).
+  - W5500 support is a build flag, `DALHAL_NET_W5500_SUPPORT`, on by default on ESP-IDF (ESP32 family), so one
+    firmware runs with or without a W5500; `=0` leaves it out. ESP-IDF esp32dev 1341 KB (89.0 %, +61 KB).
+  - Tested on esp32dev (plain `esp32dev` env, no W5500 flags): without the file WiFi only; with
+    SPI + W5500 in `/sys/cfg.json` the W5500 starts and gets its address, `hal/meta/gpio` shows the locked pins
+    (`{"4":"W5500","5":"W5500","18":"SPI bus","19":"SPI bus","23":"SPI bus"}`), `/hal/cfg.json` loads without
+    errors (25 devices), /fs test 19/19 over Ethernet; a pin conflict in the file (W5500 CS on the SCK pin) is
+    reported and the board defaults are used.
+  - Builds: Arduino esp32dev 95.9 %, esp12e 68.4 %, ESP-IDF C3 (xiao) 94.1 %, C6 (zero) 96.1 % of the 1.44 MB app
+    partition (C3/C6 get FAT/SDSPI and the W5500 driver for the first time). C6 has ~58 KB left:
+    `DALHAL_NET_W5500_SUPPORT=0` per env saves ~45 KB, larger app partitions are the lasting fix.
+- ESP-IDF size: the firmware had ~800 diagnostic strings of ESP-IDF itself (a message for every
+  `ESP_RETURN_ON_*`/`ESP_GOTO_ON_*` check, expression + file path of every assert), each new driver (FAT, SD, SPI,
+  Ethernet) brought more. `sdkconfig.defaults`: `CONFIG_COMPILER_OPTIMIZATION_CHECKS_SILENT`,
+  `CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT` (the checks and asserts stay: error codes, abort with backtrace
+  and core dump, only the texts go) and `CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n` (EAP, not used). C6 96.1 % -> 87.9 %
+  (-123 KB), esp32dev 89.0 % -> 82.1 % (-104 KB), now smaller than before SD and W5500. Tested on esp32dev:
+  sys cfg, W5500, WiFi, 25 devices, /fs test 19/19.
 - W5500 Ethernet on ESP-IDF (`src/System/Network/Links/EthW5500Link_ESPIDF.cpp`): the esp_eth W5500 driver (raw MAC)
   on spi_master with its own esp_netif, the same `EthW5500Link` API and build flags as the Arduino 3.x version
   (now `EthW5500Link.cpp` for the Arduino backend only). MAC from the eFuse Ethernet range, interrupt or polling

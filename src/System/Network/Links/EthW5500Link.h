@@ -25,31 +25,47 @@
 
 /*
   W5500 over SPI in raw MAC mode (ESP-IDF esp_eth driver) under the ESP32 lwIP stack,
-  the WIZnet on-chip TCP/IP stack is not used. Backends: EthW5500Link.cpp (Arduino, needs arduino-esp32 3.x,
-  2.0.x has no W5500 in ETH) and EthW5500Link_ESPIDF.cpp (ESP-IDF: esp_eth + spi_master, the pins are locked in
-  the GPIO manager, a SPI bus already opened by the SD card on the same host is shared).
+  the WIZnet on-chip TCP/IP stack is not used. Backends: EthW5500Link_ESPIDF.cpp (ESP-IDF: esp_eth on a
+  Drivers::SPI_Bus, shared with e.g. an SD card) and EthW5500Link.cpp (Arduino, needs arduino-esp32 3.x,
+  2.0.x has no W5500 in ETH).
 
-  All settings are build flags only (no LittleFS/cfg.json dependency), so the link
-  also works in failsafe mode after a crash.
+  Support is compiled in with DALHAL_NET_W5500_SUPPORT, on by default on ESP-IDF (ESP32 family), off on the
+  Arduino core unless DALHAL_NET_LINK_W5500 is set; -D DALHAL_NET_W5500_SUPPORT=0 leaves it out (~45 KB).
 
-  Required:
-    -D DALHAL_NET_LINK_W5500
-    -D DALHAL_ETH_W5500_CS=<pin> -D DALHAL_ETH_W5500_IRQ=<pin> -D DALHAL_ETH_W5500_RST=<pin or -1>
-    -D DALHAL_ETH_W5500_SCK=<pin> -D DALHAL_ETH_W5500_MISO=<pin> -D DALHAL_ETH_W5500_MOSI=<pin>
-  Optional: -D DALHAL_ETH_W5500_SPI_MHZ=20, -D DALHAL_ETH_W5500_IRQ=-1 (poll instead of interrupt),
-    -D DALHAL_ETH_W5500_SPI_HOST=SPI2_HOST (ESP-IDF, default ESP32 SPI3_HOST = VSPI, C3/C6 SPI2_HOST)
-  Optional static fallback, used when DHCP gives no address within DALHAL_ETH_DHCP_TIMEOUT_MS:
-    -D DALHAL_ETH_FALLBACK_IP=\"192.168.1.250\" -D DALHAL_ETH_FALLBACK_GATEWAY=\"192.168.1.1\"
-    -D DALHAL_ETH_FALLBACK_SUBNET=\"255.255.255.0\" -D DALHAL_ETH_FALLBACK_DNS=\"192.168.1.1\"
+  The link only runs when it is configured:
+  - from the W5500 item of /sys/cfg.json (docs/SYSTEM_CONFIG.md), Configure() at boot, or
+  - from build flags (also used in failsafe mode, which does not read /sys/cfg.json):
+      -D DALHAL_NET_LINK_W5500
+      -D DALHAL_ETH_W5500_CS=<pin> -D DALHAL_ETH_W5500_IRQ=<pin or -1> -D DALHAL_ETH_W5500_RST=<pin or -1>
+      -D DALHAL_ETH_W5500_SCK=<pin> -D DALHAL_ETH_W5500_MISO=<pin> -D DALHAL_ETH_W5500_MOSI=<pin>
+    Optional: -D DALHAL_ETH_W5500_SPI_MHZ=20, -D DALHAL_ETH_W5500_SPI_BUS=0 (Drivers::SPI_Bus index)
+    Optional static fallback, used when DHCP gives no address within DALHAL_ETH_DHCP_TIMEOUT_MS:
+      -D DALHAL_ETH_FALLBACK_IP=\"192.168.1.250\" -D DALHAL_ETH_FALLBACK_GATEWAY=\"192.168.1.1\"
+      -D DALHAL_ETH_FALLBACK_SUBNET=\"255.255.255.0\" -D DALHAL_ETH_FALLBACK_DNS=\"192.168.1.1\"
+  IRQ -1: the RX status is polled instead of an interrupt.
 */
 
-#if defined(ESP32) && defined(DALHAL_NET_LINK_W5500)
+#if defined(ESP32)
+
+#include <System/Platform/Platform.h>
+
+#ifndef DALHAL_NET_W5500_SUPPORT
+#if defined(DALHAL_BACKEND_ESPIDF) || defined(DALHAL_NET_LINK_W5500)
+#define DALHAL_NET_W5500_SUPPORT 1
+#else
+#define DALHAL_NET_W5500_SUPPORT 0
+#endif
+#endif
+
+#if DALHAL_NET_W5500_SUPPORT
 
 #include <Arduino.h>
 #include <IPAddress.h>
+#include <string>
 
-#if !defined(DALHAL_ETH_W5500_CS) || !defined(DALHAL_ETH_W5500_IRQ) || !defined(DALHAL_ETH_W5500_RST) || \
-    !defined(DALHAL_ETH_W5500_SCK) || !defined(DALHAL_ETH_W5500_MISO) || !defined(DALHAL_ETH_W5500_MOSI)
+#if defined(DALHAL_NET_LINK_W5500) && \
+    (!defined(DALHAL_ETH_W5500_CS) || !defined(DALHAL_ETH_W5500_IRQ) || !defined(DALHAL_ETH_W5500_RST) || \
+     !defined(DALHAL_ETH_W5500_SCK) || !defined(DALHAL_ETH_W5500_MISO) || !defined(DALHAL_ETH_W5500_MOSI))
 #error "DALHAL_NET_LINK_W5500 requires DALHAL_ETH_W5500_CS/IRQ/RST/SCK/MISO/MOSI build flags"
 #endif
 
@@ -59,15 +75,36 @@
 #ifndef DALHAL_ETH_W5500_SPI_MHZ
 #define DALHAL_ETH_W5500_SPI_MHZ 20
 #endif
+#ifndef DALHAL_ETH_W5500_SPI_BUS
+#define DALHAL_ETH_W5500_SPI_BUS 0
+#endif
 #ifndef DALHAL_ETH_DHCP_TIMEOUT_MS
 #define DALHAL_ETH_DHCP_TIMEOUT_MS 10000 // after link up, then the static fallback IP (when set), in the background
 #endif
+
 namespace Network {
 namespace EthW5500Link {
 
-    /** normal mode, starts the W5500; ESP-IDF: does not wait, link and DHCP come in the background and
-        Network::Loop emits Up when the IP is there (also after the cable was away), a module that does not
-        answer is retried every 10 s (Loop)
+    struct Config {
+        uint8_t spiBus = 0; // Drivers::SPI_Bus index
+        int sck = -1, miso = -1, mosi = -1, cs = -1;
+        int irq = -1;       // -1: poll
+        int rst = -1;       // -1: not connected
+        uint32_t mhz = DALHAL_ETH_W5500_SPI_MHZ;
+        uint8_t phyAddr = DALHAL_ETH_W5500_PHY_ADDR;
+        // static fallback when DHCP gives no address, empty: none
+        std::string fallbackIp, fallbackGateway, fallbackSubnet, fallbackDns;
+    };
+
+    /** sets the link up (once, at boot) and locks its pins; Begin() starts it. false when already configured */
+    bool Configure(const Config& config);
+    /** Configure() from the build flags when DALHAL_NET_LINK_W5500 is set and nothing configured it yet */
+    void ConfigureFromBuildFlags();
+    bool IsConfigured();
+
+    /** normal mode, starts the W5500 when configured; ESP-IDF: does not wait, link and DHCP come in the
+        background and Network::Loop emits Up when the IP is there (also after the cable was away), a module that
+        does not answer is retried every 10 s (Loop). Network::Begin waits for the first link with an IP.
         (Arduino 3.x version: waits for DHCP or the fallback IP until DALHAL_ETH_DHCP_TIMEOUT_MS + 3 s) */
     void Begin();
     void Loop();
@@ -82,4 +119,5 @@ namespace EthW5500Link {
 }
 }
 
-#endif
+#endif // DALHAL_NET_W5500_SUPPORT
+#endif // ESP32

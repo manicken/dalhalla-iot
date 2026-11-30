@@ -1,0 +1,93 @@
+/*
+  Dalhalla IoT — JSON-configured HAL/DAL + Script Engine
+  HAL = Hardware Abstraction Layer
+  DAL = Device Abstraction Layer
+
+  Provides IoT firmware building blocks for home automation and smart sensors.
+
+  Copyright (C) 2026 Jannik Svensson
+
+  This program is free software: you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation, either version 3 of the License, or
+  (at your option) any later version.
+
+  This program is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with this program. If not, see <https://www.gnu.org/licenses/>.
+*/
+
+/**
+  The item types of /sys/cfg.json (docs/SYSTEM_CONFIG.md): hardware that is set up at boot before the DALHAL
+  runtime, validated with the same JsonSchema system as /hal/cfg.json against SystemRegistry.
+  A permanent item locks its pins (GPIO_manager::ReserveSystemPin) when it is created; /hal/cfg.json devices
+  can not use them.
+
+    SPI    a SPI bus (ESP-IDF): "bus" index, "sck", "miso", "mosi"; SD/W5500 refer to it by its uid
+    SD     the SD card: "bus": "auto" (default, the boot autodetect) | "sdmmc" | <uid of a SPI item> + "cs", "khz";
+           sdmmc: "width" 4|1, "pullup" (a GPIO that powers the pull-ups)
+    W5500  Ethernet: "bus": <uid of a SPI item>, "cs", "irq" (optional, else polled), "rst" (optional),
+           "mhz", static fallback "ip"/"gateway"/"subnet"/"dns" (used when DHCP gives no address)
+*/
+
+#pragma once
+
+#include <System/Platform/Platform.h>
+
+#if defined(DALHAL_PLATFORM_ESP32)
+
+#include <string>
+#include <DALHAL/Core/Types/DALHAL_Device.h>
+#include <DALHAL/Core/Types/DALHAL_Registry.h>
+
+namespace DALHAL {
+
+    /** the registry of the /sys/cfg.json item types */
+    extern const Registry::DeviceRegistry SystemRegistry;
+
+#if defined(DALHAL_BACKEND_ESPIDF)
+    class Sys_SPI : public Device {
+    public:
+        static const Registry::DefineBase RegistryDefine;
+        static Device* Create(DeviceCreateContext& context);
+        const Registry::DefineBase* GetRegistryDefine() override { return &RegistryDefine; }
+        void PrintTo(StringBuilderStreamer& sbs) override;
+
+        explicit Sys_SPI(DeviceCreateContext& context);
+        uint8_t busIndex = 0;
+        int sck = -1, miso = -1, mosi = -1;
+        bool open = false;
+    };
+#endif
+
+    class Sys_SD : public Device {
+    public:
+        static const Registry::DefineBase RegistryDefine;
+        static Device* Create(DeviceCreateContext& context);
+        const Registry::DefineBase* GetRegistryDefine() override { return &RegistryDefine; }
+        void PrintTo(StringBuilderStreamer& sbs) override;
+
+        explicit Sys_SD(DeviceCreateContext& context);
+        bool mounted = false;
+    };
+
+    class Sys_W5500 : public Device {
+    public:
+        static const Registry::DefineBase RegistryDefine;
+        static Device* Create(DeviceCreateContext& context);
+        const Registry::DefineBase* GetRegistryDefine() override { return &RegistryDefine; }
+        void PrintTo(StringBuilderStreamer& sbs) override;
+
+        explicit Sys_W5500(DeviceCreateContext& context);
+        bool configured = false;
+    };
+
+    /** the SPI item with this uid (created before its users), nullptr when there is none; ESP-IDF only */
+    Device* FindSystemSpiBus(const char* uid);
+}
+
+#endif

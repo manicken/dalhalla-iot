@@ -43,7 +43,7 @@ namespace Network {
 #if defined(ESP32) || defined(ESP8266)
 
     bool IsUp() {
-#if defined(DALHAL_NET_LINK_W5500)
+#if DALHAL_NET_W5500_SUPPORT
         if (EthW5500Link::IsUp()) { return true; }
 #endif
 #if defined(DALHAL_NET_LINK_WIFI)
@@ -54,7 +54,7 @@ namespace Network {
 
     /** the IP of the preferred link that is up (Ethernet before WiFi) */
     IPAddress LocalIP() {
-#if defined(DALHAL_NET_LINK_W5500)
+#if DALHAL_NET_W5500_SUPPORT
         if (EthW5500Link::IsUp()) { return EthW5500Link::LocalIP(); }
 #endif
 #if defined(DALHAL_NET_LINK_WIFI)
@@ -93,8 +93,9 @@ namespace Network {
         network services and the cfg (HomeAssistant discovery) find a working network at boot; the other links
         continue in the background */
     void Begin() {
-#if defined(DALHAL_NET_LINK_W5500)
-        EthW5500Link::Begin(); // does not wait
+#if DALHAL_NET_W5500_SUPPORT
+        EthW5500Link::ConfigureFromBuildFlags(); // when /sys/cfg.json did not configure it (no-op without the flags)
+        EthW5500Link::Begin(); // does nothing when not configured, does not wait
 #endif
 #if defined(DALHAL_NET_LINK_WIFI)
         WiFiLink::Begin(&IsUp); // waits for WiFi, or less when Ethernet got its IP first
@@ -109,7 +110,7 @@ namespace Network {
     }
 
     void Loop() {
-#if defined(DALHAL_NET_LINK_W5500)
+#if DALHAL_NET_W5500_SUPPORT
         EthW5500Link::Loop();
 #endif
 #if defined(DALHAL_NET_LINK_WIFI)
@@ -120,14 +121,15 @@ namespace Network {
 
     void BeginFailsafe() {
         // Ethernet first as it is the primary way in, the WiFi failsafe AP is always started as backup
-#if defined(DALHAL_NET_LINK_W5500)
+#if DALHAL_NET_W5500_SUPPORT
+        EthW5500Link::ConfigureFromBuildFlags(); // failsafe does not read /sys/cfg.json: only the build flags
         EthW5500Link::BeginFailsafe();
 #endif
         WiFiLink::BeginFailsafe(DALHAL_FAILSAFE_STA_CONNECT_TIMEOUT_MS);
     }
 
     void LoopFailsafe() {
-#if defined(DALHAL_NET_LINK_W5500)
+#if DALHAL_NET_W5500_SUPPORT
         EthW5500Link::LoopFailsafe();
 #endif
         WiFiLink::LoopFailsafe();

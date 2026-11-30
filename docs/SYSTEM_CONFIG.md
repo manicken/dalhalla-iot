@@ -1,6 +1,6 @@
 # System configuration (`/sys/cfg.json`)
 
-Status: **design, not implemented** (2026-11-30).
+Status (2026-11-30): **step 1 implemented** on ESP-IDF (ESP32 family): item types `SPI`, `SD`, `W5500`, loaded at boot by `DALHAL::SystemConfig` (`src/DALHAL/Devices/System`). The Config tab edits it (file selector `/sys/cfg.json (system)`, "save + restart" shows the state of the items afterwards, `system/syscfg`). Not yet: boot display, shared buses for `/hal/cfg.json` devices.
 
 The system configuration sets up the hardware and system parts that must exist before the normal DALHAL runtime starts. It sits next to the DALHAL configuration and does not replace it:
 
@@ -77,25 +77,25 @@ Failsafe mode does not read `/sys/cfg.json`, so a bad system config can always b
 
 `HardwarePin` gets the reservation type as a parameter (`DYNAMIC` or `SYSTEM_RESERVED`).
 
-## Example
+## Format (implemented)
+
+A JSON array of items, as `/hal/cfg.json`, validated against `SystemRegistry` with the same JsonSchema system (`disabled`, `note` and comment items work the same way):
 
 ```json
-{
-  "buses": [
-    { "uid": "spi0", "type": "SPI", "sck": 18, "miso": 19, "mosi": 23, "shared": false },
-    { "uid": "i2c0", "type": "I2C", "sda": 21, "scl": 22, "temp": true }
-  ],
-  "storage": [
-    { "type": "SD", "bus": "spi0", "cs": 5, "khz": 20000, "mount": "/sd" }
-  ],
-  "network": [
-    { "type": "W5500", "bus": "spi0", "cs": 4, "irq": 26, "rst": 27 }
-  ],
-  "bootDisplay": { "type": "SSD1306", "bus": "i2c0", "addr": "0x3C", "onBootEnd": "keep" }
-}
+[
+  { "type": "SPI",   "uid": "spi0", "sck": 18, "miso": 19, "mosi": 23 },
+  { "type": "W5500", "uid": "eth",  "bus": "spi0", "cs": 5, "irq": 4 },
+  { "type": "SD",    "uid": "sd",   "bus": "spi0", "cs": 13, "khz": 20000 }
+]
 ```
 
-Field names and the structure are a sketch; they are settled when the schemas are written.
+| Type | Fields | Notes |
+|---|---|---|
+| `SPI` | `bus` (index, default 0), `sck`, `miso`, `mosi` | ESP-IDF. Index 0 = VSPI (SPI3) on the ESP32, FSPI (SPI2) on the C3/C6; 1 = HSPI (SPI2) on the ESP32. Opened at boot, the items below use it by `uid` and share it (own CS each). Created before the other items. |
+| `SD` | `bus`: `"auto"` (default) \| `"sdmmc"` \| uid of a `SPI` item; SPI: `cs`, `khz` (default 20000); SDMMC: `width` 4 \| 1, `pullup` | `auto` is the boot autodetect (SDMMC, only when D0 and CMD have pull-ups and the pins are free). Without an `SD` item the autodetect runs as well. 4-bit falls back to 1-bit when D1..D3 are used by another item. |
+| `W5500` | `bus` (uid of a `SPI` item), `cs`, `irq` (optional, else polled), `rst` (optional), `mhz` (default 20), static fallback `ip`, `gateway`, `subnet`, `dns` | Needs `DALHAL_NET_W5500_SUPPORT` (on by default on ESP-IDF, `=0` leaves ~45 KB out). The boot waits for the first link with an IP (WiFi or Ethernet, at most 8 s). |
+
+Errors (invalid JSON, unknown type, a pin conflict inside the file) are logged and the board defaults are used. The `hal/meta/gpio` command lists the locked pins with their owner (`"locked": {"5": "W5500", ...}`).
 
 ## Relation to what exists
 
@@ -105,7 +105,6 @@ Field names and the structure are a sketch; they are settled when the schemas ar
 
 ## Open points
 
-- Exact field names and the registry of system types.
 - How a `/hal/cfg.json` device refers to a shared system bus (`"sys.spi0"` or similar).
 
 ## Shared SPI bus

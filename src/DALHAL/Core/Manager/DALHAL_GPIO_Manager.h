@@ -176,9 +176,12 @@ namespace DALHAL {
         /**
          * Locks a pin for a part of the system that is found at boot (e.g. the SD card), before the config is
          * loaded: ClearAllReservations() keeps it and a cfg.json device that uses it gets an error naming the owner.
-         * owner must be a static string. False when the pin is not in the list or already reserved.
+         * owner must be a static string. A DYNAMIC reservation (made while /sys/cfg.json was validated) is taken
+         * over. False when the pin is not in the list or already locked by the system.
          */
         bool ReserveSystemPin(uint8_t pin, const char* owner);
+        /** true when the pin is in the list and not reserved at all */
+        bool IsPinFree(uint8_t pin);
         /** gives a pin of ReserveSystemPin() back (e.g. the boot probe found nothing) */
         void ReleaseSystemPin(uint8_t pin);
         CheckPinResultError GetCheckPinResultError(CheckPinResult res, uint8_t pin, DALHAL_GPIO_MGR_PINFUNC_TYPE pinFuncMask);

@@ -58,10 +58,10 @@ namespace Drivers {
 #endif
             }
 
-            bool MountSpi(int sck, int miso, int mosi, int cs, uint32_t khz) {
-#if defined(DALHAL_SD_SPI_CS)
+            bool MountSpi(uint8_t spiBus, int sck, int miso, int mosi, int cs, uint32_t khz) {
+#if defined(DALHAL_SD_SPI_CS) // the SD library (lib_ignore in platformio.ini otherwise)
 #if CONFIG_IDF_TARGET_ESP32
-                spi = new SPIClass(VSPI);
+                spi = new SPIClass(spiBus == 1 ? HSPI : VSPI);
 #else
                 spi = new SPIClass(FSPI);
 #endif
@@ -76,7 +76,7 @@ namespace Drivers {
                 mounted = &SD;
                 return true;
 #else
-                (void)sck; (void)miso; (void)mosi; (void)cs; (void)khz;
+                (void)spiBus; (void)sck; (void)miso; (void)mosi; (void)cs; (void)khz;
                 return false;
 #endif
             }

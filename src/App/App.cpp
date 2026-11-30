@@ -37,6 +37,7 @@
 #include <DALHAL/Drivers/HearbeatLed.h>
 #if defined(DALHAL_PLATFORM_ESP32)
 #include <DALHAL/Drivers/SD/DALHAL_SD_Card.h>
+#include <DALHAL/Devices/System/DALHAL_SystemConfig.h>
 #include <Support/Time_ext.h>
 #endif
 #include <Scheduler/Scheduler.h>
@@ -116,7 +117,9 @@ namespace App {
 
         Backend::MountFS(); // the same partition and mount point on every ESP backend: the same LittleFS image
 #if defined(DALHAL_PLATFORM_ESP32)
-        Drivers::SD_Card::Detect(); // before the cfg: a found card locks its pins (Files tab: fs=sd)
+        // /sys/cfg.json: SD card, SPI buses, W5500 (docs/SYSTEM_CONFIG.md), before the network (W5500) and the cfg:
+        // its items lock their pins; without the file the board defaults (SD autodetect, W5500 build flags)
+        DALHAL::SystemConfig::Load();
 #endif
 
         // WiFi credentials are the ones stored in NVS (shared by the Arduino and ESP-IDF firmware)

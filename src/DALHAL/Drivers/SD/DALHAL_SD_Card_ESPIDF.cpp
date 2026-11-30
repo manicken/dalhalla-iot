@@ -35,10 +35,8 @@
 #if SOC_SDMMC_HOST_SUPPORTED
 #include "driver/sdmmc_host.h"
 #endif
-#if defined(DALHAL_SD_SPI_CS)
 #include "driver/sdspi_host.h"
-#include "driver/spi_common.h"
-#endif
+#include <DALHAL/Drivers/SPI/DALHAL_SPI_Bus.h>
 
 namespace Drivers {
     namespace SD_Card {
@@ -89,40 +87,24 @@ namespace Drivers {
 #endif
             }
 
-            bool MountSpi(int sck, int miso, int mosi, int cs, uint32_t khz) {
-#if defined(DALHAL_SD_SPI_CS)
-#if CONFIG_IDF_TARGET_ESP32
-                const spi_host_device_t spiHost = SPI3_HOST; // VSPI, its IOMUX pins are 18/19/23/5
-#else
-                const spi_host_device_t spiHost = SPI2_HOST; // FSPI, the only general purpose SPI of the C3/C6
-#endif
-                spi_bus_config_t bus = {};
-                bus.mosi_io_num = mosi;
-                bus.miso_io_num = miso;
-                bus.sclk_io_num = sck;
-                bus.quadwp_io_num = -1;
-                bus.quadhd_io_num = -1;
-                bus.max_transfer_sz = 4000;
-                if (spi_bus_initialize(spiHost, &bus, SDSPI_DEFAULT_DMA) != ESP_OK) return false;
+            bool MountSpi(uint8_t spiBus, int sck, int miso, int mosi, int cs, uint32_t khz) {
+                // the bus may already be open (W5500 on the same pins): then it is shared, never freed here
+                const int host = Drivers::SPI_Bus::Open(spiBus, sck, miso, mosi);
+                if (host < 0) return false;
 
-                sdmmc_host_t host = SDSPI_HOST_DEFAULT();
-                host.slot = spiHost;
-                host.max_freq_khz = (int)khz;
+                sdmmc_host_t sdHost = SDSPI_HOST_DEFAULT();
+                sdHost.slot = host;
+                sdHost.max_freq_khz = (int)khz;
                 sdspi_device_config_t dev = SDSPI_DEVICE_CONFIG_DEFAULT();
                 dev.gpio_cs = (gpio_num_t)cs;
-                dev.host_id = spiHost;
+                dev.host_id = (spi_host_device_t)host;
                 const esp_vfs_fat_sdmmc_mount_config_t cfg = MountConfig();
-                if (esp_vfs_fat_sdspi_mount(MOUNT_POINT, &host, &dev, &cfg, &card) != ESP_OK) {
+                if (esp_vfs_fat_sdspi_mount(MOUNT_POINT, &sdHost, &dev, &cfg, &card) != ESP_OK) {
                     card = nullptr;
-                    spi_bus_free(spiHost);
                     return false;
                 }
                 sdFs.SetMounted(true);
                 return true;
-#else
-                (void)sck; (void)miso; (void)mosi; (void)cs; (void)khz;
-                return false;
-#endif
             }
 
             FS_Json::FsType* Fs() { return sdFs.isMounted() ? &sdFs : nullptr; }

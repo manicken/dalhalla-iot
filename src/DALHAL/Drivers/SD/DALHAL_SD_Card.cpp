@@ -70,9 +70,29 @@ namespace Drivers {
             }
         }
 
+        Config DefaultConfig() {
+            Config c;
+#if defined(DALHAL_SD_DISABLE)
+            c.mode = Config::Mode::Off;
+#endif
+            c.maxWidth = DALHAL_SD_SDMMC_MAX_WIDTH;
+#if defined(DALHAL_SD_SDMMC_PULLUP_PIN)
+            c.pullupPin = DALHAL_SD_SDMMC_PULLUP_PIN;
+#endif
+            c.sck = DALHAL_SD_SPI_SCK;
+            c.miso = DALHAL_SD_SPI_MISO;
+            c.mosi = DALHAL_SD_SPI_MOSI;
+#if defined(DALHAL_SD_SPI_CS)
+            c.cs = DALHAL_SD_SPI_CS;
+#endif
+            c.khz = DALHAL_SD_SPI_KHZ;
+            return c;
+        }
+
 #if SOC_SDMMC_HOST_SUPPORTED && CONFIG_IDF_TARGET_ESP32
-        static constexpr int SDMMC_D0 = 2;
+        static constexpr int SDMMC_CLK = 14;
         static constexpr int SDMMC_CMD = 15;
+        static constexpr int SDMMC_D0 = 2;
 
         /** true when the pin has an external pull-up, nothing is driven: discharged with the internal pull-down,
             then read floating, a pull-up of any size has charged it again by then (the internal pull-down alone,
@@ -87,46 +107,56 @@ namespace Drivers {
             return gpio_get_level((gpio_num_t)pin) == 1;
         }
 
+        static void PullupPinOn(const Config& c) {
+            if (c.pullupPin < 0) return;
+            gpio_reset_pin((gpio_num_t)c.pullupPin);
+            gpio_set_direction((gpio_num_t)c.pullupPin, GPIO_MODE_OUTPUT);
+            gpio_set_level((gpio_num_t)c.pullupPin, 1);
+            delay(10);
+        }
+
+        static void PullupPinOff(const Config& c) {
+            if (c.pullupPin >= 0) gpio_set_direction((gpio_num_t)c.pullupPin, GPIO_MODE_INPUT); // tri-state as the other free pins
+        }
+
         /** true when an SD slot is wired: an SD bus has pull-ups on CMD and the data lines. Both D0 and CMD are
             checked, a single pulled up pin is often something else (e.g. a DHT sensor on GPIO2), and the mount
             attempt would drive CLK/CMD (GPIO14/15) */
         static bool SdmmcSlotPresent() {
-#if defined(DALHAL_SD_SDMMC_PULLUP_PIN)
-            gpio_reset_pin((gpio_num_t)DALHAL_SD_SDMMC_PULLUP_PIN);
-            gpio_set_direction((gpio_num_t)DALHAL_SD_SDMMC_PULLUP_PIN, GPIO_MODE_OUTPUT);
-            gpio_set_level((gpio_num_t)DALHAL_SD_SDMMC_PULLUP_PIN, 1);
-            delay(10);
-#endif
             return HasPullUp(SDMMC_D0) && HasPullUp(SDMMC_CMD);
         }
 
-        static void SdmmcSlotRelease() {
-#if defined(DALHAL_SD_SDMMC_PULLUP_PIN)
-            gpio_set_direction((gpio_num_t)DALHAL_SD_SDMMC_PULLUP_PIN, GPIO_MODE_INPUT); // tri-state as the other free pins
-#endif
-        }
-
-        static bool DetectSdmmc() {
-            if (!SdmmcSlotPresent()) {
-                Serial.println(F("SD: no SDMMC slot (no pull-ups on D0 and CMD)"));
-                SdmmcSlotRelease();
+        static bool BeginSdmmc(const Config& c, bool probe) {
+            // /sys/cfg.json gave these pins to something else: no probe, nothing is driven
+            if (!DALHAL::GPIO_manager::IsPinFree(SDMMC_CLK) || !DALHAL::GPIO_manager::IsPinFree(SDMMC_CMD) ||
+                !DALHAL::GPIO_manager::IsPinFree(SDMMC_D0)) {
+                if (probe) Serial.println(F("SD: SDMMC pins are in use by the system config, no autodetect"));
+                else Serial.println(F("SD: ERROR: SDMMC pins (CLK 14, CMD 15, D0 2) are in use by the system config"));
                 return false;
+            }
+            // D1..D3 in use (e.g. a W5500 IRQ on GPIO4): only 1-bit
+            const bool fourBitFree = DALHAL::GPIO_manager::IsPinFree(4) && DALHAL::GPIO_manager::IsPinFree(12) &&
+                                     DALHAL::GPIO_manager::IsPinFree(13);
+            if (probe) {
+                PullupPinOn(c);
+                if (!SdmmcSlotPresent()) {
+                    Serial.println(F("SD: no SDMMC slot (no pull-ups on D0 and CMD)"));
+                    PullupPinOff(c);
+                    return false;
+                }
+            } else {
+                PullupPinOn(c);
             }
             uint8_t width = 0;
-            if (DALHAL_SD_SDMMC_MAX_WIDTH >= 4 && Backend::MountSdmmc(4)) width = 4;
+            if (c.maxWidth >= 4 && fourBitFree && Backend::MountSdmmc(4)) width = 4;
             else if (Backend::MountSdmmc(1)) width = 1;
             if (width == 0) {
-                Serial.println(F("SD: slot found (D0 and CMD pulled up) but no card could be mounted"));
-                SdmmcSlotRelease();
+                Serial.println(F("SD: SDMMC slot, but no card could be mounted"));
+                PullupPinOff(c);
                 return false;
             }
-#if defined(DALHAL_SD_SDMMC_PULLUP_PIN)
-            const int pullup = DALHAL_SD_SDMMC_PULLUP_PIN;
-#else
-            const int pullup = -1;
-#endif
-            const int pins1[] = { 14, 15, SDMMC_D0, pullup }; // CLK, CMD, D0
-            const int pins4[] = { 4, 12, 13 };                // D1, D2, D3
+            const int pins1[] = { SDMMC_CLK, SDMMC_CMD, SDMMC_D0, c.pullupPin };
+            const int pins4[] = { 4, 12, 13 }; // D1, D2, D3
             LockPins(pins1, 4);
             if (width == 4) LockPins(pins4, 3);
             busName = (width == 4) ? "sdmmc 4-bit" : "sdmmc 1-bit";
@@ -134,33 +164,49 @@ namespace Drivers {
         }
 #endif
 
-#if defined(DALHAL_SD_SPI_CS)
-        static bool DetectSpi() {
-            if (!Backend::MountSpi(DALHAL_SD_SPI_SCK, DALHAL_SD_SPI_MISO, DALHAL_SD_SPI_MOSI, DALHAL_SD_SPI_CS, DALHAL_SD_SPI_KHZ)) return false;
-            const int pins[] = { DALHAL_SD_SPI_SCK, DALHAL_SD_SPI_MISO, DALHAL_SD_SPI_MOSI, DALHAL_SD_SPI_CS };
+        static bool BeginSpi(const Config& c) {
+            if (c.cs < 0) return false;
+            if (!Backend::MountSpi(c.spiBus, c.sck, c.miso, c.mosi, c.cs, c.khz)) {
+                Serial.println(F("SD: no card found on the SPI bus"));
+                return false;
+            }
+            const int pins[] = { c.sck, c.miso, c.mosi, c.cs };
             LockPins(pins, 4);
             busName = "spi";
             return true;
         }
-#endif
 
-        bool Detect() {
-#if defined(DALHAL_SD_DISABLE)
-            return false;
-#else
+        bool Begin(const Config& c) {
+            if (busName[0]) return true; // one card
             bool found = false;
+            switch (c.mode) {
+                case Config::Mode::Off: return false;
+                case Config::Mode::Auto:
 #if SOC_SDMMC_HOST_SUPPORTED && CONFIG_IDF_TARGET_ESP32
-            found = DetectSdmmc();
+                    found = BeginSdmmc(c, true);
 #endif
-#if defined(DALHAL_SD_SPI_CS)
-            if (!found) found = DetectSpi();
+                    if (!found) found = BeginSpi(c);
+                    break;
+                case Config::Mode::Sdmmc:
+#if SOC_SDMMC_HOST_SUPPORTED && CONFIG_IDF_TARGET_ESP32
+                    found = BeginSdmmc(c, false);
+#else
+                    Serial.println(F("SD: this chip has no SDMMC host, use SPI"));
 #endif
+                    break;
+                case Config::Mode::Spi:
+                    found = BeginSpi(c);
+                    break;
+            }
             if (found) {
                 Serial.print(F("SD: card mounted at /sd (")); Serial.print(busName); Serial.println(')');
                 Backend::PrintInfo();
             }
             return found;
-#endif
+        }
+
+        bool Detect() {
+            return Begin(DefaultConfig());
         }
 
         FS_Json::FsType* Fs() { return busName[0] ? Backend::Fs() : nullptr; }
