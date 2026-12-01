@@ -4,13 +4,17 @@ A minimal ESP-IDF app in the `factory` partition. It only receives a new DALHAL 
 single app partition (`ota_0`). DALHAL itself has no second app copy any more: the space of the old `app1` goes to
 the app (4 MB flash: 2.125 MB instead of 1.44 MB).
 
-Layout: `partitions_recovery_32mbit.csv` (nvs, otadata, coredump and spiffs keep their places, so the WiFi
-settings and the LittleFS data survive the change).
+Layouts (every ESP32 env of `targets/esp-idf`):
 
-| Partition | Offset | Size |
+| Partition | 4 MB `partitions_recovery_32mbit.csv` | 8 MB `partitions_recovery_64mbit.csv` |
 |---|---|---|
-| recovery (factory) | 0x010000 | 768 KB |
-| app (ota_0) | 0x0D0000 | 2.125 MB |
+| recovery (factory) | 0x010000, 768 KB | 0x010000, 768 KB |
+| app (ota_0) | 0x0D0000, 2.125 MB | 0x0D0000, 5.06 MB |
+| coredump | 0x2F0000, 128 KB | 0x5E0000, 128 KB |
+| spiffs (LittleFS) | 0x310000, 960 KB | 0x600000, 2 MB |
+
+4 MB: nvs, otadata, coredump and spiffs keep the places of the old two app layout, so the WiFi settings and the
+LittleFS data survive the change. 8 MB: the filesystem moved, back up its data before the change.
 
 Sizes of the updater (ESP-IDF 5.5, `-Os`): ESP32 595 KB, ESP32-C3 613 KB, ESP32-C6 695 KB. Most of it is the
 WiFi stack (net80211, pp, phy, wpa: about 300 KB on the ESP32), lwIP and mbedcrypto.
@@ -43,19 +47,42 @@ Without an update for `idle` seconds (default 600) it boots the app again, when 
   `X-OTA-Password` when a password is set).
 - espota (UDP 3232, as ArduinoOTA): `pio run -t upload --upload-port <ip>` with `upload_protocol = espota`.
 - `POST /boot` boots the app, `GET /info` shows the app state and version.
+- `POST /wifi` (also "Save WiFi" on the page) saves new WiFi settings and connects. The body is
+  `<ssid b64url>:<pass b64url>` (as DALHAL's `wifi/set_b64`), header `X-OTA-Password` when a password is set.
+  They are written to the NVS place DALHAL reads them from. This is the only time the recovery writes WiFi settings.
 
 ## Build and flash
 
 ```
-pio run -d targets/recovery                 # esp32dev, also -e seeed_xiao_esp32c3 / waveshare_esp32c6_zero
-pio run -d targets/recovery -t upload       # bootloader + partition table + recovery (factory)
+pio run -d targets/recovery -e <env>              # the env names of targets/esp-idf
+pio run -d targets/recovery -e <env> -t upload    # bootloader + partition table + recovery (factory)
 ```
 
-The DALHAL build must use the same partition table and upload its app to the app partition: env
-`esp32dev_recovery` in `targets/esp-idf` (`board_build.app_partition_name = app`, `custom_app_offset = 0xD0000` with
+From the root project: the envs `recovery_<env>` (and `idf_<env>` for DALHAL), `tools/pio_subproject.py`.
+
+The DALHAL build must use the same partition table and upload its app to the app partition: all envs of
+`targets/esp-idf` do (`[env]`: `board_build.app_partition_name = app`, `custom_app_offset = 0xD0000` with
 the post-script `tools/pio_app_offset.py`). The espidf builder ignores `board_upload.offset_address` and uploads to
 the default boot partition, which is factory: without the post-script a serial upload overwrites the updater
 (happened once on .29, the updater had to be flashed again). The post-script prints what a serial upload writes.
+
+## Migrating a device over OTA (no serial)
+
+A device with the old two-OTA layout (`partitions_32mbit.csv` / `partitions_64mbit.csv`) is moved to the
+recovery layout by OTA-uploading `recovery.bin` (`.pio/build/<env>/firmware.bin` of this project) to it
+with DALHAL's normal OTA. On every start `main/rc_migrate.cpp` does the following:
+
+- If the table at 0x8000 has the same entries as the one embedded in the build (made from the build's CSV
+  by `gen_esp32part.py`, see `main/CMakeLists.txt`), nothing happens.
+- If the flash is smaller than the new table needs, nothing is changed and there is an error on the console.
+- If it runs from old app1, it copies its own image to the factory address (old app0), verifies it, points
+  otadata there and restarts.
+- If it runs at the factory address, it erases otadata, writes the new table, reads it back and restarts. The
+  bootloader then starts factory, which is the recovery. Upload DALHAL to it as usual.
+
+Every step can lose power safely except the ~50 ms while the table sector is erased and written. nvs (WiFi)
+keeps its place. LittleFS keeps its place in the 4 MB layout but moves in the 8 MB layout, so back it up first.
+This needs `CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y`, which is set in all `sdkconfig.<env>`.
 
 ## Not done yet
 

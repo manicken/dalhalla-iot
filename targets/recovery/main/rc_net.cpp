@@ -180,5 +180,24 @@ namespace Net {
     }
 
     bool HasIP() { return staIP || ethIP; }
+
+    bool SetWiFi(const char* ssid, const char* pass) {
+        if (sta == nullptr) return false;
+        const size_t ssidLen = strlen(ssid), passLen = strlen(pass);
+        if (ssidLen == 0 || ssidLen > 32 || passLen > 64) return false;
+        wifi_config_t c = {};
+        memcpy(c.sta.ssid, ssid, ssidLen);
+        memcpy(c.sta.password, pass, passLen); // 64 chars = a hex PSK, no terminator needed
+        // only here the recovery writes the WiFi settings: to the same NVS place DALHAL reads them from
+        esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+        const esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &c);
+        esp_wifi_set_storage(WIFI_STORAGE_RAM);
+        if (err != ESP_OK) { printf("recovery: WiFi settings not saved (%d)\r\n", (int)err); return false; }
+        printf("recovery: WiFi settings saved, \"%s\"\r\n", ssid);
+        staConfigured = true;
+        esp_wifi_disconnect(); // OnEvent reconnects with the new settings
+        esp_wifi_connect();
+        return true;
+    }
 }
 }

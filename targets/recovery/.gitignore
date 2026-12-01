@@ -1,0 +1,7 @@
+# PlatformIO build output
+.pio
+# generated from sdkconfig.defaults per env/board
+sdkconfig
+sdkconfig.*
+!sdkconfig.defaults
+!sdkconfig.defaults.*

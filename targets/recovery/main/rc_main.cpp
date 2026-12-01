@@ -41,10 +41,12 @@
 #include "rc_update.h"
 #include "rc_http.h"
 #include "rc_espota.h"
+#include "rc_migrate.h"
 
 using namespace Recovery;
 
 extern "C" void app_main(void) {
+    Migrate::Run(); // old two-OTA table: rewrites it and restarts, else returns at once
     const bool appValid = Update::AppValid();
     printf("\r\nDALHAL recovery %s, app: %s\r\n", RECOVERY_VERSION, appValid ? "valid" : "none/invalid");
     LoadConfig();

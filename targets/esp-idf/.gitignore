@@ -6,3 +6,4 @@ dependencies.lock
 sdkconfig
 sdkconfig.*
 !sdkconfig.defaults
+!sdkconfig.defaults.*

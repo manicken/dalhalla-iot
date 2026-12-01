@@ -42,6 +42,17 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 ## 2026-12-01
 
 ### Tillagt
+- Recovery: OTA-migrering från den gamla layouten med två OTA-slots, så ingen serieflashning behövs
+  (`main/rc_migrate.cpp`). Byggets partitionstabell bäddas in (`gen_esp32part.py` på byggets CSV i
+  `main/CMakeLists.txt`). När tabellen i flash har andra poster kontrollerar recovery flashstorleken, kopierar vid
+  behov sig själv från gamla app1 till factory-adressen (gamla app0) och startar om där, raderar sedan otadata,
+  skriver och kontrollerar tabellen och startar om i factory. DALHAL laddar upp `recovery.bin` med sin vanliga OTA.
+  `CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y` är satt i alla recoveryns sdkconfig. Ännu inte testat på hårdvara.
+- Recovery (`targets/recovery`): `POST /wifi` och ett formulär "Save WiFi" på dess sida. Kroppen är
+  `<ssid b64url>:<pass b64url>`, samma format som DALHAL:s `wifi/set_b64`, så alla tecken fungerar.
+  Inställningarna skrivs till esp_wifi:s NVS-plats som DALHAL läser dem från (bara här skriver recovery
+  dem) och den ansluter direkt. Kräver OTA-lösenordet om ett är satt. För en enhet vars WiFi-inställningar
+  är borta: anslut till accesspunkten `DALHAL-Recovery-xxxxxx`, spara WiFi, ladda sedan upp eller starta DALHAL.
 - Typade referenser i cfg-schemat: `SchemaStringUID_Path` har fått ett valfritt `refType` (vilken item-typ sökvägen
   måste peka på, exporteras som `"refType"`) och GUI-flaggan `Gui::Dropdown` (bit 7). Config-tabben visar ett sådant
   fält som en lista med filens items av den typen (`Dropdown`), annars som autocomplete med bara de items, och
@@ -163,6 +174,20 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   Tiden tas efter överföringen och jämförs signerat.
 - Den första bootloadern med rollback var ingen: PlatformIO bygger inte om bootloadern när sdkconfig.defaults
   ändras, bootloader-bygget måste tas bort.
+
+### Borttaget
+- Arduino-ESP32-envsen i rotens `platformio.ini` (esp32dev, esp32wroverIE_F8R8, seeed_xiao_esp32c3,
+  waveshare_esp32c3_zero) och det avstängda pioarduino-W5500-envet: ESP32-familjen byggs nu bara på ESP-IDF
+  (`targets/esp-idf`), roten har `idf_<board>`- och `recovery_<board>`-envs som bygger delprojekten
+  (`tools/pio_subproject.py`, ersätter `tools/pio_recovery.py`), `default_envs = idf_esp32dev`. Roten behåller
+  ESP8266 och pc_sim. `targets/esp-idf`: alla envs har recovery-layouten (`[env]`: tabell, app-partition,
+  upload-offset 0xD0000), `esp32dev_recovery` blev `esp32dev`, `esp32dev_w5500` är borta (W5500 via
+  `/sys/cfg.json`; byggflaggorna finns som utkommenterad exempelrad i varje env). Nytt env `esp32wroverIE_F8R8`
+  (även i `targets/recovery`): `partitions_recovery_64mbit.csv` (app 5.06 MB på 0xD0000, LittleFS 2 MB på
+  0x600000, flyttad: säkerhetskopiera datan), `sdkconfig.defaults.f8r8` (8 MB flash, PSRAM) via
+  `-DSDKCONFIG_DEFAULTS`, byggt: 1.29 MB = 24.4 %. `targets/recovery` har fått en `.gitignore` (dess genererade
+  sdkconfig.<env> var committade) och envsen `esp32wroverIE_F8R8`, `waveshare_esp32c3_zero`. Används inte längre av
+  något env: `partitions_32mbit.csv`, `partitions_64mbit.csv` och rotens `sdkconfig.defaults` (Arduino-ESP32).
 - Serieuppladdning med recovery-layouten skrev DALHAL till 0x10000 över uppdateraren: espidf-buildern tar
   standard-bootpartitionen (factory) som app-offset och ignorerar `board_upload.offset_address`. Post-scriptet
   `tools/pio_app_offset.py` (`custom_app_offset = 0xD0000`) sätter den och skriver ut vad som skrivs.

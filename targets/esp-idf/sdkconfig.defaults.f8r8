@@ -1,0 +1,7 @@
+# ESP32-WROVER-E/IE with 8 MB flash and 8 MB PSRAM (F8R8), on top of sdkconfig.defaults
+# (env esp32wroverIE_F8R8: -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.f8r8")
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../partitions_recovery_64mbit.csv"
+# PSRAM (the ESP32 maps 4 MB of it, malloc uses it for large blocks)
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_USE_MALLOC=y

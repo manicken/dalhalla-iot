@@ -25,6 +25,7 @@
 #include "rc_config.h"
 #include "rc_update.h"
 #include "rc_version.h"
+#include "rc_net.h"
 
 #include <cstdio>
 #include <cstring>
@@ -41,9 +42,15 @@ namespace Http {
 #s{white-space:pre-wrap}</style></head><body><h2>DALHAL recovery</h2><div id="i"></div>
 <p><input type="file" id="f"><br><label><input type="checkbox" id="fs"> filesystem image (LittleFS)</label><br>
 <input type="password" id="p" placeholder="OTA password (if set)"><br>
-<button onclick="up()">Upload</button> <button onclick="boot()">Boot the app</button></p><div id="s"></div>
+<button onclick="up()">Upload</button> <button onclick="boot()">Boot the app</button></p>
+<p><input id="ws" placeholder="WiFi SSID"><br><input type="password" id="wp" placeholder="WiFi password"><br>
+<button onclick="wifi()">Save WiFi</button></p><div id="s"></div>
 <script>
 const s=t=>document.getElementById('s').textContent=t;
+const b64=t=>btoa(unescape(encodeURIComponent(t))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function wifi(){fetch('/wifi',{method:'POST',headers:{'X-OTA-Password':document.getElementById('p').value},
+ body:b64(document.getElementById('ws').value)+':'+b64(document.getElementById('wp').value)})
+ .then(r=>r.text()).then(s).catch(()=>s('request failed'))}
 fetch('/info').then(r=>r.json()).then(j=>document.getElementById('i').textContent=
  'recovery '+j.recovery+', app: '+j.app+(j.appVersion?' ('+j.appVersion+' '+j.appDate+')':''));
 function up(){const f=document.getElementById('f').files[0];if(!f){s('choose a file');return}
@@ -121,9 +128,59 @@ function boot(){fetch('/boot',{method:'POST'}).then(r=>r.text()).then(s)}
         return Text(req, "200 OK", "OK, the app starts now");
     }
 
+    /** b64url (also plain b64) without padding to bytes, returns the length or -1 (bad char / too long) */
+    static int B64Decode(const char* src, size_t srcLen, char* dst, size_t dstSize) {
+        uint32_t acc = 0, bits = 0;
+        size_t n = 0;
+        for (size_t i = 0; i < srcLen; i++) {
+            const char c = src[i];
+            uint32_t v;
+            if (c >= 'A' && c <= 'Z') v = (uint32_t)(c - 'A');
+            else if (c >= 'a' && c <= 'z') v = (uint32_t)(c - 'a') + 26;
+            else if (c >= '0' && c <= '9') v = (uint32_t)(c - '0') + 52;
+            else if (c == '-' || c == '+') v = 62;
+            else if (c == '_' || c == '/') v = 63;
+            else if (c == '=') break;
+            else return -1;
+            acc = (acc << 6) | v;
+            bits += 6;
+            if (bits >= 8) {
+                bits -= 8;
+                if (n >= dstSize) return -1;
+                dst[n++] = (char)((acc >> bits) & 0xFF);
+            }
+        }
+        return (int)n;
+    }
+
+    static esp_err_t PostWiFi(httpd_req_t* req) {
+        Update::Touch();
+        if (!Authorized(req)) return Text(req, "401 Unauthorized", "wrong or missing X-OTA-Password");
+        char body[200]; // "<ssid b64>:<pass b64>", 32 + 64 bytes are at most 44 + 1 + 86 chars
+        if (req->content_len == 0 || req->content_len >= sizeof(body)) return Text(req, "400 Bad Request", "body must be <ssid b64>:<pass b64>");
+        size_t got = 0;
+        while (got < req->content_len) {
+            int r = httpd_req_recv(req, body + got, req->content_len - got);
+            if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
+            if (r <= 0) return ESP_FAIL;
+            got += (size_t)r;
+        }
+        body[got] = 0;
+        const char* colon = strchr(body, ':');
+        if (colon == nullptr) return Text(req, "400 Bad Request", "body must be <ssid b64>:<pass b64>");
+        char ssid[33] = "", pass[65] = "";
+        const int ssidLen = B64Decode(body, (size_t)(colon - body), ssid, sizeof(ssid) - 1);
+        const int passLen = B64Decode(colon + 1, strlen(colon + 1), pass, sizeof(pass) - 1);
+        if (ssidLen <= 0) return Text(req, "400 Bad Request", "SSID empty, invalid or too long (max 32 bytes)");
+        if (passLen < 0) return Text(req, "400 Bad Request", "password invalid or too long (max 64 bytes)");
+        if (passLen > 0 && passLen < 8) return Text(req, "400 Bad Request", "password must be empty (open network) or 8-64 chars");
+        if (!Net::SetWiFi(ssid, pass)) return Text(req, "500 Internal Server Error", "WiFi settings not saved");
+        return Text(req, "200 OK", "OK, WiFi saved, connecting");
+    }
+
     void Begin() {
         httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-        config.max_uri_handlers = 4;
+        config.max_uri_handlers = 5;
         config.lru_purge_enable = true;
         httpd_handle_t server = nullptr;
         if (httpd_start(&server, &config) != ESP_OK) { printf("recovery: HTTP server failed\r\n"); return; }
@@ -132,6 +189,7 @@ function boot(){fetch('/boot',{method:'POST'}).then(r=>r.text()).then(s)}
             { "/info", HTTP_GET, GetInfo, nullptr },
             { "/update", HTTP_POST, PostUpdate, nullptr },
             { "/boot", HTTP_POST, PostBoot, nullptr },
+            { "/wifi", HTTP_POST, PostWiFi, nullptr },
         };
         for (const httpd_uri_t& u : uris) httpd_register_uri_handler(server, &u);
     }

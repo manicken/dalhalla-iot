@@ -34,5 +34,7 @@ namespace Net {
     void Loop(uint32_t nowMs);
     /** any link has an address */
     bool HasIP();
+    /** saves new STA settings (in the NVS place DALHAL reads them from) and connects with them */
+    bool SetWiFi(const char* ssid, const char* pass);
 }
 }

@@ -27,3 +27,6 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
 # itself (RecoveryUpdater::ConfirmApp, when the network is up) is marked invalid and the bootloader starts the
 # recovery updater (factory) instead
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# OTA migration from the old two-OTA layout (main/rc_migrate.cpp) writes the partition table
+CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y
