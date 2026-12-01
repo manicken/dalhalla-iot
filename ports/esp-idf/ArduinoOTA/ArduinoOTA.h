@@ -62,6 +62,9 @@ public:
     void onEnd(THandlerFunction fn) { endCb = fn; }
     void onError(THandlerFunction_Error fn) { errorCb = fn; }
     void onProgress(THandlerFunction_Progress fn) { progressCb = fn; }
+    /** called on a valid invitation before anything is answered; returning true takes it over (no answer, no
+        update here), e.g. to restart into the recovery updater, which answers the host's next try */
+    void onInvitation(std::function<bool()> fn) { invitationCb = fn; }
 
     void begin();
     void end();
@@ -93,6 +96,7 @@ private:
     THandlerFunction endCb;
     THandlerFunction_Error errorCb;
     THandlerFunction_Progress progressCb;
+    std::function<bool()> invitationCb;
 };
 
 extern ArduinoOTAClass ArduinoOTA;

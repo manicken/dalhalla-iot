@@ -101,6 +101,8 @@ namespace EthW5500Link {
     /** Configure() from the build flags when DALHAL_NET_LINK_W5500 is set and nothing configured it yet */
     void ConfigureFromBuildFlags();
     bool IsConfigured();
+    /** the configuration, nullptr when not configured (ESP-IDF; the recovery updater gets a copy in NVS) */
+    const Config* GetConfig();
 
     /** normal mode, starts the W5500 when configured; ESP-IDF: does not wait, link and DHCP come in the
         background and Network::Loop emits Up when the IP is there (also after the cable was away), a module that

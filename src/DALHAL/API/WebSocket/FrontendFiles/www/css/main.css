@@ -276,3 +276,6 @@ button.cmd-btn.danger { color: var(--c-red); border-color: var(--c-red); }
   overflow-x: auto;
   color: var(--fg);
 }
+
+/* a tab whose file has unsaved changes (config.js: Config / System) */
+#tabs a.unsaved::after { content: ' \2022'; color: var(--c-red); }

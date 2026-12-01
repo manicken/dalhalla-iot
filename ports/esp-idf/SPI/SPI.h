@@ -21,12 +21,18 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-// The Arduino SPI API on ESP-IDF, only as far as Arduino libraries refer to it (the SPI constructors of
-// Adafruit_SSD1306). There is no SPI driver yet (Drivers/SPI comes with the first SPI device): begin() logs an
-// error and nothing is sent, so a library that tries SPI fails visibly instead of silently.
+// The Arduino SPI API on ESP-IDF, as far as Arduino libraries use it (Adafruit_SSD1306 / Adafruit BusIO in SPI mode).
+// A SPIClass is attached to a bus opened by Drivers::SPI_Bus (the spi_host_device_t): it adds one spi_master device
+// without a hardware CS on it, the library drives CS (and DC) itself with digitalWrite. beginTransaction() takes the
+// bus (spi_device_acquire_bus), so other devices on it (W5500, SD card) wait until endTransaction().
+// The global SPI is not attached to a bus: its begin() logs an error and nothing is sent.
 #pragma once
 
 #include <cstdint>
+#include <cstddef>
+
+// Adafruit_SSD1306: with this its SPI writes are inside beginTransaction/endTransaction (the bus lock)
+#define SPI_HAS_TRANSACTION 1
 
 #ifndef LSBFIRST
 #define LSBFIRST 0
@@ -50,13 +56,34 @@ public:
 
 class SPIClass {
 public:
-    /** logs that SPI is not ported to ESP-IDF yet */
+    /** not attached to a bus: begin() logs an error, nothing is sent */
+    SPIClass() = default;
+    /** attached to a bus opened by Drivers::SPI_Bus (host = the spi_host_device_t it returned) */
+    explicit SPIClass(int host) : host(host) {}
+    ~SPIClass() { end(); }
+    SPIClass(const SPIClass&) = delete;
+    SPIClass& operator=(const SPIClass&) = delete;
+
     void begin();
-    void end() {}
-    void beginTransaction(SPISettings) {}
-    void endTransaction() {}
-    /** nothing is sent, returns 0 */
-    uint8_t transfer(uint8_t) { return 0; }
+    /** removes the device from the bus (the bus itself stays open, Drivers::SPI_Bus owns it) */
+    void end();
+    /** sets clock/mode (the device is added or changed when they differ) and takes the bus */
+    void beginTransaction(SPISettings settings);
+    void endTransaction();
+    uint8_t transfer(uint8_t data);
+    /** sends len bytes and puts the received ones in the same buffer */
+    void transfer(void* buf, size_t len);
+    /** as arduino-esp32: out or in may be nullptr */
+    void transferBytes(const uint8_t* out, uint8_t* in, uint32_t len);
+
+private:
+    bool ensureDevice();
+    int host = -1;
+    void* dev = nullptr; // spi_device_handle_t
+    uint32_t clock = 0;
+    uint8_t mode = 0;
+    bool acquired = false;
+    SPISettings wanted;
 };
 
 extern SPIClass SPI;

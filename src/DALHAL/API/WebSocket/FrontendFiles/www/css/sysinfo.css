@@ -1,0 +1,20 @@
+/* ── System Info tab: panels with key/value tables ── */
+#tab-info { overflow: auto; }
+#si-bar { display: flex; align-items: center; gap: 12px; padding: 12px 16px 0; font-size: 12px; }
+#si-status { color: var(--fg-subtle); }
+#si-status.err { color: var(--c-red); }
+#si-body { display: flex; flex-wrap: wrap; gap: 16px; padding: 12px 16px 16px; align-items: flex-start; }
+.si-panel {
+  flex: 1 1 300px; max-width: 520px; background: var(--bg-panel); border: 1px solid var(--border);
+  border-radius: 4px; padding: 10px 14px;
+}
+.si-panel h3 { margin: 0 0 8px; font-size: 14px; color: var(--c-green); display: flex; align-items: center; gap: 8px; }
+.si-panel table { border-collapse: collapse; width: 100%; font-size: 12px; }
+.si-panel th { text-align: left; font-weight: normal; color: var(--fg-subtle); padding: 2px 12px 2px 0; white-space: nowrap; width: 1%; }
+.si-panel td { padding: 2px 0; font-family: 'Courier New', monospace; overflow-wrap: anywhere; }
+.si-actions { margin-top: 10px; }
+#si-note { margin: 10px 16px 0; padding: 8px 12px; font-size: 12px; border: 1px solid var(--c-green); border-radius: 4px; }
+.si-new {
+  font-size: 11px; font-weight: normal; color: var(--bg-panel); background: var(--c-green);
+  border-radius: 3px; padding: 1px 6px;
+}

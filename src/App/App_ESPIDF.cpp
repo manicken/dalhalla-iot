@@ -37,6 +37,7 @@
 #include <DALHAL/API/WebSocket/DALHAL_WebSocketAPI_Backend.h>
 #include <DALHAL/Core/Types/DALHAL_ZeroCopyString.h>
 #include <System/Network/Network.h>
+#include <System/RecoveryUpdater.h>
 #include <esp_core_dump.h>
 #include <esp_partition.h>
 
@@ -106,6 +107,12 @@ namespace App {
             Network::BeginFailsafe(); // WiFi: failsafe AP + STA with the stored credentials
 
             ArduinoOTA.onError([](ota_error_t err) { printf("OTA Error %d\r\n", (int)err); });
+            if (RecoveryUpdater::Available()) { // the update goes through the recovery updater (see App::Setup)
+                ArduinoOTA.onInvitation([]() {
+                    if (!RecoveryUpdater::Request()) return false;
+                    Platform::Restart();
+                });
+            }
             ArduinoOTA.begin();
 
             if (!LittleFS.begin(false)) printf("LittleFS mount failed\r\n"); // for /fs/..., DALHAL does not read it here

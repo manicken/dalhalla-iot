@@ -62,6 +62,15 @@ namespace DALHAL {
 
         void SchemaStringUID_Path::SchemaToJson(const SchemaTypeBase& fieldSchema, StringBuilderStreamer& sbs, SchemaEmitMode mode) {
             SchemaString::SchemaToJson(fieldSchema, sbs, mode);
+            const SchemaStringUID_Path& self = static_cast<const SchemaStringUID_Path&>(fieldSchema);
+            if (self.refType != nullptr) {
+                sbs.write_json_value_separator();
+                sbs.write_jsonString(F("refType"), self.refType);
+            }
+            if (self.refFile != nullptr) {
+                sbs.write_json_value_separator();
+                sbs.write_jsonString(F("refFile"), self.refFile);
+            }
             
             if (fieldSchema.type == FieldType::StringUID_Path) {
                 sbs.write_json_object_end(); // this is complete object

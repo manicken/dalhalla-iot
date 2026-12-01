@@ -33,8 +33,9 @@
 #include <DALHAL/ScriptEngine/Parser/DALHAL_SCRIPT_ENGINE_Parser.h>
 #include <DALHAL/ScriptEngine/Parser/DALHAL_SCRIPT_ENGINE_Parser_Expressions.h>
 #include <DALHAL/ScriptEngine/Parser/DALHAL_SCRIPT_ENGINE_Script_Token.h>
+#if !defined(DALHAL_MINIMAL)
 #include <DALHAL/ScriptEngine/DALHAL_SCRIPT_ENGINE.h>
-
+#endif
 extern std::atomic<bool> running;
 
 void commandLoop();

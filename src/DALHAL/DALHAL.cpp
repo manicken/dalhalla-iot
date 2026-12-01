@@ -28,8 +28,9 @@
 #include <DALHAL/Support/DALHAL_Logger.h>
 #include <DALHAL/Core/Manager/DALHAL_DeviceManager.h>
 #include <DALHAL/API/DALHAL_API.h>
-
+#if !defined(DALHAL_MINIMAL)
 #include <DALHAL/ScriptEngine/DALHAL_SCRIPT_ENGINE.h>
+#endif
 #include <System/Info.h>
 
 #include "DALHAL.h"
@@ -51,8 +52,9 @@ namespace DALHAL {
         //printf("\nBefore ScriptEngine::ValidateAndLoadAllActiveScripts\n");
         //Info::PrintHeapInfo();
         //Serial1.println(F(" ScriptEngine::Validate"));
+#if !defined(DALHAL_MINIMAL)
         ScriptEngine::ValidateAndLoadAllActiveScripts(); 
-        
+#endif
         //printf("\nAfter ScriptEngine::ValidateAndLoadAllActiveScripts\n");
         //Info::PrintHeapInfo();
     }
@@ -80,10 +82,11 @@ namespace DALHAL {
         if (currmillis-lastmillis > 1) {
             lastmillis = currmillis;
             DeviceManager::loop();
-            
+#if !defined(DALHAL_MINIMAL)
             if (ScriptEngine::ScriptBlocks::running) {
                 ScriptEngine::ScriptBlocks::Exec(); // runs the scriptengine
             }
+#endif
         }
         WebSocketAPI::loop();
         SerialAPI::loop();

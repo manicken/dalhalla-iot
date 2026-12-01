@@ -44,3 +44,8 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 # App copies it to /last_core.dump on the next boot (src/App/App_ESPIDF.cpp)
 CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
 CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+
+# rollback (both projects build the same bootloader setting): a new app that is restarted before it confirmed
+# itself (RecoveryUpdater::ConfirmApp, when the network is up) is marked invalid and the bootloader starts the
+# recovery updater (factory) instead
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

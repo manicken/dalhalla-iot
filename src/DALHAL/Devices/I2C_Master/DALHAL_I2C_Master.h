@@ -64,6 +64,7 @@ namespace DALHAL {
 
     private:
         Drivers::I2C_Bus* bus = nullptr; // nullptr when the port could not be opened (logged), then there are no devices
+        bool ownsBus = true; // false: a shared bus of /sys/cfg.json ("sys"), owned by the system, never deleted here
         Device** devices = nullptr;
         int deviceCount = 0;
 

@@ -22,7 +22,9 @@
 */
 #if defined(ESP32) || defined(ESP8266)
 
-#if !defined(esp32c3)
+// the boot display (SSD1306 on I2C, ESP8266 SDA 4 / SCL 5): not in minimal builds, on a plug these pins are
+// relays/buttons, and it links Adafruit GFX/SSD1306 + Wire
+#if !defined(esp32c3) && !defined(DALHAL_MINIMAL)
 #define USE_DISPLAY
 #endif
 
@@ -78,7 +80,9 @@
 
 #include <DALHAL/DALHAL.h>
 #ifdef DALHAL_H_
+#if !defined(DALHAL_MINIMAL)
 #include <DALHAL/ScriptEngine/DALHAL_SCRIPT_ENGINE.h>
+#endif
 #include <DALHAL/API/DALHAL_CommandExecutor.h>
 #endif
 

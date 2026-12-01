@@ -33,6 +33,7 @@
 // Display
 #include "DALHAL_Adafruit_SSD1306.h" // Adafruit_GFX + Adafruit_SSD1306 (ESP-IDF: see there)
 #include <DALHAL/Devices/I2C_Master/_DevicesRegistry/DALHAL_I2C_Master_DevicesRegistry.h>
+#include <DALHAL/Devices/SPI_Master/_DevicesRegistry/DALHAL_SPI_Master_DevicesRegistry.h> // DALHAL_SPI_MASTER_SUPPORT (ESP32)
 #include <DALHAL/Core/Types/DALHAL_Registry.h>
 
 #include <DALHAL/Core/Reactive/DALHAL_ReactiveConfig.h>
@@ -54,6 +55,11 @@ namespace DALHAL {
         static const I2C_RegistryDefine RegistryDefine;
         static Device* Create(DeviceCreateContext& context);
         static bool HasAddress(uint8_t addr);
+#if defined(DALHAL_SPI_MASTER_SUPPORT)
+        /** the same display on a SPI node: cs, dc, rst pins instead of the I2C address */
+        static const Registry::DefineBase RegistryDefine_SPI;
+        static Device* Create_SPI(DeviceCreateContext& context);
+#endif
 
     private:
         static const DeviceFunctionTable FunctionTable;
@@ -71,9 +77,13 @@ namespace DALHAL {
 
         Device** elements = nullptr;
         int elementCount = 0;
+        bool onSpi = false; // created by a SPI node (RegistryDefine_SPI)
 
     public:        
         Display_SSD1306(I2C_Master_CreateFunctionContext& context);
+#if defined(DALHAL_SPI_MASTER_SUPPORT)
+        Display_SSD1306(SPI_Master_CreateFunctionContext& context);
+#endif
         ~Display_SSD1306() override;
 
         const Registry::DefineBase* GetRegistryDefine() override;

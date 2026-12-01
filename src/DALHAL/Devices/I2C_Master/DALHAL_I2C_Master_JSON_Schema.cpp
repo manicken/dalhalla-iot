@@ -30,6 +30,12 @@
 #include <DALHAL/Core/JsonConfig/Types/Logical/DALHAL_JSON_Schema_HardwarePin.h>
 #include <DALHAL/Core/JsonConfig/Types/Structures/DALHAL_JSON_Schema_ArrayOfRegistryItems.h>
 #include <DALHAL/Core/JsonConfig/Types/Root/DALHAL_JSON_Schema_JsonObjectSchema.h>
+#include <DALHAL/Core/JsonConfig/Types/Root/DALHAL_JSON_Schema_ModeSelector.h>
+#include <DALHAL/Core/JsonConfig/Types/Logical/String/DALHAL_JSON_Schema_StringUID_Path.h>
+#include <DALHAL/Support/DALHAL_Logger.h>
+#if defined(DALHAL_PLATFORM_ESP32)
+#include <DALHAL/Devices/System/DALHAL_SystemDevices.h> // FindSystemI2CBus
+#endif
 
 #include <DALHAL/Core/JsonConfig/CommonSchemas/DALHAL_CommonSchemas_Base.h>
 
@@ -43,8 +49,11 @@ namespace DALHAL {
 
         namespace I2C_Master {
 
-            constexpr SchemaHardwarePin sckpinField = {"sckpin", FieldPolicy::Required, (GPIO_manager::PinFunc::I2C | GPIO_manager::PinFunc::OUT | GPIO_manager::PinFunc::IN)}; // open drain, the clock is read back (clock stretching)
-            constexpr SchemaHardwarePin sdapinField = {"sdapin", FieldPolicy::Required, (GPIO_manager::PinFunc::I2C | GPIO_manager::PinFunc::OUT | GPIO_manager::PinFunc::IN)};
+            // mode "own pins": sckpin + sdapin (+ freq, busindex); mode "system bus": "sys", the uid of an I2C item of
+            // /sys/cfg.json (its pins and port are locked by the system, nothing is reserved here)
+            constexpr SchemaHardwarePin sckpinField = {"sckpin", FieldPolicy::ModeDefine, (GPIO_manager::PinFunc::I2C | GPIO_manager::PinFunc::OUT | GPIO_manager::PinFunc::IN)}; // open drain, the clock is read back (clock stretching)
+            constexpr SchemaHardwarePin sdapinField = {"sdapin", FieldPolicy::ModeDefine, (GPIO_manager::PinFunc::I2C | GPIO_manager::PinFunc::OUT | GPIO_manager::PinFunc::IN)};
+            constexpr SchemaStringUID_Path sysField = {"sys", FieldPolicy::ModeDefine, Gui::Dropdown, "I2C", "sys"};
 
             constexpr SchemaUInt freqField = {"freq", FieldPolicy::Optional, (uint32_t)(10*1000), (uint32_t)(1000*1000), (uint32_t)(100*1000)}; // Hz (min, max, default): 100k standard, 400k fast, 1M fast plus
             // the hardware I2C port (ESP32: 0 or 1, C3/C6/ESP8266: 0); two buses can not use the same port
@@ -52,8 +61,24 @@ namespace DALHAL {
 
             constexpr SchemaArrayOfRegistryItems itemsField = {"items", FieldPolicy::Required, EmptyPolicy::Error, &I2C_DeviceRegistry, "ROOT.I2C_Master"};
 
+            constexpr ModeConjunctionDefine pinsModeConj[] = {
+                { &sckpinField, true }, { &sdapinField, true }, { &sysField, false },
+                { nullptr, false }
+            };
+            constexpr ModeConjunctionDefine sysModeConj[] = {
+                { &sysField, true }, { &sckpinField, false }, { &sdapinField, false },
+                { &freqField, false }, { &busindexField, false }, // they belong to the system bus
+                { nullptr, false }
+            };
+            constexpr const ModeSelector modes[] = {
+                {"own pins", pinsModeConj, Extractors::Apply_PinsMode},
+                {"system bus", sysModeConj, Extractors::Apply_SysMode},
+                {nullptr, nullptr, nullptr}
+            };
+
             constexpr const SchemaTypeBase* fields[] = {
                 &CommonBase::disabled_type_uidreq_note_group, // DALHAL_CommonSchemas_Base
+                &sysField,
                 &sckpinField,
                 &sdapinField,
                 &freqField,
@@ -65,22 +90,46 @@ namespace DALHAL {
             constexpr JsonObjectSchema Root = {
                 "I2C_Master",
                 fields,
-                nullptr, // no modes
+                modes,
                 nullptr,  // no constraints
                 EmptyPolicy::Warn,
                 UnknownFieldPolicy::Warn,
             };
 
-            void Extractors::Apply(DALHAL::DeviceCreateContext& context, DALHAL::I2C_Master* out) {
-                out->uid = encodeUID(JsonSchema::CommonBase::uidFieldRequired.ExtractFrom(*(context.jsonObjItem)));
-
+            void Extractors::Apply_PinsMode(const DALHAL::DeviceCreateContext& context, void* o) {
+                auto* out = static_cast<DALHAL::I2C_Master*>(o);
                 out->sckpin = JsonSchema::I2C_Master::sckpinField.ExtractFrom(*(context.jsonObjItem));
                 out->sdapin = JsonSchema::I2C_Master::sdapinField.ExtractFrom(*(context.jsonObjItem));
                 out->freq = JsonSchema::I2C_Master::freqField.ExtractFrom(*(context.jsonObjItem));
                 if (out->freq == 0) out->freq = 100000; // defaults to 100khz
                 out->port = JsonSchema::I2C_Master::busindexField.ExtractFrom(*(context.jsonObjItem));
-
                 out->bus = Drivers::I2C_Bus::Open(out->port, out->sdapin, out->sckpin, out->freq);
+                out->ownsBus = true;
+            }
+
+            void Extractors::Apply_SysMode(const DALHAL::DeviceCreateContext& context, void* o) {
+                auto* out = static_cast<DALHAL::I2C_Master*>(o);
+                const char* sysUid = JsonSchema::I2C_Master::sysField.ExtractFrom(*(context.jsonObjItem));
+                out->ownsBus = false;
+                out->bus = nullptr;
+#if defined(DALHAL_PLATFORM_ESP32)
+                Sys_I2C* sys = FindSystemI2CBus(sysUid);
+                if (sys == nullptr) { GlobalLogger.Error(F("I2C - \"sys\" is not an I2C item of /sys/cfg.json: "), sysUid ? sysUid : ""); return; }
+                if (sys->bus == nullptr) { GlobalLogger.Error(F("I2C - this I2C bus of /sys/cfg.json is not open: "), sysUid); return; }
+                out->bus = sys->bus;
+                out->sckpin = (uint8_t)sys->scl;
+                out->sdapin = (uint8_t)sys->sda;
+                out->port = (uint8_t)sys->bus->Port();
+                out->freq = sys->bus->Freq();
+#else
+                GlobalLogger.Error(F("I2C - \"sys\" needs the system config (/sys/cfg.json, ESP32): "), sysUid ? sysUid : "");
+#endif
+            }
+
+            void Extractors::Apply(DALHAL::DeviceCreateContext& context, DALHAL::I2C_Master* out) {
+                out->uid = encodeUID(JsonSchema::CommonBase::uidFieldRequired.ExtractFrom(*(context.jsonObjItem)));
+
+                JsonSchema::ModeSelector::Apply(JsonSchema::I2C_Master::Root.modes, context, out); // opens or borrows the bus
                 if (out->bus == nullptr) {
                     // port missing/in use or the driver failed (the driver logged why): no devices on this bus
                     out->deviceCount = 0;

@@ -23,6 +23,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include "DALHAL_DeviceCreateContext.h"
 
 //#include <DALHAL/API/DALHAL_CommandCallback.h> 
@@ -161,8 +162,17 @@ namespace DALHAL {
         struct Item {
             const char* typeName;
             const Registry::DefineBase* def;
+            /** how many enabled items of this type one array (e.g. the root of /sys/cfg.json) may have, 0 = any:
+                what the hardware has (the SDMMC port, the SPI buses of the chip) or what the driver supports
+                (one mounted SD card, one W5500 link) */
+            uint8_t maxCount;
+            /** types with the same group share maxCount (SD_SDMMC + SD_SPI: one card), nullptr = own count */
+            const char* countGroup;
 
-            constexpr Item(const char* typeName, const Registry::DefineBase* def) : typeName(typeName), def(def) {}
+            constexpr Item(const char* typeName, const Registry::DefineBase* def)
+                : typeName(typeName), def(def), maxCount(0), countGroup(nullptr) {}
+            constexpr Item(const char* typeName, const Registry::DefineBase* def, uint8_t maxCount, const char* countGroup = nullptr)
+                : typeName(typeName), def(def), maxCount(maxCount), countGroup(countGroup) {}
         };
 
         struct DeviceRegistry {

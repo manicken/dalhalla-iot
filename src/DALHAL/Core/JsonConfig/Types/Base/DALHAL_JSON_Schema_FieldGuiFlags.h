@@ -45,6 +45,8 @@ namespace DALHAL {
             static const FieldGuiFlagsType HideLabel              = 1 << 4;
             static const FieldGuiFlagsType Secret                 = 1 << 5;
             static const FieldGuiFlagsType NoExport               = 1 << 6;
+            /** a reference (StringUID_Path) is chosen from a list of the matching items (refType) instead of typed */
+            static const FieldGuiFlagsType Dropdown               = 1 << 7;
 
             static bool HaveAny(FieldGuiFlagsType flags);
             static bool HaveAnyNotIncludingInline(FieldGuiFlagsType flags);

@@ -39,6 +39,136 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-01
+
+### Tillagt
+- Typade referenser i cfg-schemat: `SchemaStringUID_Path` har fått ett valfritt `refType` (vilken item-typ sökvägen
+  måste peka på, exporteras som `"refType"`) och GUI-flaggan `Gui::Dropdown` (bit 7). Config-tabben visar ett sådant
+  fält som en lista med filens items av den typen (`Dropdown`), annars som autocomplete med bara de items, och
+  rapporterar en uid som saknas eller har fel typ som fel ("\"eth\" is a W5500, it must be a SPI").
+  Används i `/sys/cfg.json` för `bus` på W5500 och `spi` på SD_SPI.
+- Instansgränser i registren: `Registry::Item` har fått `maxCount` (hur många påslagna items av typen en array får
+  ha, 0 = obegränsat) och `countGroup` (typer som delar gränsen). `ValidateArrayOfRegistryItems` vägrar fler
+  ("2 items of SD, at most 1"), schemaexporten har dem i en ny toppnivå `"limits"`, Config-tabben rapporterar dem och
+  lägger inte till eller duplicerar förbi dem. Systemregistret: `SPI` så många som chipet har bussar (ESP32 2,
+  C3/C6 1), `SD_SDMMC` + `SD_SPI` tillsammans 1 (grupp "SD"), `W5500` 1. Systemregistret avslutas med
+  `Registry::TerminatorItem` (Arduino ESP32-C3 har ingen av typerna, en tom array kompilerar inte).
+- SD-itemet i `/sys/cfg.json` är nu två typer: `SD_SDMMC` (`width`, `pullup`; bara ESP32) och `SD_SPI` (`spi`, `cs`,
+  `khz`; ESP-IDF), så varje formulär visar och kräver bara sina egna fält (schemats lägen väljs efter vilka fält som
+  finns, inte efter ett värde). `auto` är borta: utan SD-item körs autodetekteringen, som förut.
+  - Testat på esp32dev: en fil med två W5500 och båda SD-typerna ger båda gränsfelen och standardvärdena; i editorn
+    läggs W5500 och SD_SDMMC (efter SD_SPI) inte till, SPI dupliceras en gång, en felaktig referens är ett fel,
+    W5500:s bus-lista erbjuder `spi0`; inget sparat (den fungerande filen återställd, editorn omladdad).
+
+- Popup-notiser i frontenden (`notify.js`, `css/notify.css`), som `RED.notify` i Node-RED:
+  `notify(msg, type, { fixed, sticky, timeout, onClose })`, typer info/success/warning/error, överst i mitten;
+  info/success/warning stänger sig själva, ett fel står kvar tills det eller något annat på sidan klickas, klick
+  stänger, max 5 samtidigt; bara ren text (aldrig html). Varje meddelande skrivs också till Console-tabbens logg med
+  tid och typ (`[09:59:35 warning] ...`), så det kan läsas och kopieras efteråt. Config-tabben visar en vägrad
+  åtgärd både som popup och i sin statusrad, t.ex. ett item som inte läggs till eller dupliceras på grund av en
+  instansgräns, med tydligare text: "SD_SDMMC not
+  added: this firmware supports at most 1 SD item (SD_SDMMC or SD_SPI) here. Already there: \"sd_spi1\"".
+  Firmware-loggen säger samma sak ("too many items: 2 SD items (SD_SDMMC/SD_SPI), this firmware supports at most
+  1"): en gräns är vad hårdvaran har (SDMMC-porten, SPI-bussar) eller vad drivern stöder (ett monterat kort, en
+  W5500-länk), inte bara hårdvara.
+- Config-tabben: ett obligatoriskt referensfält (`StringUID_Path` med `refType`) som är tomt är ett fel ("choose a
+  SPI"), ett nytt item får det första itemet av den typen (oftast den enda SPI-bussen).
+  - Testat på esp32dev med headless Edge: vägran i popup, statusrad och Console-logg, varningen stängde sig själv,
+    ett fel stod kvar till nästa klick på sidan, nya SD_SPI har `spi0`, ett tömt `spi` är ett fel; inget sparat.
+
+- Config-tabbens statusrad: ett fel har en röd rund ikon med kryss, röd fet text och en röd linje ovanför raden,
+  en varning ett gult "!" och gul text (det var en prick på 6 px och grå text, ett fel syntes inte).
+
+- System-tabb: `/sys/cfg.json` har en egen huvudtabb (i stället för Config-tabbens filväljare), samma editorsida
+  (`tabs.js`: en tabb kan visa en annan tabbs sida, `config.js` laddas en gång). Båda filerna behåller sitt
+  tillstånd, även osparade ändringar och valt item, när den andra tabben visas; en tabb med osparade ändringar får
+  en röd prick. Filerna kontrolleras mot varandra med tillståndet i editorn: i `/hal/cfg.json` är en pinne från
+  `/sys/cfg.json` ett fel, även när den inte är sparad än ("GPIO 32 is locked at boot by W5500 \"eth\", not saved
+  yet"), i `/sys/cfg.json` är en pinne som `/hal/cfg.json` använder en varning ("that device would not start");
+  `/sys/cfg.json` laddas i bakgrunden för det. Att spara `/hal/cfg.json` när `/sys/cfg.json` har osparade ändringar
+  öppnar en dialog: "Save both" (apply: "Save both + restart", enheten kan kontrollera DALHAL-cfg mot den nya
+  systemcfg först efter en omstart) eller Cancel. Djuplänkar `#system=uid` som `#config=uid`.
+  - Testat på esp32dev med headless Edge: båda kontrollerna med osparade värden, den röda pricken, dialogen
+    (Cancel), System-tabben hade kvar sin ändring efter att Config-tabben visats; inget sparat (samma md5 på båda
+    filerna). Inte testat på enheten: själva "Save both" (det skulle skriva om /hal/cfg.json).
+
+- Systembussar för `/hal/cfg.json` (steg 1-3): `/sys/cfg.json` har fått typen `I2C` (`bus`, `sda`, `scl`, `freq`;
+  en per port: ESP32 2, C3/C6 1). `I2C`-noden i `/hal/cfg.json` har nu två lägen: "own pins" (`sckpin`/`sdapin`, som
+  förut) och "system bus" (`"sys": <uid för ett I2C-item i /sys/cfg.json>`, då inga `freq`/`busindex`, inga pinnar
+  reserveras, bussen lånas och raderas aldrig av noden, `I2C_Master::ownsBus`). Att välja en systembuss är beslutet
+  att dela den (en första version hade även en `"shared"`-flagga på systembussen, borttagen igen: den var bara ett
+  extra steg). `SchemaStringUID_Path` har fått `refFile` ("sys", exporteras som `"refFile"`): Config-tabben listar
+  System-tabbens bussar (även osparade) och rapporterar en tom, saknad eller felaktig buss. Firmware kontrollerar
+  samma sak när noden skapas (`FindSystemI2CBus`); på ESP8266 är systemläget ett fel (ingen systemcfg).
+  - Testat på esp32dev: I2C-noden i /hal/cfg.json bytt till systembussen `i2c1` (21/22) i Config- och System-tabben
+    med "Save both + restart" (av användaren): noden rapporterar `"bus":"system (/sys/cfg.json)"`, dess SSD1306 och
+    PCF8574 skapas, 21/22 låsta av "I2C bus"; läget own pins laddas som förut; editorfallen testade med headless Edge
+    (inget sparat). Inte byggt: Arduino-envs.
+- SPI-nod för `/hal/cfg.json` (steg 4, ESP32-familjen): typen `SPI` med lägena "own pins" (`sck`, `mosi`, `miso`
+  valfri, `busindex`) och "system bus" (`"sys": <uid för ett SPI-item i /sys/cfg.json>`, ESP-IDF), dess devicer i
+  `items` (registret `ROOT.SPI_Master`). Första devicen: `SSD1306` i SPI-läge (`Display_SSD1306_SPI`: `cs`, `dc`,
+  `rst` valfri, `mhz` 1-10 standard 8, samma element som på I2C). ESP-IDF: `ports/esp-idf/SPI` är nu en riktig
+  `SPIClass` (en `spi_master`-device utan hårdvaru-CS på en buss från `Drivers::SPI_Bus`, transaktioner tar bussen,
+  `SPI_HAS_TRANSACTION`), `Drivers::SPI_Bus::Close` med användarräknare (en delad systembuss förblir öppen).
+  - Testat på esp32dev: bygger och startar, enhetens schema har SPI-noden och dess SSD1306. Inte testat än: en
+    display på SPI (hårdvara). Inte byggt: Arduino-envs.
+- Minimalt ESP8266-bygge `esp01_1m_minimal` (1 MB smarta pluggar, `eagle.flash.1m64.ld`): byggflaggan
+  `DALHAL_MINIMAL` (bara DIN, DOUT, BUTTON, HOMEASSISTANT i registret, ingen script-motor: kommandona
+  `hal/scripts/...` och anropen till `ScriptEngine` utelämnas, `build_src_filter` kompilerar inte
+  `DALHAL/ScriptEngine/` och `DALHAL/Devices/Script/`; ingen bootdisplay `USE_DISPLAY`, som körde `Wire.begin(4, 5)`,
+  ofta relä-/knappinnar på en plugg) och `DALHAL_NO_EMBEDDED_FRONTEND` (inga GUI-filer i firmware, -65 KB). Storlek
+  532 844 byte (esp12e med allt: 722 KB). Vanlig OTA på 1 MB kräver <= ~470 KB, Arduino-ESP8266-plattformen ensam
+  (SDK, kärna, lwIP, AsyncWebServer) är ~340 KB: en 1 MB-plugg behöver också en uppdaterarplats (planerad, efter
+  ESP32-varianten).
+- Recovery-uppdaterare (`targets/recovery`, ESP32-familjen, första version, inte flashad än): en minimal ESP-IDF-app
+  i `factory`-partitionen som tar emot ny DALHAL-firmware (HTTP `POST /update` med uppladdningssida, espota på UDP
+  3232) och skriver den till den enda app-partitionen. Ny layout `partitions_recovery_32mbit.csv`: factory 768 KB,
+  app 2.125 MB (var 2 x 1.44 MB); nvs/otadata/coredump/spiffs ligger kvar på samma ställen. WiFi använder
+  uppgifterna som esp_wifi sparat åt DALHAL; W5500, statisk adress, hostname, lösenord och timeout kommer från NVS
+  `recovery`. Den stannar bara när DALHAL bett om det (`req` = 1) eller appen är ogiltig, annars startar den appen
+  direkt (serieflash skriver en tom otadata, som startar factory). Accesspunkt `DALHAL-Recovery-xxxxxx` efter 60 s
+  utan nätverk, tillbaka till appen efter 10 min utan uppdatering. Storlekar: ESP32 595 KB, C3 613 KB, C6 695 KB
+  (byggda). DALHAL-sidan (`system/update`, NVS-inställningar, rollback) är inte gjord än, se
+  `targets/recovery/README.md`. Envs: `targets/esp-idf` `esp32dev_recovery` (nya layouten, appen laddas upp till
+  0xD0000), rotens `platformio.ini` `recovery_esp32dev`/`_esp32c3`/`_esp32c6` (bygger uppdateraren via
+  `tools/pio_recovery.py`).
+  - Testat på esp32dev (.29): uppdateraren flashad via serieport (bootloader + tabell + factory), den startade med
+    WiFi-uppgifterna som DALHAL sparat (samma IP), DALHAL uppladdad genom den med `curl --data-binary` (1.25 MB på
+    20.9 s, ~60 KB/s), DALHAL startade från 0xD0000 med LittleFS-datan intakt (/sys/cfg.json, 25 devicer, W5500
+    och WiFi uppe).
+- System Info-flik i webb-GUI:t (`sysinfo.js`, `css/sysinfo.css`): `system/info` som paneler (Build, Chip,
+  Firmware, Runtime, LittleFS), uppdateras var 5:e s medan den visas; webbläsaren minns senaste bygget den sett och
+  markerar ett nytt. `system/info` har fått `build` (version, datum, tid, env, git-commit, git_dirty), och på ESP32
+  `sdk`, `chip_revision` ("v1.0"), `cores`, `mac`, `partition` (label, offset, storlek, recovery_layout), `cpu_mhz`;
+  på ESP8266 `sdk`, `mac`, `sketch_size`, `free_sketch_space`. `tools/gen_buildinfo.py` (pre-script i båda
+  platformio.ini) skriver `src/BUILD_INFO_Generated.h` (gitignorerad) före varje bygge, bara `Info.cpp`
+  inkluderar den (`__DATE__`/`__TIME__` utan den). Testat på esp32dev (headless Edge, bara den fliken).
+- Recovery-uppdateraren, DALHAL-sidan (steg 2, ESP-IDF, `src/System/RecoveryUpdater.cpp`): `system/update` (och en
+  knapp i System Info-fliken, bara med recovery-layouten) sätter NVS `recovery`/`req`, gör factory till
+  bootpartition och startar om; en espota-inbjudan till appen gör samma sak (`ArduinoOTA::onInvitation`-kroken i
+  IDF-porten, uppdateraren svarar på espota.py:s nästa försök), även i failsafe-läget efter en krasch. Vid boot
+  skrivs W5500-kopplingen och den statiska adressen till NVS `recovery` (`EthW5500Link::GetConfig`), så
+  uppdateraren har Ethernet också. Rollback påslaget (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`, båda projekten): en
+  ny app bekräftar sig när dess nätverk är uppe (`RecoveryUpdater::ConfirmApp`), startas den om innan dess startar
+  bootloadern uppdateraren.
+  - Testat på esp32dev (.29): `system/update` -> uppdateraren med WiFi .29 och W5500 .195; `espota.py` mot appen
+    -> omstart, uppdateraren tog nästa inbjudan, 1.26 MB, ny app uppe, 37 s totalt; rollback: den nya appen
+    återställd 0.3 s efter att den laddats -> "invalid (rolled back)", uppdateraren stannar; uppladdad igen ->
+    "confirmed (reachable)", en reset behåller appen.
+
+### Rättat
+- Recovery-uppdateraren: idle-timeouten ("no update for 600 s") löste ut direkt efter en espota-överföring
+  (loopen tog tiden före den blockerande överföringen, den osignerade skillnaden mot den nyare aktiviteten slog
+  runt); vid en HTTP-uppladdning (annan task) kunde den ha startat den gamla appen efter en misslyckad uppladdning.
+  Tiden tas efter överföringen och jämförs signerat.
+- Den första bootloadern med rollback var ingen: PlatformIO bygger inte om bootloadern när sdkconfig.defaults
+  ändras, bootloader-bygget måste tas bort.
+- Serieuppladdning med recovery-layouten skrev DALHAL till 0x10000 över uppdateraren: espidf-buildern tar
+  standard-bootpartitionen (factory) som app-offset och ignorerar `board_upload.offset_address`. Post-scriptet
+  `tools/pio_app_offset.py` (`custom_app_offset = 0xD0000`) sätter den och skriver ut vad som skrivs.
+- Config-tabben: "load" frågade inte innan osparade ändringar kastades (klickeventet togs som `force`), och
+  statusraden behöll ett gammalt fel efter att ett item lagts till.
+
 ## 2026-11-30
 
 ### Tillagt

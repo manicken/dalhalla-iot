@@ -27,7 +27,7 @@
   (DALHAL_SystemDevices.h), e.g.
     [ { "type": "SPI", "uid": "spi0", "sck": 18, "miso": 19, "mosi": 23 },
       { "type": "W5500", "uid": "eth", "bus": "spi0", "cs": 5, "irq": 4 },
-      { "type": "SD", "uid": "sd", "bus": "spi0", "cs": 13 } ]
+      { "type": "SD_SPI", "uid": "sd", "spi": "spi0", "cs": 13 } ]
   A missing or broken file never stops the boot: it is logged and the board defaults are used (SD autodetect,
   W5500 from the build flags). Failsafe mode does not read it.
 */

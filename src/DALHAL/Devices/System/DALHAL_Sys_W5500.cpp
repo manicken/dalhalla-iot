@@ -34,6 +34,7 @@
 #include <DALHAL/Core/JsonConfig/Types/Base/DALHAL_JSON_Schema_TypeBase.h>
 #include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_UInt.h>
 #include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_String.h>
+#include <DALHAL/Core/JsonConfig/Types/Logical/String/DALHAL_JSON_Schema_StringUID_Path.h>
 #include <DALHAL/Core/JsonConfig/Types/Logical/DALHAL_JSON_Schema_HardwarePin.h>
 #include <DALHAL/Core/JsonConfig/Types/Root/DALHAL_JSON_Schema_JsonObjectSchema.h>
 #include <DALHAL/Core/JsonConfig/CommonSchemas/DALHAL_CommonSchemas_Base.h>
@@ -43,7 +44,7 @@ namespace DALHAL {
 
     namespace JsonSchema {
         namespace Sys_W5500 {
-            constexpr SchemaString busField = {"bus", FieldPolicy::Required}; // the uid of a SPI item
+            constexpr SchemaStringUID_Path busField = {"bus", FieldPolicy::Required, Gui::Dropdown, "SPI"}; // the uid of a SPI item
             constexpr SchemaHardwarePin csField = {"cs", FieldPolicy::Required, GPIO_manager::PinFunc::OUT};
             constexpr SchemaHardwarePin irqField = {"irq", FieldPolicy::Optional, GPIO_manager::PinFunc::IN}; // else polled
             constexpr SchemaHardwarePin rstField = {"rst", FieldPolicy::Optional, GPIO_manager::PinFunc::OUT};

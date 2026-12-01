@@ -50,8 +50,31 @@ namespace DALHAL {
         HasAddress,
     };
 
+#if defined(DALHAL_SPI_MASTER_SUPPORT)
+    __attribute__((used, externally_visible))
+    constexpr Registry::DefineBase Display_SSD1306::RegistryDefine_SPI = {
+        &SubItemTypeReg,
+        Create_SPI,
+        &JsonSchema::Display_SSD1306::Root_SPI,
+        DALHAL_REACTIVE_EVENT_TABLE(DISPLAY_SSD1306),
+        &Display_SSD1306::FunctionTable,
+    };
+
+    Device* Display_SSD1306::Create_SPI(DeviceCreateContext& context) {
+        return new Display_SSD1306(static_cast<SPI_Master_CreateFunctionContext&>(context));
+    }
+
+    Display_SSD1306::Display_SSD1306(SPI_Master_CreateFunctionContext& context) : Display_SSD1306_DeviceBase(context.deviceType) {
+        onSpi = true;
+        JsonSchema::Display_SSD1306::Extractors::Apply_SPI(context, this);
+    }
+#endif
+
     /* override */
     const Registry::DefineBase* Display_SSD1306::GetRegistryDefine() {
+#if defined(DALHAL_SPI_MASTER_SUPPORT)
+        if (onSpi) return &RegistryDefine_SPI;
+#endif
         return &RegistryDefine;
     }
 

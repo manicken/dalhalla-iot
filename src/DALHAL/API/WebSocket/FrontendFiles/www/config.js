@@ -4,8 +4,11 @@
 //   hal/meta/reg/cfgschema   the json schema of every device type (WebSocket, tag "schema")
 //   hal/meta/gpio            the GPIOs of this chip and what each can do (tag "getAvailableGPIOs")
 // The cfg is read and written with the /fs route (/hal/cfg.json on LittleFS).
-// The file selector also edits /sys/cfg.json, the system configuration (docs/SYSTEM_CONFIG.md): its own schema
-// (hal/meta/reg/syscfgschema, an own CfgSchema instance), read only at boot, so apply = save + restart.
+// The System tab edits /sys/cfg.json, the system configuration (docs/SYSTEM_CONFIG.md), with the same editor:
+// its own schema (hal/meta/reg/syscfgschema, an own CfgSchema instance), read only at boot, so apply = save +
+// restart. Both files keep their state (also unsaved changes) when the other tab is shown, and are checked against
+// each other: /hal/cfg.json can not use the pins of /sys/cfg.json (also unsaved ones), /sys/cfg.json warns about
+// pins that /hal/cfg.json uses; saving /hal/cfg.json while /sys/cfg.json is unsaved asks to save both.
 // Apply = write /hal/cfg.new.json, let the firmware validate and load it (hal/config/reload/cfg.new.json);
 // only when that succeeds it is written to /hal/cfg.json. When it fails the running config stays and
 // the new log entries of the firmware are shown.
@@ -56,9 +59,16 @@
   const has = (o, k) => isObj(o) && Object.prototype.hasOwnProperty.call(o, k);
   const fsUrl = (name) => `/fs?fs=littlefs&path=${encodeURIComponent(CFG_DIR + '/' + name)}`;
 
+  /** a refused action: a pop-up (also in the Console log) and the status bar, so it can be read afterwards */
+  function refused(text) {
+    notify(text, 'warning');
+    status(text.replace(/\n/g, ' — '), 'err');
+  }
+
   function status(text, kind = 'ok') {
     el('cfg-smsg').textContent = text;
     el('cfg-sdot').className = 'sdot' + (kind === 'err' ? ' err' : kind === 'warn' ? ' warn' : '');
+    el('cfg-statusbar').className = kind === 'err' ? 'err' : kind === 'warn' ? 'warn' : '';
   }
 
   async function http(method, url, body) {
@@ -157,6 +167,7 @@
       case 'Bool': return false;
       case 'UInt': case 'Int': case 'Float': case 'Number': return f.minValue || 0;
       case 'HardwarePin': return null; // must be chosen
+      case 'StringUID_Path': return f.refType ? (refPaths(f)[0] || '') : ''; // the first item of that type (often the only one)
       case 'StringAnyOfByFuncConstrained': return (f.allowedValues || [''])[0];
       case 'StringHexBytes': return Array(f.byteCount || 1).fill('00').join(':');
       case 'Object': return {};
@@ -182,6 +193,37 @@
     base = (base || 'item').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, UID_MAX - 2) || 'item';
     const used = new Set(arr.filter(isObj).map((x) => x.uid));
     for (let n = 1; ; n++) if (!used.has(base + n)) return base + n;
+  }
+
+  // ── instance limits of the registries (schema "limits", Registry::Item maxCount/countGroup) ──
+  /** { max, group } of a type in a registry, null when it has no limit */
+  function limitOf(regPath, type) {
+    const lims = SCHEMA && SCHEMA.limits && SCHEMA.limits[regPath];
+    if (!lims || typeof type !== 'string') return null;
+    const k = Object.keys(lims).find((x) => x.toUpperCase() === type.toUpperCase());
+    return k ? lims[k] : null;
+  }
+  /** do two types share one limit (the same type, or the same countGroup) */
+  function sameLimit(regPath, a, b) {
+    const la = limitOf(regPath, a), lb = limitOf(regPath, b);
+    if (!la || !lb) return false;
+    return la.group ? la.group === lb.group : String(a).toUpperCase() === String(b).toUpperCase();
+  }
+  /** the enabled items of arr that count against the limit of type */
+  const limitUsers = (arr, regPath, type) => arr.filter((x) => isObj(x) && x.disabled !== true && sameLimit(regPath, x.type, type));
+  /** "1 SD item (SD_SDMMC or SD_SPI)" / "2 SPI items": what a limit counts */
+  function limitText(regPath, type, lim) {
+    const s = lim.max > 1 ? 's' : '';
+    if (!lim.group) return `${lim.max} ${type} item${s}`;
+    const members = Object.entries((SCHEMA.limits || {})[regPath] || {}).filter(([, l]) => l.group === lim.group).map(([k]) => k);
+    return `${lim.max} ${lim.group} item${s} (${members.join(' or ')})`;
+  }
+  /** why one more item of type can not be added to arr, '' when it can */
+  function limitReached(arr, regPath, type) {
+    const lim = limitOf(regPath, type);
+    if (!lim || limitUsers(arr, regPath, type).length < lim.max) return '';
+    const have = limitUsers(arr, regPath, type).map((x) => `"${x.uid}"`).join(', ');
+    return `${type} not added: this firmware supports at most ${limitText(regPath, type, lim)} here.\nAlready there: ${have}`;
   }
 
   /** a new item of a registry type (typeKey) or of a fixed object type, with its required fields */
@@ -220,6 +262,37 @@
       if (typeof item.uid !== 'string' || !item.uid) return;
       out.push([...parents.map((p) => p.item.uid), item.uid].join(':'));
     });
+    return out;
+  }
+
+  /** uid path -> type of every item with a uid (for references with a refType, e.g. a SPI bus) */
+  function uidTypes() {
+    const map = new Map();
+    walk(cfg, { kind: 'reg', regPath: ROOT_REG }, [], (item, arr, ctx, parents) => {
+      if (typeof item.uid !== 'string' || !item.uid) return;
+      map.set([...parents.map((p) => p.item.uid), item.uid].join(':'), typeof item.type === 'string' ? item.type : '');
+    });
+    return map;
+  }
+  /** the uid paths of the items of this type (all when no type) */
+  const pathsOfType = (type) => [...uidTypes()].filter(([, t]) => !type || t.toUpperCase() === type.toUpperCase()).map(([p]) => p);
+
+  // ── references into /sys/cfg.json (refFile "sys"): a node of /hal/cfg.json that uses a shared bus of the system ──
+  /** the system file as it is in the editor (System tab), null when it is not loaded */
+  const sysDoc = () => { const d = MODE === 'sys' ? stash() : docs.sys; return d && d.loadedOk ? d : null; };
+  /** path -> item of the enabled items of a file (its own schema instance) */
+  function itemsOfDoc(d) {
+    const map = new Map();
+    if (d) d.S.walk(d.cfg, (item, def, path) => { if (item.disabled !== true && typeof item.uid === 'string' && item.uid) map.set(path, item); });
+    return map;
+  }
+  /** the uid paths a reference may point to: items of refType in its file (refFile "sys": the System tab) */
+  function refPaths(f) {
+    if (f.refFile !== 'sys') return pathsOfType(f.refType);
+    const out = [];
+    for (const [p, item] of itemsOfDoc(sysDoc())) {
+      if (!f.refType || String(item.type || '').toUpperCase() === f.refType.toUpperCase()) out.push(p);
+    }
     return out;
   }
 
@@ -271,9 +344,41 @@
 
   /** the dedicated hardware signals of a pin ("VSPI_MOSI"), from the device */
   const pinHw = (pin) => (GPIO && GPIO.hw && GPIO.hw[pin]) || '';
-  /** the owner of a pin locked at boot by /sys/cfg.json (SD card, W5500, ...), '' when free; in the editor of
-      /sys/cfg.json these are its own pins, so they count as free there */
-  const pinLocked = (pin) => (MODE === 'hal' && GPIO && GPIO.locked && GPIO.locked[pin]) || '';
+  /** the owner of a pin locked at boot by /sys/cfg.json, '' when free; from the system file in the editor (also
+      unsaved changes) when it is loaded, else from the device; in the editor of /sys/cfg.json these are its own
+      pins, so they count as free there */
+  const pinLocked = (pin) => {
+    if (MODE !== 'hal') return '';
+    const sys = docs.sys;
+    if (sys && sys.loadedOk) {
+      const users = crossPins().get(pin);
+      if (users) return users.join(', ') + (docDirty(sys) ? ', not saved yet' : '');
+      // the SD autodetect locks the SDMMC slot when /sys/cfg.json has no SD item
+      const hasSd = sys.cfg.some((x) => isObj(x) && x.disabled !== true && /^SD_/i.test(x.type || ''));
+      const dev = GPIO && GPIO.locked && GPIO.locked[pin];
+      return !hasSd && dev === 'SD card' ? dev : '';
+    }
+    return (GPIO && GPIO.locked && GPIO.locked[pin]) || '';
+  };
+  /** pin -> ['W5500 "eth"', ...] of the enabled items of a file (with its own schema instance) */
+  function pinsOfDoc(d) {
+    const map = new Map();
+    if (!d || !d.loadedOk) return map;
+    d.S.walk(d.cfg, (item, def) => {
+      if (!def || item.disabled === true) return;
+      for (const f of d.S.fieldsOf(def)) {
+        for (const sub of f.type === 'AllOfFieldsGroup' ? f.fields : [f]) {
+          const p = item[sub.name];
+          if (sub.type !== 'HardwarePin' || typeof p !== 'number' || p < 0) continue;
+          if (!map.has(p)) map.set(p, []);
+          map.get(p).push(`${item.type || ''} "${item.uid}"`.trim());
+        }
+      }
+    });
+    return map;
+  }
+  let crossCache = null; // the pins of the other file, cleared by validate()
+  const crossPins = () => crossCache || (crossCache = pinsOfDoc(otherDoc()));
 
   /** problems of one value; returns [msg, level] or null */
   function checkValue(f, v, ctx) {
@@ -308,6 +413,22 @@
         return null;
       case 'StringUID_Path':
         if (typeof v !== 'string') return ['must be a text', 'err'];
+        // empty: a required one, or a reference that is there in its mode (e.g. "sys" of an I2C node)
+        if (!v && (f.required || f.refType)) return [f.refType ? `choose a ${f.refType}` : 'required', 'err'];
+        if (v && f.refFile === 'sys') { // a bus of /sys/cfg.json (System tab), as it is in the editor
+          const d = sysDoc();
+          if (!d) return ['the system config (/sys/cfg.json) is not loaded, this can not be checked', 'warn'];
+          const it = itemsOfDoc(d).get(v);
+          if (!it) return [`"${v}" is not an item of /sys/cfg.json (System tab), it must be a ${f.refType || 'item'} there`, 'err'];
+          if (f.refType && String(it.type || '').toUpperCase() !== f.refType.toUpperCase()) return [`"${v}" in /sys/cfg.json is a ${it.type}, it must be a ${f.refType}`, 'err'];
+          return null;
+        }
+        if (v && f.refType && ctx && ctx.uidTypes) { // must be an item of that type (the firmware checks it when it creates the item)
+          const t = ctx.uidTypes.get(v.split('#')[0]);
+          if (t === undefined) return [`"${v}" is not a uid in this config, it must be a ${f.refType}`, 'err'];
+          if (t.toUpperCase() !== f.refType.toUpperCase()) return [`"${v}" is a ${t || 'item'}, it must be a ${f.refType}`, 'err'];
+          return null;
+        }
         if (v && ctx && ctx.uidPaths && !ctx.uidPaths.has(v.split('#')[0])) return [`"${v}" is not a uid in this config`, 'warn'];
         return null;
       case 'StringSizeConstrained':
@@ -334,6 +455,7 @@
         if (mask === null) return [`GPIO ${v} is not available on this ${GPIO.MCU || 'chip'}`, 'err'];
         if (mask & PIN_BAD) return [`GPIO ${v} is reserved (flash/UART/JTAG)`, 'err'];
         if (pinLocked(v)) return [`GPIO ${v} is locked at boot by ${pinLocked(v)} (/sys/cfg.json)`, 'err'];
+        if (MODE === 'sys' && crossPins().get(v)) return [`GPIO ${v} is also used by ${crossPins().get(v).join(', ')} in /hal/cfg.json, that device would not start`, 'warn'];
         const need = pinNeeds(f);
         if ((mask & need) !== need) {
           const missing = Object.entries(pinBits()).filter(([, b]) => (need & ~mask) & b).map(([n]) => n);
@@ -411,7 +533,8 @@
   /** validates the whole config into problems[] */
   function validate() {
     problems = [];
-    const vctx = { uidPaths: new Set(allUidPaths()) };
+    crossCache = null;
+    const vctx = { uidPaths: new Set(allUidPaths()), uidTypes: uidTypes() };
     const users = pinUsers();
     const root = { kind: 'reg', regPath: ROOT_REG };
     if (!cfg.some((x) => isObj(x) && x.disabled !== true)) {
@@ -426,6 +549,10 @@
         return;
       }
       for (const p of checkObject(item, def, vctx)) push(p.field, p.msg, disabled && p.level === 'err' ? 'warn' : p.level);
+      const lim = ctx.kind === 'reg' && !disabled ? limitOf(ctx.regPath, item.type) : null;
+      if (lim && limitUsers(arr, ctx.regPath, item.type).indexOf(item) >= lim.max) {
+        push('type', `this firmware supports at most ${limitText(ctx.regPath, item.type, lim)} here, disable or remove this one`, 'err');
+      }
       if (typeof item.uid === 'string' && arr.filter((x) => isObj(x) && x.uid === item.uid).length > 1) {
         push('uid', `uid "${item.uid}" is used more than once here`, disabled ? 'warn' : 'err');
       }
@@ -761,7 +888,7 @@
     if (f.type === 'StringSizeConstrained') parts.push(f.minLength === f.maxLength ? `${f.minLength} characters` : `${f.minLength || 0}–${f.maxLength || '∞'} characters`);
     if (f.type === 'StringHexBytes') parts.push(`${f.byteCount || 1} hex byte${f.byteCount > 1 ? 's, e.g. ' + Array(f.byteCount).fill('00').join(':') : ', e.g. 3C'}`);
     if (f.type === 'StringUID') parts.push(`max ${UID_MAX} characters`);
-    if (f.type === 'StringUID_Path') parts.push('uid or uid:uid:… of a device in this config');
+    if (f.type === 'StringUID_Path') parts.push(f.refFile === 'sys' ? `a ${f.refType || ''} bus of /sys/cfg.json (System tab)` : f.refType ? `the uid of a ${f.refType} item in this config` : 'uid or uid:uid:… of a device in this config');
     if (f.type === 'HardwarePin') parts.push(`GPIO, needs ${f.mode || '-'} · a negative number disables the pin use`);
     if (f.default !== undefined && f.default !== null && f.default !== '' && !f.required) parts.push(`default ${JSON.stringify(f.default)}`);
     return parts.join(' · ');
@@ -798,6 +925,18 @@
       input.value = there ? (f.allowedValues || []).find((a) => a.toUpperCase() === String(val).toUpperCase()) || val : '';
       input.addEventListener('change', () => setVal(obj, f, input.value === '' ? undefined : input.value));
       row.append(input);
+    } else if (f.type === 'StringUID_Path' && (f.gui || []).includes('Dropdown')) {
+      // a reference chosen from the items of its type (refType), e.g. the SPI bus of the W5500
+      input = newEl('select');
+      const opts = refPaths(f);
+      const what = f.refType || 'item';
+      const none = f.refFile === 'sys' ? `— no ${what} in /sys/cfg.json (System tab), add one there —` : `— no ${what} in this config, add one first —`;
+      input.append(newEl('option', { value: '', text: opts.length ? (f.required ? `— choose a ${what} —` : '(not set)') : none }));
+      for (const p of opts) input.append(newEl('option', { value: p, text: p }));
+      if (there && val !== '' && !opts.includes(val)) input.append(newEl('option', { value: val, text: `${val} (no ${what} with this uid)` }));
+      input.value = there ? String(val) : '';
+      input.addEventListener('change', () => setVal(obj, f, input.value === '' ? (f.required ? null : undefined) : input.value));
+      row.append(input);
     } else if (f.type === 'HardwarePin') {
       input = renderPinSelect(obj, f);
       row.append(input);
@@ -819,7 +958,13 @@
       input = newEl('input', { type: secret ? 'password' : 'text', spellcheck: 'false', autocomplete: secret ? 'new-password' : 'off' });
       if (f.type === 'StringUID') input.maxLength = UID_MAX;
       if (f.type === 'StringSizeConstrained' && f.maxLength) input.maxLength = f.maxLength;
-      if (f.type === 'StringUID_Path') input.setAttribute('list', 'cfg-uidpaths');
+      if (f.type === 'StringUID_Path' && !f.refType) input.setAttribute('list', 'cfg-uidpaths');
+      if (f.type === 'StringUID_Path' && f.refType) { // autocomplete with the items of that type only
+        const dl = newEl('datalist', { id: `cfg-ref-${f.name}-${Math.random().toString(36).slice(2, 8)}` });
+        for (const p of refPaths(f)) dl.append(newEl('option', { value: p }));
+        row.append(dl);
+        input.setAttribute('list', dl.id);
+      }
       input.value = there ? (typeof val === 'string' ? val : JSON.stringify(val)) : '';
       if (!there && f.default) input.placeholder = `default ${f.default}`;
       input.addEventListener('input', () => {
@@ -995,9 +1140,12 @@
     }
     add.append(newEl('button', { cls: 'btn pri sml', text: '+ add', onclick: () => {
       if (!Array.isArray(obj[f.name])) obj[f.name] = [];
+      const why = ctx.kind === 'reg' && typeSel ? limitReached(obj[f.name], ctx.regPath, typeSel.value) : '';
+      if (why) { refused(why); return; }
       const n = newItem(obj[f.name], ctx, typeSel && typeSel.value);
       obj[f.name].push(n);
       changed({ tree: true });
+      status(`added ${n.type || 'item'} "${n.uid}"`);
       select(n, obj[f.name], ctx, [...sel.parents, { item: sel.item, ctx: sel.ctx }]);
     } }));
     box.append(add);
@@ -1110,6 +1258,11 @@
   function refreshDirty() {
     const dirty = JSON.stringify(cfg) !== savedText;
     el('cfg-dirty').hidden = !dirty;
+    const other = otherDoc();
+    for (const [tab, mode] of [['config', 'hal'], ['system', 'sys']]) {
+      const a = document.querySelector(`#tabs a[data-tab="${tab}"]`);
+      if (a) a.classList.toggle('unsaved', mode === MODE ? dirty : docDirty(other));
+    }
     return dirty;
   }
 
@@ -1181,16 +1334,50 @@
     return false;
   }
 
+  /** a dialog with buttons ([{ id, text, cls }]), resolves the id of the clicked one, 'cancel' when closed */
+  function askChoice(title, text, buttons) {
+    return new Promise((resolve) => {
+      let done = false;
+      const m = new Modal({ title, backdrop: true, draggable: false, onClose: () => { if (!done) { done = true; resolve('cancel'); } setTimeout(() => m.destroy(), 0); } });
+      m.setBody(newEl('div', { text, styles: { whiteSpace: 'pre-line', maxWidth: '480px', lineHeight: '1.45' } }));
+      const row = newEl('div', { styles: { display: 'flex', gap: '8px', justifyContent: 'flex-end' } });
+      for (const b of buttons) row.append(newEl('button', { type: 'button', cls: 'btn ' + (b.cls || 'btn-secondary'), id: 'cfg-choice-' + b.id, text: b.text, onclick: () => { done = true; resolve(b.id); m.close(); } }));
+      m.setFooter(row);
+      m.mount();
+      m.open();
+    });
+  }
+
+  /** before /hal/cfg.json is written: /sys/cfg.json with unsaved changes is saved too ('both') or nothing ('cancel') */
+  async function sysFirst(restart) {
+    if (MODE !== 'hal' || !docDirty(docs.sys)) return 'hal';
+    return askChoice('System config not saved',
+      '/sys/cfg.json (System tab) has unsaved changes, and this config depends on it (its pins and buses).\n\n' +
+      (restart ? 'Save both and restart the device (the system config is read at boot only)?' : 'Save both? The system config is used at the next start.'),
+      [{ id: 'both', text: restart ? 'Save both + restart' : 'Save both', cls: 'btn-primary' }, { id: 'cancel', text: 'Cancel' }]);
+  }
+
+  /** writes the system file from the editor state (the System tab) */
+  async function saveSysDoc() {
+    const d = docs.sys;
+    await http('PUT', `/fs?fs=littlefs&path=${encodeURIComponent(FILES.sys.dir + '/' + FILES.sys.file)}`,
+      new Blob([CfgSchema.format(d.cfg)], { type: 'application/octet-stream' }));
+    d.savedText = JSON.stringify(d.cfg);
+  }
+
   async function saveOnly() {
     if (!canWrite()) return;
     if (!(await scriptsOk())) return;
     const errs = problems.filter((p) => p.level === 'err').length;
     if (errs && !confirm(`The config has ${errs} error(s), the firmware will not load it at the next start.\n\nSave it anyway?`)) return;
+    const which = await sysFirst(false);
+    if (which === 'cancel') return;
     try {
+      if (which === 'both') await saveSysDoc();
       await writeFile(CFG_FILE, cfgText());
       savedText = JSON.stringify(cfg);
       refreshDirty();
-      status(`saved ${CFG_DIR}/${CFG_FILE} (used at the next start, or with apply)`);
+      status(which === 'both' ? 'saved /sys/cfg.json and /hal/cfg.json (used at the next start)' : `saved ${CFG_DIR}/${CFG_FILE} (used at the next start, or with apply)`);
     } catch (e) { status(`save failed: ${e.message}`, 'err'); }
   }
 
@@ -1214,6 +1401,11 @@
       savedText = JSON.stringify(cfg);
       refreshDirty();
     } catch (e) { status(`save failed: ${e.message}`, 'err'); return; }
+    await restartAndReport();
+  }
+
+  /** restarts the device, waits for it and shows the state of the system items (and the cfg load) */
+  async function restartAndReport() {
     status('saved, the device restarts…', 'warn');
     const oldWs = ws;
     wsRequest('system/restart', 'reset', 3000).catch(() => {}); // no answer when it restarts at once
@@ -1226,7 +1418,7 @@
     try {
       const items = JSON.parse(await wsRequest('system/syscfg', 'syscfg', 10000));
       const log = logLines(await wsRequest('printLog', 'logs').catch(() => ''));
-      const sysLog = log.filter((l) => /sys cfg|CheckIfPinAvailable|SPI|W5500|SD/.test(l));
+      const sysLog = log.filter((l) => /sys cfg|CheckIfPinAvailable|SPI|W5500|SD|Created devices|cfg/.test(l));
       const lines = items.length
         ? items.map((it) => `${it.type} ${it.uid}: ${it.state || ''}${it.ip ? ' ' + it.ip : ''}${it.bus ? ' (' + it.bus + ')' : ''}`)
         : ['no items were loaded from /sys/cfg.json: the board defaults are used'];
@@ -1245,6 +1437,19 @@
     if (!(await scriptsOk())) return;
     const errs = problems.filter((p) => p.level === 'err').length;
     if (errs && !confirm(`The editor found ${errs} error(s).\n\nSend it to the device anyway? The device checks it again and keeps the running config if it is not valid.`)) return;
+    const which = await sysFirst(true);
+    if (which === 'cancel') return;
+    if (which === 'both') { // the device can only check /hal/cfg.json against the new system config after a restart
+      showDeviceLog(null);
+      try {
+        await saveSysDoc();
+        await writeFile(CFG_FILE, cfgText());
+        savedText = JSON.stringify(cfg);
+        refreshDirty();
+      } catch (e) { status(`save failed: ${e.message}`, 'err'); return; }
+      await restartAndReport();
+      return;
+    }
     const text = cfgText();
     showDeviceLog(null);
     try {
@@ -1289,8 +1494,7 @@
   // TOOLBAR, SIDEBAR ACTIONS
   // ═══════════════════════════════════════════════════════════════
   function wire() {
-    el('cfg-reload').onclick = loadFromDevice;
-    el('cfg-file').onchange = (e) => setMode(e.target.value);
+    el('cfg-reload').onclick = () => loadFromDevice(); // not the click event as force: unsaved changes are asked for
     el('cfg-save').onclick = saveOnly;
     el('cfg-apply').onclick = apply;
     el('cfg-problems').onclick = () => { el('cfg-problem-list').hidden = !el('cfg-problem-list').hidden || !problems.length; };
@@ -1342,10 +1546,13 @@
     el('cfg-add').onclick = () => {
       const t = el('cfg-add-type').value;
       const root = { kind: 'reg', regPath: ROOT_REG };
+      const why = limitReached(cfg, ROOT_REG, t);
+      if (why) { refused(why); return; }
       const n = newItem(cfg, root, t);
       cfg.push(n);
       changed({ tree: true });
       select(n, cfg, root, []);
+      status(`added ${t} "${n.uid}"`);
     };
     el('cfg-add-comment').onclick = () => {
       const t = prompt('Comment (a text item, ignored by the firmware):');
@@ -1365,6 +1572,8 @@
     };
     el('cfg-dup').onclick = () => {
       if (!sel) return;
+      const why = sel.ctx.kind === 'reg' && sel.item.disabled !== true ? limitReached(sel.arr, sel.ctx.regPath, sel.item.type) : '';
+      if (why) { refused(why.replace('not added', 'not duplicated')); return; }
       const copy = JSON.parse(JSON.stringify(sel.item));
       copy.uid = freeUid(sel.arr, String(sel.item.uid || 'copy').replace(/\d+$/, ''));
       sel.arr.splice(sel.arr.indexOf(sel.item) + 1, 0, copy);
@@ -1380,7 +1589,7 @@
     };
     el('cfg-up').onclick = () => move(-1);
     el('cfg-down').onclick = () => move(1);
-    window.addEventListener('beforeunload', (e) => { if (cfg && refreshDirty()) { e.preventDefault(); e.returnValue = ''; } });
+    window.addEventListener('beforeunload', (e) => { if (cfg && (refreshDirty() || docDirty(otherDoc()))) { e.preventDefault(); e.returnValue = ''; } });
     document.addEventListener('click', (e) => {
       if (!e.target.closest('#cfg-problem-list') && e.target.id !== 'cfg-problems') el('cfg-problem-list').hidden = true;
     });
@@ -1398,33 +1607,57 @@
     el('cfg-apply').title = MODE === 'sys'
       ? 'read at boot only: save it and restart the device, then the state of the system items is shown'
       : 'the device checks and loads it now; saved only when it is accepted';
-    el('cfg-file').value = MODE;
+    el('cfg-file').textContent = path;
   }
 
   /** switches the edited file: hal (/hal/cfg.json, the DALHAL devices) or sys (/sys/cfg.json, the system) */
-  async function setMode(mode) {
-    if (mode === MODE || !FILES[mode]) return;
-    if (refreshDirty() && !confirm('Discard the unsaved changes and edit the other file?')) { el('cfg-file').value = MODE; return; }
+  // ── the two files (Config and System tab): each keeps its state, also unsaved changes, while the other is shown ──
+  const docs = { hal: null, sys: null }; // the state of the file that is NOT shown; the shown one is in the variables
+  const stash = () => ({ S, SCHEMA, ROOT_REG, cfg, savedText, sel, loadedOk });
+  function unstash(d) { S = d.S; SCHEMA = d.SCHEMA; ROOT_REG = d.ROOT_REG; cfg = d.cfg; savedText = d.savedText; sel = d.sel; loadedOk = d.loadedOk; }
+  const docDirty = (d) => !!d && d.loadedOk && JSON.stringify(d.cfg) !== d.savedText;
+  /** the file that is not shown, null when it was not loaded */
+  const otherDoc = () => docs[MODE === 'hal' ? 'sys' : 'hal'];
+
+  /** loads a file with its schema without showing it (the other file, for the checks between them) */
+  async function loadDoc(mode) {
     const f = FILES[mode];
-    status('loading the schema from the firmware…', 'warn');
-    let inst, raw;
+    const inst = f.schema();
+    const raw = await inst.load(); // throws when the firmware has no such schema
+    const d = { S: inst, SCHEMA: raw, ROOT_REG: inst.rootReg, cfg: [], savedText: '[]', sel: null, loadedOk: false };
     try {
-      inst = f.schema();
-      raw = await inst.load();
-    } catch (e) {
-      el('cfg-file').value = MODE;
-      status(`this firmware has no schema for ${f.dir}/${f.file} (${e.message})`, 'err');
-      return;
+      const parsed = JSON.parse(await http('GET', `/fs?fs=littlefs&path=${encodeURIComponent(f.dir + '/' + f.file)}`));
+      if (Array.isArray(parsed)) { d.cfg = parsed; d.savedText = JSON.stringify(parsed); d.loadedOk = true; }
+    } catch (e) { if (String(e.message).startsWith('404')) d.loadedOk = true; /* not there yet: empty */ }
+    return d;
+  }
+
+  /** shows the other file: hal (/hal/cfg.json, Config tab) or sys (/sys/cfg.json, System tab) */
+  async function setMode(mode) {
+    if (mode === MODE || !FILES[mode]) return true;
+    let d = docs[mode];
+    if (!d) {
+      status('loading the schema from the firmware…', 'warn');
+      try { d = await loadDoc(mode); } catch (e) {
+        status(`this firmware has no schema for ${FILES[mode].dir}/${FILES[mode].file} (${e.message})`, 'err');
+        return false;
+      }
     }
-    MODE = mode; S = inst; ROOT_REG = inst.rootReg;
+    docs[MODE] = stash();
+    docs[mode] = null;
+    MODE = mode;
+    const f = FILES[mode];
     CFG_DIR = f.dir; CFG_FILE = f.file; CFG_TEST_FILE = f.test || null;
-    initSchema(raw);
-    try { GPIO = JSON.parse(await wsRequest('hal/meta/gpio', 'getAvailableGPIOs')); } catch (e) { /* keep the old list */ }
+    unstash(d);
     updateModeUi();
     fillAddSelect();
-    await loadFromDevice(true);
+    renderTree();
+    renderForm();
     await loadScripts();
-    validate();
+    changed();
+    if (d.loadedOk) status(`loaded ${CFG_DIR}/${CFG_FILE}: ${cfg.filter(isObj).length} root items` + (refreshDirty() ? ' (with your unsaved changes)' : ''));
+    else status(`could not load ${CFG_DIR}/${CFG_FILE}, reload the page`, 'err');
+    return true;
   }
 
   async function waitForWs() {
@@ -1449,13 +1682,17 @@
     await loadFromDevice(true);
     await loadScripts();
     validate();
+    // the other file in the background, for the pin checks between the two (no system schema: no checks)
+    loadDoc('sys').then((d) => { if (MODE === 'hal' && !docs.sys) { docs.sys = d; validate(); refreshDirty(); } }).catch(() => {});
+    if (location.hash.startsWith('#system')) await setMode('sys');
     openFromHash();
   }
 
   /** #config=uid:uid opens that item (bookmarkable, also when only the hash changes) */
   function openFromHash() {
-    if (!SCHEMA || !location.hash.startsWith('#config=')) return;
-    const want = decodeURIComponent(location.hash.slice(8));
+    const m = /^#(config|system)=(.*)$/.exec(location.hash);
+    if (!SCHEMA || !m || (m[1] === 'system') !== (MODE === 'sys')) return;
+    const want = decodeURIComponent(m[2]);
     walk(cfg, { kind: 'reg', regPath: ROOT_REG }, [], (item, arr, ctx, parents) => {
       if ([...parents.map((p) => p.item.uid), item.uid].join(':') === want && (!sel || sel.item !== item)) {
         select(item, arr, ctx, parents);
@@ -1465,12 +1702,17 @@
   }
 
   window.ConfigTab = {
-    onShow: async () => { openFromHash(); if (SCHEMA) { await loadScripts(); validate(); } },
+    onShow: async (tab) => {
+      if (SCHEMA) await setMode(tab === 'system' ? 'sys' : 'hal');
+      openFromHash();
+      if (SCHEMA) { await loadScripts(); validate(); }
+    },
     // for tests: the editor state and actions
     _state: () => ({ cfg, problems: problems.map((p) => ({ where: p.item ? [...(p.parents || []).map((x) => x.item.uid), p.item.uid].join(':') : '', field: p.field, msg: p.msg, level: p.level })) }),
     _apply: apply,
     _text: () => cfgText(),
-    _select: (path) => { window.history.replaceState(null, '', '#config=' + path); openFromHash(); },
+    _select: (path) => { window.history.replaceState(null, '', (MODE === 'sys' ? '#system=' : '#config=') + path); openFromHash(); },
+    _mode: () => MODE,
     _sel: () => sel && sel.item,
     _changed: () => changed({ tree: true, form: true }),
     _debug: () => { const d = defOf(sel.item, sel.ctx); return { mode: d.modes ? evalMode(sel.item, d) : null, conj: d.modes ? d.modes.map((m) => m.conjunctions.map((c) => c.name + (c.required ? '*' : '') + '=' + present(sel.item, fieldByName(d, c.name)))) : null, check: checkObject(sel.item, d, { uidPaths: new Set() }) }; },

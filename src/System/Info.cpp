@@ -28,9 +28,34 @@
 #include <DALHAL/API/DALHAL_StringBuilderStreamer.h>
 #include <System/Platform/Platform.h>
 #include <BUILD_INFO.h>
+// date/time/env/git of the build, written by tools/gen_buildinfo.py before every PlatformIO build
+#if __has_include(<BUILD_INFO_Generated.h>)
+#include <BUILD_INFO_Generated.h>
+#else
+#define BUILD_DATE __DATE__
+#define BUILD_TIME __TIME__
+#define BUILD_ENV "unknown"
+#define BUILD_GIT "unknown"
+#define BUILD_GIT_DIRTY 0
+#endif
 
 #if defined(ESP8266)
 #include <user_interface.h>
+#endif
+#if defined(ESP32)
+#include "esp_system.h"
+#include "esp_ota_ops.h"
+#include "esp_partition.h"
+#if __has_include("esp_chip_info.h")
+#include "esp_chip_info.h"
+#endif
+#if __has_include("esp_mac.h")
+#include "esp_mac.h"
+#endif
+#include "esp_rom_sys.h" // esp_rom_get_cpu_ticks_per_us
+#endif
+#if defined(ESP32) || defined(ESP8266)
+#include <cstdio>
 #endif
 
 namespace Info
@@ -191,12 +216,79 @@ namespace Info
             ((value & 0xFF00000000000000) >> 56);
     }
 
+#if defined(ESP32)
+    static uint32_t getCpuFrequencyMhz_() { return esp_rom_get_cpu_ticks_per_us(); }
+#elif defined(ESP8266)
+    static uint32_t getCpuFrequencyMhz_() { return ESP.getCpuFreqMHz(); }
+#endif
+
     void getInfo(DALHAL::StringBuilderStreamer& sbs) {
         // the same on every platform, the platform specific parts come from Platform::
         sbs.write_json_object_begin();
         sbs.write_jsonString(F("mcu"), Platform::ChipName());
         sbs.write_json_value_separator(); sbs.write_jsonString(F("framework"), Platform::BackendName());
         sbs.write_json_value_separator(); sbs.write_jsonString(F("build_version"), BUILD_VER_STR);
+        // which firmware runs: date/time of the build, so an update can be seen
+        sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("build"));
+        sbs.write_json_object_begin();
+        sbs.write_jsonString(F("version"), BUILD_VER_STR);
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("date"), BUILD_DATE);
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("time"), BUILD_TIME);
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("env"), BUILD_ENV);
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("git"), BUILD_GIT);
+        sbs.write_json_value_separator(); sbs.write_jsonBool(F("git_dirty"), BUILD_GIT_DIRTY != 0);
+        sbs.write_json_object_end();
+#if defined(ESP32)
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("sdk"), esp_get_idf_version());
+        {
+            esp_chip_info_t chip;
+            esp_chip_info(&chip);
+            // ESP-IDF 5: major * 100 + minor, 4.4 (Arduino core 2.x): the major only
+            char rev[12];
+#if defined(ESP_IDF_VERSION_MAJOR) && ESP_IDF_VERSION_MAJOR >= 5
+            snprintf(rev, sizeof(rev), "v%u.%u", (unsigned)(chip.revision / 100), (unsigned)(chip.revision % 100));
+#else
+            snprintf(rev, sizeof(rev), "v%u", (unsigned)chip.revision);
+#endif
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("chip_revision"), rev);
+            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("cores"), (uint32_t)chip.cores);
+        }
+        {
+            uint8_t mac[6] = {};
+            esp_read_mac(mac, ESP_MAC_WIFI_STA);
+            char macStr[18];
+            snprintf(macStr, sizeof(macStr), "%02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("mac"), macStr);
+        }
+        {
+            // the partition the firmware runs from (app0/app1, or "app" with the recovery updater layout)
+            const esp_partition_t* run = esp_ota_get_running_partition();
+            if (run != nullptr) {
+                sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("partition"));
+                sbs.write_json_object_begin();
+                sbs.write_jsonString(F("label"), run->label);
+                sbs.write_json_value_separator(); sbs.write_jsonNumber(F("offset"), (uint32_t)run->address);
+                sbs.write_json_value_separator(); sbs.write_jsonNumber(F("size"), (uint32_t)run->size);
+                sbs.write_json_value_separator(); sbs.write_jsonBool(F("recovery_layout"),
+                    esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, nullptr) != nullptr);
+                sbs.write_json_object_end();
+            }
+        }
+#elif defined(ESP8266)
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("sdk"), ESP.getSdkVersion());
+        {
+            uint8 mac[6] = {};
+            wifi_get_macaddr(STATION_IF, mac);
+            char macStr[18];
+            snprintf(macStr, sizeof(macStr), "%02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("mac"), macStr);
+        }
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("sketch_size"), (uint32_t)ESP.getSketchSize());
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("free_sketch_space"), (uint32_t)ESP.getFreeSketchSpace());
+#endif
+#if defined(ESP32) || defined(ESP8266)
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("cpu_mhz"), (uint32_t)getCpuFrequencyMhz_());
+#endif
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("uptime_ms"), (uint32_t)millis());
         sbs.write_json_value_separator(); sbs.write_jsonString(F("reset_reason"), Platform::ResetReasonStr());
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("heap"), Platform::FreeHeap());

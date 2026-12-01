@@ -18,6 +18,7 @@ set(DALHAL_SRC_DIRS
     src/DALHAL/Devices/Actuators
     src/DALHAL/Devices/RF433
     src/DALHAL/Devices/I2C_Master
+    src/DALHAL/Devices/SPI_Master
     src/DALHAL/Drivers/I2C
     src/DALHAL/Devices/REGO600
     src/DALHAL/Drivers/REGO600
@@ -64,6 +65,7 @@ list(APPEND DALHAL_SRCS
     "${REPO_ROOT}/src/System/WiFiConnectionManager.cpp"
     "${REPO_ROOT}/src/System/DeviceUID.cpp"
     "${REPO_ROOT}/src/System/Info.cpp"
+    "${REPO_ROOT}/src/System/RecoveryUpdater.cpp"
     "${REPO_ROOT}/lib/PubSubClient/src/PubSubClient.cpp"
     "${REPO_ROOT}/lib/PubSubClient/src/PubSubClient_ErrorStrings.cpp"
     "${LIBDEPS}/Time/Time.cpp"

@@ -39,6 +39,134 @@ This file lists what has been done, one chapter per day, newest first.
 
 ---
 
+## 2026-12-01
+
+### Added
+- Typed references in the cfg schema: `SchemaStringUID_Path` got an optional `refType` (the item type the path
+  must point to, exported as `"refType"`) and the gui flag `Gui::Dropdown` (bit 7). The Config tab shows such a
+  field as a list of the items of that type in the file (`Dropdown`), else as autocomplete with only those items,
+  and reports a uid that is missing or of another type as an error ("\"eth\" is a W5500, it must be a SPI").
+  Used in `/sys/cfg.json` for `bus` of W5500 and `spi` of SD_SPI.
+- Instance limits in the registries: `Registry::Item` got `maxCount` (how many enabled items of the type one array
+  may have, 0 = any) and `countGroup` (types that share the limit). `ValidateArrayOfRegistryItems` refuses more
+  ("2 items of SD, at most 1"), the schema export has them in a new top level `"limits"`, the Config tab reports
+  them and does not add or duplicate beyond them. System registry: `SPI` as many as the chip has buses (ESP32 2,
+  C3/C6 1), `SD_SDMMC` + `SD_SPI` together 1 (group "SD"), `W5500` 1. The system registry ends with
+  `Registry::TerminatorItem` (Arduino ESP32-C3 has none of these types, an empty array does not compile).
+- The SD item of `/sys/cfg.json` is two types now: `SD_SDMMC` (`width`, `pullup`; ESP32 only) and `SD_SPI` (`spi`,
+  `cs`, `khz`; ESP-IDF), so each form shows and requires only its own fields (the schema modes select by the
+  fields that are there, not by a value). `auto` is gone: without an SD item the autodetect runs, as before.
+  - Tested on esp32dev: a file with two W5500 and both SD types gives both limit errors and the board defaults;
+    in the editor W5500 and SD_SDMMC (after SD_SPI) are not added, SPI duplicates once, a wrong reference is an
+    error, the W5500 bus list offers `spi0`; nothing kept (the good file restored, the editor reloaded).
+
+- Pop-up notifications in the frontend (`notify.js`, `css/notify.css`), as `RED.notify` of Node-RED:
+  `notify(msg, type, { fixed, sticky, timeout, onClose })`, types info/success/warning/error, top centre;
+  info/success/warning close themselves, an error stays until it or anything else on the page is clicked, a
+  click closes one, at most 5 at a time; plain text only (never html). Every message is also written to the
+  Console tab log with time and type (`[09:59:35 warning] ...`), so it can be read and copied later.
+  The Config tab shows a refused action as a pop-up and in its status bar, e.g. an item that is not added or
+  duplicated because of an instance limit, with a clearer text: "SD_SDMMC not added: this firmware supports at most 1 SD item (SD_SDMMC or SD_SPI) here. Already there:
+  \"sd_spi1\"". The firmware log says the same ("too many items: 2 SD items (SD_SDMMC/SD_SPI), this firmware
+  supports at most 1"): a limit is what the hardware has (SDMMC port, SPI buses) or what the driver supports
+  (one mounted card, one W5500 link), not only hardware.
+- Config tab: a required reference field (`StringUID_Path` with `refType`) that is empty is an error ("choose a
+  SPI"), a new item gets the first item of that type (usually the only SPI bus).
+  - Tested on esp32dev with headless Edge: the refusal in pop-up, status bar and Console log, the warning closed
+    by itself, an error stayed until the next click on the page, the new SD_SPI has `spi0`, an emptied `spi` is an
+    error; nothing saved.
+
+- Config tab status bar: an error has a red round icon with a cross, a red bold text and a red line above the
+  bar, a warning a yellow "!" and a yellow text (it was a 6 px dot and grey text, an error went unnoticed).
+
+- System tab: `/sys/cfg.json` has its own main tab (instead of the file selector of the Config tab), the same
+  editor page (`tabs.js`: a tab can show another tab's page, `config.js` is loaded once). Both files keep their
+  state, also unsaved changes and the selected item, when the other tab is shown; a tab with unsaved changes gets
+  a red dot. The files are checked against each other with the state in the editor: in `/hal/cfg.json` a pin of
+  `/sys/cfg.json` is an error, also when it is not saved yet ("GPIO 32 is locked at boot by W5500 \"eth\", not
+  saved yet"), in `/sys/cfg.json` a pin that `/hal/cfg.json` uses is a warning ("that device would not start");
+  `/sys/cfg.json` is loaded in the background for that. Saving `/hal/cfg.json` while `/sys/cfg.json` has
+  unsaved changes opens a dialog: "Save both" (apply: "Save both + restart", the device can only check the DALHAL
+  config against the new system config after a restart) or Cancel. Deep links `#system=uid` as `#config=uid`.
+  - Tested on esp32dev with headless Edge: both checks with unsaved values, the red dot, the dialog (Cancel),
+    the System tab still had its change after the Config tab was shown; nothing saved (same md5 of both files).
+    Not tested on the device: "Save both" itself (it would rewrite /hal/cfg.json).
+
+- System buses for `/hal/cfg.json` (steps 1-3): `/sys/cfg.json` got the type `I2C` (`bus`, `sda`, `scl`, `freq`;
+  one per port: ESP32 2, C3/C6 1). The `I2C` node of `/hal/cfg.json` has two modes now: "own pins"
+  (`sckpin`/`sdapin`, as before) and "system bus" (`"sys": <uid of an I2C item of /sys/cfg.json>`, then no
+  `freq`/`busindex`, no pins reserved, the bus is borrowed and never deleted by the node, `I2C_Master::ownsBus`).
+  Choosing a system bus is the opt-in to share it (a first version had a `"shared"` flag on the system bus as well,
+  removed again: it only added a step). `SchemaStringUID_Path` got `refFile` ("sys", exported as `"refFile"`): the
+  Config tab lists the buses of the System tab (also unsaved) and reports an empty, missing or wrong bus. The firmware
+  checks the same when the node is created (`FindSystemI2CBus`); on ESP8266 the system mode is an error (no system
+  config).
+  - Tested on esp32dev: the I2C node of /hal/cfg.json switched to the system bus `i2c1` (21/22) in the Config and
+    System tabs with "Save both + restart" (by the user): the node reports `"bus":"system (/sys/cfg.json)"`, its
+    SSD1306 and PCF8574 are created, 21/22 are locked by "I2C bus"; the own pins mode loads as before; the editor
+    cases tested with headless Edge (nothing saved). Not built: Arduino envs.
+- SPI node for `/hal/cfg.json` (step 4, ESP32 family): type `SPI` with the modes "own pins" (`sck`, `mosi`,
+  `miso` optional, `busindex`) and "system bus" (`"sys": <uid of a SPI item of /sys/cfg.json>`, ESP-IDF), its
+  devices in `items` (registry `ROOT.SPI_Master`). First device: `SSD1306` in SPI mode (`Display_SSD1306_SPI`: `cs`,
+  `dc`, `rst` optional, `mhz` 1-10 default 8, the same elements as on I2C). ESP-IDF: `ports/esp-idf/SPI` is a real
+  `SPIClass` now (one `spi_master` device without hardware CS on a bus of `Drivers::SPI_Bus`, transactions take the
+  bus, `SPI_HAS_TRANSACTION`), `Drivers::SPI_Bus::Close` with a user count (a shared system bus stays open).
+  - Tested on esp32dev: builds and boots, the schema of the device has the SPI node and its SSD1306. Not tested
+    yet: a display on SPI (hardware). Not built: Arduino envs.
+- Minimal ESP8266 build `esp01_1m_minimal` (1 MB smart plugs, `eagle.flash.1m64.ld`): build flag `DALHAL_MINIMAL`
+  (only DIN, DOUT, BUTTON, HOMEASSISTANT in the registry, no script engine: `hal/scripts/...` commands and
+  `ScriptEngine` calls are left out, `build_src_filter` does not compile `DALHAL/ScriptEngine/` and
+  `DALHAL/Devices/Script/`; no boot display `USE_DISPLAY`, which ran `Wire.begin(4, 5)`, often relay/button pins on a
+  plug) and `DALHAL_NO_EMBEDDED_FRONTEND` (no GUI files in the firmware, -65 KB). Size 532 844 bytes (esp12e with
+  everything: 722 KB). Plain OTA on 1 MB needs <= ~470 KB, the Arduino ESP8266 platform alone (SDK, core, lwIP,
+  AsyncWebServer) is ~340 KB: a 1 MB plug needs an updater slot as well (planned, after the ESP32 one).
+- Recovery updater (`targets/recovery`, ESP32 family, first version, not flashed yet): a minimal ESP-IDF app in
+  the `factory` partition that receives a new DALHAL firmware (HTTP `POST /update` with an upload page, espota on
+  UDP 3232) and writes it to the single app partition. New layout `partitions_recovery_32mbit.csv`: factory 768 KB,
+  app 2.125 MB (was 2 x 1.44 MB); nvs/otadata/coredump/spiffs keep their places. WiFi uses the credentials esp_wifi
+  stored for DALHAL; W5500, static address, hostname, password and idle timeout come from NVS `recovery`. It stays
+  only when DALHAL asked for it (`req` = 1) or the app is not valid, else it boots the app at once (serial flashing
+  writes an empty otadata, which starts factory). Access point `DALHAL-Recovery-xxxxxx` after 60 s without a
+  network, back to the app after 10 min without an update. Sizes: ESP32 595 KB, C3 613 KB, C6 695 KB (built).
+  DALHAL's side (`system/update`, NVS settings, rollback) is not done yet, see `targets/recovery/README.md`.
+  Envs: `targets/esp-idf` `esp32dev_recovery` (the new layout, app uploaded to 0xD0000), root `platformio.ini`
+  `recovery_esp32dev`/`_esp32c3`/`_esp32c6` (build the updater via `tools/pio_recovery.py`).
+  - Tested on esp32dev (.29): the updater flashed over serial (bootloader + table + factory), it started with the
+    WiFi credentials DALHAL had stored (same IP), DALHAL uploaded through it with `curl --data-binary` (1.25 MB in
+    20.9 s, ~60 KB/s), DALHAL booted from 0xD0000 with the LittleFS data intact (/sys/cfg.json, 25 devices, W5500
+    and WiFi up).
+- System Info tab in the web GUI (`sysinfo.js`, `css/sysinfo.css`): `system/info` as panels (Build, Chip,
+  Firmware, Runtime, LittleFS), refreshed every 5 s while shown; the browser remembers the last build it saw and
+  marks a new one. `system/info` got `build` (version, date, time, env, git commit, git_dirty), and on ESP32
+  `sdk`, `chip_revision` ("v1.0"), `cores`, `mac`, `partition` (label, offset, size, recovery_layout), `cpu_mhz`;
+  on ESP8266 `sdk`, `mac`, `sketch_size`, `free_sketch_space`. `tools/gen_buildinfo.py` (pre-script in both
+  platformio.ini) writes `src/BUILD_INFO_Generated.h` (gitignored) before every build, only `Info.cpp` includes it
+  (`__DATE__`/`__TIME__` without it). Tested on esp32dev (headless Edge, the tab only).
+- Recovery updater, DALHAL's side (step 2, ESP-IDF, `src/System/RecoveryUpdater.cpp`): `system/update` (and a
+  button in the System Info tab, only with the recovery layout) sets NVS `recovery`/`req`, makes factory the boot
+  partition and restarts; an espota invitation to the app does the same (`ArduinoOTA::onInvitation` hook of the IDF
+  port, the updater answers the next try of espota.py), also in the failsafe mode after a crash. At boot the W5500
+  wiring and static address go to NVS `recovery` (`EthW5500Link::GetConfig`), so the updater has Ethernet too.
+  Rollback on (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`, both projects): a new app confirms itself when its network
+  is up (`RecoveryUpdater::ConfirmApp`), restarted before that the bootloader starts the updater.
+  - Tested on esp32dev (.29): `system/update` -> updater with WiFi .29 and W5500 .195; `espota.py` against the app
+    -> restart, the updater took the next invitation, 1.26 MB, new app up, 37 s in all; rollback: the new app reset
+    0.3 s after it was loaded -> "invalid (rolled back)", the updater stays; uploaded again -> "confirmed
+    (reachable)", a reset keeps the app.
+
+### Fixed
+- Recovery updater: the idle timeout ("no update for 600 s") fired right after an espota transfer (the loop took
+  the time before the blocking transfer, the unsigned difference to the newer activity wrapped); with an HTTP upload
+  (another task) it could have booted the old app after a failed upload. The time is taken after the transfer and
+  compared signed.
+- The first bootloader with rollback was not one: PlatformIO does not rebuild the bootloader when sdkconfig.defaults
+  changes, the bootloader build has to be deleted.
+- Serial upload with the recovery layout wrote DALHAL to 0x10000 over the updater: the espidf builder takes the
+  default boot partition (factory) as the app offset and ignores `board_upload.offset_address`. The post-script
+  `tools/pio_app_offset.py` (`custom_app_offset = 0xD0000`) sets it and prints what is written.
+- Config tab: "load" did not ask before discarding unsaved changes (the click event was taken as `force`), and the
+  status bar kept an old error after an item was added.
+
 ## 2026-11-30
 
 ### Added

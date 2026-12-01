@@ -42,8 +42,11 @@
 #if defined(DALHAL_PLATFORM_ESP32)
 #include <DALHAL/Devices/System/DALHAL_SystemDevices.h> // SystemRegistry (/sys/cfg.json)
 #include <DALHAL/Devices/System/DALHAL_SystemConfig.h>
+#include <System/RecoveryUpdater.h> // system/update
 #endif
+#if !defined(DALHAL_MINIMAL)
 #include <DALHAL/ScriptEngine/DALHAL_SCRIPT_ENGINE.h>
+#endif
 #include <System/Platform/Platform.h> // DALHAL_BACKEND_*, DALHAL_HAS_*
 #include <System/Info.h> // system/info
 
@@ -191,12 +194,14 @@ namespace DALHAL {
     HALOperationResult Exec_Hal_Config_Reload(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_Hal_Config_Unload(ZeroCopyString& zcStr, CommandCallback cb);
 
+#if !defined(DALHAL_MINIMAL)
     HALOperationResult Exec_Hal_Scripts_Reload(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_Hal_Scripts_Validate(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_Hal_Scripts_Check(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_Hal_Scripts_Unload(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_Hal_Scripts_Stop(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_Hal_Scripts_Start(ZeroCopyString& zcStr, CommandCallback cb);
+#endif
 
     HALOperationResult Exec_Hal_GetAvailableGPIOs(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_Hal_PrintDevices(ZeroCopyString& zcStr, CommandCallback cb);
@@ -209,6 +214,7 @@ namespace DALHAL {
 #if defined(DALHAL_PLATFORM_ESP32)
     HALOperationResult Exec_Hal_PrintSysJsonSchemas(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_System_SysCfg(ZeroCopyString& zcStr, CommandCallback cb);
+    HALOperationResult Exec_System_Update(ZeroCopyString& zcStr, CommandCallback cb);
 #endif
 
     HALOperationResult Exec_Api_PrintVirtualFiles(ZeroCopyString& zcStr, CommandCallback cb);
@@ -227,6 +233,7 @@ namespace DALHAL {
         DALHAL_CMD_EXEC_ENTRY("val", Exec_Hal_Read_Value, "hal read numeric value - short alias for value"),
     };
 
+#if !defined(DALHAL_MINIMAL)
     static constexpr CommandNode HalScriptItems[] = {
         DALHAL_CMD_EXEC_ENTRY_WFLAG("reload", Exec_Hal_Scripts_Reload, CommandNode::Flags::AUTOGEN_BUTTON, "scripts reload"),
         DALHAL_CMD_EXEC_ENTRY("validate", Exec_Hal_Scripts_Validate, "validate one script file of the scripts folder without loading it: hal/scripts/validate/<file>, the errors are in the log"),
@@ -235,6 +242,7 @@ namespace DALHAL {
         DALHAL_CMD_EXEC_ENTRY_WFLAG("stop", Exec_Hal_Scripts_Stop, CommandNode::Flags::AUTOGEN_BUTTON, "scripts stop/pause execution"),
         DALHAL_CMD_EXEC_ENTRY_WFLAG("start", Exec_Hal_Scripts_Start, CommandNode::Flags::AUTOGEN_BUTTON, "scripts start/resume execution"),
     };
+#endif
 
     static constexpr CommandNode HalConfigItems[] = {
         DALHAL_CMD_EXEC_ENTRY_WFLAG("reload", Exec_Hal_Config_Reload, CommandNode::Flags::AUTOGEN_BUTTON, "hal config first validate cfg from file and if success, 1. unloads the current cfg. 2. load new cfg. 3. reload/validate script."),
@@ -264,7 +272,9 @@ namespace DALHAL {
         DALHAL_CMD_GROUP_ENTRY("wr", HalWriteItems, "run device write cmds - alias for write"),
         DALHAL_CMD_GROUP_ENTRY("rd", HalReadItems, "run device read cmds - alias for read"),
         DALHAL_CMD_GROUP_ENTRY("config", HalConfigItems, "hal config cmds"),
+#if !defined(DALHAL_MINIMAL)
         DALHAL_CMD_GROUP_ENTRY("scripts", HalScriptItems, "script specific commands"),
+#endif
         DALHAL_CMD_GROUP_ENTRY("meta", HalMetaItems, "print metadata"),
     };
 #if defined(DALHAL_HAS_WIFI) // Arduino WiFi API (arduino core or ports/esp-idf/WiFi)
@@ -286,6 +296,7 @@ namespace DALHAL {
         DALHAL_CMD_EXEC_ENTRY("ver", Exec_System_Build_Ver_Print, "Print current build version"),
 #if defined(DALHAL_PLATFORM_ESP32)
         DALHAL_CMD_EXEC_ENTRY_WFLAG("syscfg", Exec_System_SysCfg, CommandNode::Flags::AUTOGEN_BUTTON, "the items of /sys/cfg.json and their state"),
+        DALHAL_CMD_EXEC_ENTRY_WFLAG("update", Exec_System_Update, (CommandNode::Flags::DANGER), "restart into the recovery updater (http://<ip>/ or espota), it boots the app again after 10 min without an update"),
 #endif
     };
 
@@ -557,6 +568,22 @@ namespace DALHAL {
         sbs.write(F("the system will now restart"));
         sbs.flush();
 
+        Platform::Restart();
+    }
+#endif
+#if defined(DALHAL_PLATFORM_ESP32)
+    HALOperationResult Exec_System_Update(ZeroCopyString& zcStr, CommandCallback cb) {
+        BlockStreamer bs(cb, "update", BlockStreamer::DataType::Json);
+        StringBuilderStreamer& sbs = bs.writer();
+        sbs.write_json_object_begin();
+        if (!RecoveryUpdater::Request()) {
+            sbs.write_jsonString(F("error"), F("no recovery updater on this device (old partition layout, see targets/recovery)"));
+            sbs.write_json_object_end();
+            return HALOperationResult::ExecutionFailed;
+        }
+        sbs.write_jsonString(F("info"), F("restarting into the recovery updater: http://<this ip>/ or espota"));
+        sbs.write_json_object_end();
+        sbs.flush();
         Platform::Restart();
     }
 #endif
@@ -964,9 +991,9 @@ namespace DALHAL {
         bool anyErrors = reloadJSON(zcStr, cb) == false;
 
         if (anyErrors) { return HALOperationResult::ExecutionFailed; }
-
+#if !defined(DALHAL_MINIMAL)
         anyErrors = (ScriptEngine::ValidateAndLoadAllActiveScripts() == false);
-
+#endif
         if (anyErrors) { return HALOperationResult::ExecutionFailed; }
         
         return HALOperationResult::Success;
@@ -976,7 +1003,7 @@ namespace DALHAL {
 
         return HALOperationResult::TODO_UnsupportedCommand;
     }
-
+#if !defined(DALHAL_MINIMAL)
     HALOperationResult Exec_Hal_Scripts_Reload(ZeroCopyString& zcStr, CommandCallback cb) {
         BlockStreamer bs(cb, "hal/scripts/reload", BlockStreamer::DataType::Json);
         StringBuilderStreamer& sbs = bs.writer();
@@ -1036,7 +1063,7 @@ namespace DALHAL {
         bs.writer().write_jsonString(F("info"), F("started"));
         return HALOperationResult::Success;
     }
-
+#endif
     HALOperationResult Exec_Hal_GetAvailableGPIOs(ZeroCopyString& zcStr, CommandCallback cb) {
         BlockStreamer bs(cb, "getAvailableGPIOs", BlockStreamer::DataType::Json);
         GPIO_manager::GetList(zcStr, bs.writer());

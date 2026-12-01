@@ -123,6 +123,7 @@ void ArduinoOTAClass::handle() {
         // invitation: "<cmd> <host tcp port> <size> <md5>\n"
         int c = 0; unsigned port = 0; unsigned long size = 0; char md5[33] = {};
         if (sscanf(buf, "%d %u %lu %32s", &c, &port, &size, md5) != 4 || (c != U_FLASH && c != U_SPIFFS)) return;
+        if (invitationCb && invitationCb()) return; // taken over (recovery updater)
         cmd = c;
         hostTcpPort = (uint16_t)port;
         imageSize = (uint32_t)size;

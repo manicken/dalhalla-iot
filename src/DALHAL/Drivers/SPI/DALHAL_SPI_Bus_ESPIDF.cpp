@@ -39,7 +39,7 @@ namespace Drivers {
 #endif
         static constexpr uint8_t COUNT = sizeof(hosts) / sizeof(hosts[0]);
 
-        struct State { bool open; int sck, miso, mosi; };
+        struct State { bool open; int sck, miso, mosi; uint8_t users; };
         static State state[COUNT] = {};
 
         uint8_t Count() { return COUNT; }
@@ -51,7 +51,7 @@ namespace Drivers {
             }
             State& s = state[busIndex];
             if (s.open) {
-                if (s.sck == sck && s.miso == miso && s.mosi == mosi) return hosts[busIndex]; // shared
+                if (s.sck == sck && s.miso == miso && s.mosi == mosi) { s.users++; return hosts[busIndex]; } // shared
                 printf("SPI: bus %u is already open with other pins (sck %d miso %d mosi %d)\r\n", busIndex, s.sck, s.miso, s.mosi);
                 return -1;
             }
@@ -67,8 +67,17 @@ namespace Drivers {
                 printf("SPI: bus %u could not be opened: %s\r\n", busIndex, esp_err_to_name(err));
                 return -1;
             }
-            s = { true, sck, miso, mosi };
+            s = { true, sck, miso, mosi, 1 };
             return hosts[busIndex];
+        }
+
+        void Close(uint8_t busIndex) {
+            if (busIndex >= COUNT || !state[busIndex].open) return;
+            State& s = state[busIndex];
+            if (s.users > 1) { s.users--; return; }
+            const esp_err_t err = spi_bus_free(hosts[busIndex]);
+            if (err != ESP_OK) { printf("SPI: bus %u could not be freed: %s\r\n", busIndex, esp_err_to_name(err)); return; }
+            s = {};
         }
     }
 }

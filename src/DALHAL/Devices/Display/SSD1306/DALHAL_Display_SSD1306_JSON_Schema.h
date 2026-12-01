@@ -23,11 +23,15 @@
 
 #pragma once
 
+#include <cstdint>
+
 namespace DALHAL {
 
     // forward declarations
     class Display_SSD1306; 
     struct I2C_Master_CreateFunctionContext;
+    struct SPI_Master_CreateFunctionContext;
+    struct DeviceCreateContext;
 
     namespace JsonSchema {
 
@@ -37,10 +41,14 @@ namespace DALHAL {
         namespace Display_SSD1306 {
 
             extern const JsonObjectSchema Root;
+            extern const JsonObjectSchema Root_SPI; // on a SPI node (ESP32)
 
             struct Extractors final {
                 /** used by the device class */
                 static void Apply(const DALHAL::I2C_Master_CreateFunctionContext& context, DALHAL::Display_SSD1306* out);
+                static void Apply_SPI(const DALHAL::SPI_Master_CreateFunctionContext& context, DALHAL::Display_SSD1306* out);
+                /** after the display is created: begin, then the elements */
+                static void Start(const DALHAL::DeviceCreateContext& context, DALHAL::Display_SSD1306* out, uint8_t addr);
             };
 
         }

@@ -31,6 +31,8 @@
 #include <DALHAL/Core/JsonConfig/Types/Base/DALHAL_JSON_Schema_TypeBase.h>
 #include <DALHAL/Core/JsonConfig/Types/Structures/DALHAL_JSON_Schema_ArrayOfObjects.h>
 #include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_UInt.h>
+#include <DALHAL/Core/JsonConfig/Types/Logical/DALHAL_JSON_Schema_HardwarePin.h>
+#include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h>
 #include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_String.h>
 #include <DALHAL/Core/JsonConfig/Types/Logical/String/DALHAL_JSON_Schema_StringHexBytes.h>
 #include <DALHAL/Core/JsonConfig/Types/Logical/String/DALHAL_JSON_Schema_StringSizeConstrained.h>
@@ -78,6 +80,36 @@ namespace DALHAL {
                 UnknownFieldPolicy::Warn,
             };
 
+#if defined(DALHAL_SPI_MASTER_SUPPORT)
+            // on a SPI node: the display's own pins instead of the address (sck/mosi are the node's)
+            constexpr SchemaHardwarePin csField = {"cs", FieldPolicy::Required, GPIO_manager::PinFunc::OUT};
+            constexpr SchemaHardwarePin dcField = {"dc", FieldPolicy::Required, GPIO_manager::PinFunc::OUT};
+            constexpr SchemaHardwarePin rstField = {"rst", FieldPolicy::Optional, GPIO_manager::PinFunc::OUT};
+            constexpr SchemaUInt mhzField = {"mhz", FieldPolicy::Optional, (uint32_t)1, (uint32_t)10, (uint32_t)8}; // SSD1306: 10 MHz max
+
+            constexpr const SchemaTypeBase* fields_SPI[] = {
+                &CommonBase::disabled_type_uidreq_note_group, // DALHAL_CommonSchemas_Base
+                &widthField,
+                &heightField,
+                &textsizeField,
+                &csField,
+                &dcField,
+                &rstField,
+                &mhzField,
+                &itemsField,
+                nullptr,
+            };
+
+            constexpr JsonObjectSchema Root_SPI = {
+                "Display_SSD1306_SPI",
+                fields_SPI,
+                nullptr, // no modes
+                nullptr, // no constraints
+                EmptyPolicy::Warn,
+                UnknownFieldPolicy::Warn,
+            };
+#endif
+
             void Extractors::Apply(const DALHAL::I2C_Master_CreateFunctionContext& context, DALHAL::Display_SSD1306* out) {
                 out->uid = encodeUID(JsonSchema::CommonBase::uidFieldRequired.ExtractFrom(*(context.jsonObjItem)));
 
@@ -90,16 +122,40 @@ namespace DALHAL {
                 // -1 = no reset pin; 400 kHz while the display is written (Adafruit's default), then back to the bus
                 // clock (Adafruit's default is 100 kHz, which overwrote the I2C freq of the cfg and #speed)
                 out->display = new Adafruit_SSD1306(width, height, context.bus.Wire(), -1, 400000UL, context.bus.Freq());
-                
+                out->display->setTextSize(textSize);
+                Start(context, out, addr);
+            }
+
+#if defined(DALHAL_SPI_MASTER_SUPPORT)
+            void Extractors::Apply_SPI(const DALHAL::SPI_Master_CreateFunctionContext& context, DALHAL::Display_SSD1306* out) {
+                const JsonVariant& j = *(context.jsonObjItem);
+                out->uid = encodeUID(JsonSchema::CommonBase::uidFieldRequired.ExtractFrom(j));
+                const uint32_t width = widthField.ExtractFrom(j);
+                const uint32_t height = heightField.ExtractFrom(j);
+                const int cs = csField.ExtractFrom(j);
+                const int dc = dcField.ExtractFrom(j);
+                const int rst = rstField.ExtractFrom(j); // -1 = none
+                const uint32_t mhz = mhzField.ExtractFrom(j);
+                out->display = new Adafruit_SSD1306(width, height, &context.spi, (int8_t)dc, (int8_t)rst, (int8_t)cs, mhz * 1000000UL);
+                out->display->setTextSize((uint8_t)textsizeField.ExtractFrom(j));
+                Start(context, out, 0);
+            }
+#endif
+
+            void Extractors::Start(const DALHAL::DeviceCreateContext& context, DALHAL::Display_SSD1306* out, uint8_t addr) {
+                // textsize was set before (begin keeps it)
                 delay(200);
-                if (out->display->begin(SSD1306_SWITCHCAPVCC, addr))
+                // SPI: addr 0, reset with the rst pin when there is one, the bus was begun by the SPI node
+                if (out->display->begin(SSD1306_SWITCHCAPVCC, addr, true, out->onSpi == false))
                 {
                     out->display->clearDisplay();
-                    out->display->setTextSize(textSize);
                     out->display->setTextColor(SSD1306_WHITE);
                     out->display->setCursor(0,0);
-                    //display.println(F("Hello ESP32!"));
                     out->display->display(); // <--- push buffer to screen
+                }
+                else if (out->onSpi)
+                {
+                    GlobalLogger.Error(F("SSD1306 (SPI) did not start (no memory for the frame buffer): "), decodeUID(out->uid).c_str());
                 }
                 else
                 {

@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="css/config.css">
 <link rel="stylesheet" href="css/scripts.css">
 <link rel="stylesheet" href="css/transfer.css">
+<link rel="stylesheet" href="css/notify.css">
+<link rel="stylesheet" href="css/sysinfo.css">
 </head>
 <body class="light">
 
@@ -21,8 +23,10 @@
       <a href="#console" data-tab="console">Console</a>
       <a href="#files" data-tab="files">Files</a>
       <a href="#config" data-tab="config">Config</a>
+      <a href="#system" data-tab="system" title="/sys/cfg.json: SD card, SPI buses, W5500 (read at boot)">System</a>
       <a href="#scripts" data-tab="scripts">Scripts</a>
       <a href="#transfer" data-tab="transfer">Import/Export</a>
+      <a href="#info" data-tab="info" title="build (date/time, git), chip, partition, heap, uptime">System Info</a>
     </nav>
     <button id="theme-toggle" onclick="toggleTheme()">🌙 dark</button>
   </div>
@@ -110,10 +114,7 @@
 <div id="tab-config" class="tab-page" hidden>
   <div id="cfg-topbar">
     <div class="logo">cfg<span>::</span>editor</div>
-    <select id="cfg-file" title="the file to edit: the DALHAL devices, or the system config read at boot (SD card, SPI buses, W5500)">
-      <option value="hal">/hal/cfg.json</option>
-      <option value="sys">/sys/cfg.json (system)</option>
-    </select>
+    <span id="cfg-file" title="the file being edited (the Config and System tabs)"></span>
     <button class="btn" id="cfg-reload" title="load /hal/cfg.json from the device (discards changes)">⟳ load</button>
     <button class="btn" id="cfg-import" title="load a cfg.json from this computer into the editor">↑ import</button>
     <button class="btn" id="cfg-export" title="download the config in the editor">↓ export</button>
@@ -233,7 +234,19 @@
   <div id="xp-msg"></div>
 </div>
 
+<!-- ── Tab: System Info, system/info (sysinfo.js is loaded when the tab is first shown) ── -->
+<div id="tab-info" class="tab-page" hidden>
+  <div id="si-bar">
+    <button class="cmd-btn" id="si-refresh">↻ refresh</button>
+    <label title="every 5 s while this tab is shown"><input type="checkbox" id="si-auto" checked> auto refresh</label>
+    <span id="si-status"></span>
+  </div>
+  <div id="si-note" hidden></div>
+  <div id="si-body"></div>
+</div>
+
 <script src="domHelpers.js"></script>
+<script src="notify.js"></script>
 <script src="cfgSchema.js"></script>
 <script src="codeEditor.js"></script>
 <script src="scriptTools.js"></script>

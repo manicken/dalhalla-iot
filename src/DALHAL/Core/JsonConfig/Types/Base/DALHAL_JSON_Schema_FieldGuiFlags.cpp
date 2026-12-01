@@ -81,6 +81,11 @@ namespace DALHAL {
                     first = false;
                     sbs.write_jsonQuoted(F("NoExport"));
                 }
+                if (hasFlag(flags, Dropdown)) {
+                    if (first == false) { sbs.write_json_value_separator(); }
+                    first = false;
+                    sbs.write_jsonQuoted(F("Dropdown"));
+                }
                 sbs.write_json_array_end();
             }
 

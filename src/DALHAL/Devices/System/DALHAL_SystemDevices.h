@@ -27,9 +27,13 @@
   A permanent item locks its pins (GPIO_manager::ReserveSystemPin) when it is created; /hal/cfg.json devices
   can not use them.
 
-    SPI    a SPI bus (ESP-IDF): "bus" index, "sck", "miso", "mosi"; SD/W5500 refer to it by its uid
-    SD     the SD card: "bus": "auto" (default, the boot autodetect) | "sdmmc" | <uid of a SPI item> + "cs", "khz";
-           sdmmc: "width" 4|1, "pullup" (a GPIO that powers the pull-ups)
+    SPI    a SPI bus (ESP-IDF): "bus" index, "sck", "miso", "mosi"; SD/W5500 refer to it by its uid, a SPI node of
+           /hal/cfg.json too ("sys": uid; choosing it is the opt-in, a bus without such a node stays the system's)
+    I2C    an I2C bus: "bus" port, "sda", "scl", "freq"; an I2C node of /hal/cfg.json may use it ("sys": uid)
+    SD_SDMMC  the SD card on the SDMMC port (ESP32 only, fixed pins): "width" 4|1, "pullup" (a GPIO that powers the
+              pull-ups); without an SD item the boot autodetect looks for it
+    SD_SPI    the SD card on a SPI bus (ESP-IDF): "spi" (uid of a SPI item), "cs", "khz"
+              SD_SDMMC and SD_SPI share one instance (registry countGroup "SD"): one card, mounted at /sd
     W5500  Ethernet: "bus": <uid of a SPI item>, "cs", "irq" (optional, else polled), "rst" (optional),
            "mhz", static fallback "ip"/"gateway"/"subnet"/"dns" (used when DHCP gives no address)
 */
@@ -43,6 +47,7 @@
 #include <string>
 #include <DALHAL/Core/Types/DALHAL_Device.h>
 #include <DALHAL/Core/Types/DALHAL_Registry.h>
+#include <DALHAL/Drivers/I2C/DALHAL_I2C_Bus.h>
 
 namespace DALHAL {
 
@@ -64,15 +69,41 @@ namespace DALHAL {
     };
 #endif
 
-    class Sys_SD : public Device {
+    class Sys_I2C : public Device {
     public:
         static const Registry::DefineBase RegistryDefine;
         static Device* Create(DeviceCreateContext& context);
         const Registry::DefineBase* GetRegistryDefine() override { return &RegistryDefine; }
         void PrintTo(StringBuilderStreamer& sbs) override;
 
-        explicit Sys_SD(DeviceCreateContext& context);
+        explicit Sys_I2C(DeviceCreateContext& context);
+        // the bus lives as long as the firmware runs (never deleted), /hal/cfg.json nodes borrow it ("sys")
+        Drivers::I2C_Bus* bus = nullptr;
+        int sda = -1, scl = -1;
+    };
+
+    /** the state of the SD card (both SD types) */
+    class Sys_SD_Base : public Device {
+    public:
+        explicit Sys_SD_Base(const char* type) : Device(type) {}
+        void PrintTo(StringBuilderStreamer& sbs) override;
         bool mounted = false;
+    };
+
+    class Sys_SD_SDMMC : public Sys_SD_Base {
+    public:
+        static const Registry::DefineBase RegistryDefine;
+        static Device* Create(DeviceCreateContext& context);
+        const Registry::DefineBase* GetRegistryDefine() override { return &RegistryDefine; }
+        explicit Sys_SD_SDMMC(DeviceCreateContext& context);
+    };
+
+    class Sys_SD_SPI : public Sys_SD_Base {
+    public:
+        static const Registry::DefineBase RegistryDefine;
+        static Device* Create(DeviceCreateContext& context);
+        const Registry::DefineBase* GetRegistryDefine() override { return &RegistryDefine; }
+        explicit Sys_SD_SPI(DeviceCreateContext& context);
     };
 
     class Sys_W5500 : public Device {
@@ -88,6 +119,8 @@ namespace DALHAL {
 
     /** the SPI item with this uid (created before its users), nullptr when there is none; ESP-IDF only */
     Device* FindSystemSpiBus(const char* uid);
+    /** the I2C item with this uid, nullptr when there is none (used by I2C nodes of /hal/cfg.json, "sys") */
+    Sys_I2C* FindSystemI2CBus(const char* uid);
 }
 
 #endif

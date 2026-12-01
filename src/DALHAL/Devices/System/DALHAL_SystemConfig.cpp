@@ -27,6 +27,8 @@
 
 #include <cstring>
 #include <string>
+#include <sdkconfig.h>   // CONFIG_IDF_TARGET_*
+#include <soc/soc_caps.h> // SOC_SDMMC_HOST_SUPPORTED
 #include <ArduinoJson.h>
 #include <LittleFS.h>
 #include <Support/LittleFS_ext.h>
@@ -44,16 +46,32 @@
 
 namespace DALHAL {
 
+    // the instance limits (maxCount, countGroup) are what the hardware/drivers have: the SPI buses of the chip
+    // (Drivers::SPI_Bus), one SDMMC port and one mounted card (/sd) for both SD types, one W5500 link
+#if CONFIG_IDF_TARGET_ESP32
+    constexpr uint8_t SPI_BUS_COUNT = 2; // VSPI, HSPI
+    constexpr uint8_t I2C_PORT_COUNT = 2;
+#else
+    constexpr uint8_t SPI_BUS_COUNT = 1; // FSPI
+    constexpr uint8_t I2C_PORT_COUNT = 1;
+#endif
     constexpr Registry::Item systemItems[] = {
 #if defined(DALHAL_BACKEND_ESPIDF)
-        {"SPI", &Sys_SPI::RegistryDefine},
+        {"SPI", &Sys_SPI::RegistryDefine, SPI_BUS_COUNT},
 #endif
-        {"SD", &Sys_SD::RegistryDefine},
+        {"I2C", &Sys_I2C::RegistryDefine, I2C_PORT_COUNT},
+#if SOC_SDMMC_HOST_SUPPORTED && CONFIG_IDF_TARGET_ESP32
+        {"SD_SDMMC", &Sys_SD_SDMMC::RegistryDefine, 1, "SD"},
+#endif
+#if defined(DALHAL_BACKEND_ESPIDF)
+        {"SD_SPI", &Sys_SD_SPI::RegistryDefine, 1, "SD"},
+#endif
 #if defined(DALHAL_BACKEND_ESPIDF) && DALHAL_NET_W5500_SUPPORT
-        {"W5500", &Sys_W5500::RegistryDefine},
+        {"W5500", &Sys_W5500::RegistryDefine, 1},
 #endif
+        Registry::TerminatorItem, // never empty (Arduino ESP32-C3 has none of the above), not counted
     };
-    constexpr Registry::DeviceRegistry SystemRegistry = {systemItems, sizeof(systemItems) / sizeof(systemItems[0]), "SYSTEM", "SYSTEM"};
+    constexpr Registry::DeviceRegistry SystemRegistry = {systemItems, sizeof(systemItems) / sizeof(systemItems[0]) - 1, "SYSTEM", "SYSTEM"};
 
     static Device** items = nullptr;
     static int itemCount = 0;
@@ -63,6 +81,15 @@ namespace DALHAL {
         const HAL_UID wanted = encodeUID(uid);
         for (int i = 0; i < itemCount; i++) {
             if (items[i] != nullptr && strcmp(items[i]->Type, "SPI") == 0 && items[i]->uid == wanted) return items[i];
+        }
+        return nullptr;
+    }
+
+    Sys_I2C* FindSystemI2CBus(const char* uid) {
+        if (uid == nullptr) return nullptr;
+        const HAL_UID wanted = encodeUID(uid);
+        for (int i = 0; i < itemCount; i++) {
+            if (items[i] != nullptr && strcmp(items[i]->Type, "I2C") == 0 && items[i]->uid == wanted) return static_cast<Sys_I2C*>(items[i]);
         }
         return nullptr;
     }
@@ -124,12 +151,12 @@ namespace DALHAL {
                 }
                 items = new Device*[enabled > 0 ? enabled : 1]();
                 itemCount = 0;
-                // the SPI buses first, the other items refer to them by uid
+                // the buses (SPI, I2C) first, the other items refer to them by uid
                 for (int pass = 0; pass < 2; pass++) {
                     for (JsonVariant item : arr) {
                         if (Device::DisabledOrCommentItem(item)) continue;
                         const char* type = item[DALHAL_KEYNAME_TYPE].as<const char*>();
-                        const bool isBus = strcmp(type, "SPI") == 0;
+                        const bool isBus = strcmp(type, "SPI") == 0 || strcmp(type, "I2C") == 0;
                         if ((pass == 0) != isBus) continue;
                         const Registry::Item& regItem = Registry::GetItem(SystemRegistry, type);
                         if (regItem.typeName == nullptr || regItem.def->Create_Function == nullptr) continue; // validated, should not happen
@@ -137,7 +164,7 @@ namespace DALHAL {
                         ctx.jsonObjItem = &item;
                         ctx.deviceType = regItem.typeName;
                         items[itemCount++] = regItem.def->Create_Function(ctx); // permanent items lock their pins here
-                        if (strcmp(type, "SD") == 0) sdCreated = true;
+                        if (strncmp(type, "SD_", 3) == 0) sdCreated = true;
                     }
                 }
                 // what is left DYNAMIC belongs to temporary items (boot only): free for /hal/cfg.json

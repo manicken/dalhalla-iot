@@ -1,0 +1,29 @@
+# DALHAL recovery updater: as small as possible, it only has to get a new firmware onto the device
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../partitions_recovery_32mbit.csv"
+
+# size
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+CONFIG_COMPILER_OPTIMIZATION_CHECKS_SILENT=y
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y
+CONFIG_ESP_ERR_TO_NAME_LOOKUP=n
+CONFIG_NEWLIB_NANO_FORMAT=y
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+CONFIG_LOG_MAXIMUM_LEVEL_WARN=y
+CONFIG_LWIP_IPV6=n
+CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
+CONFIG_ESP_WIFI_ENABLE_WPA3_SAE=n
+CONFIG_ESP_WIFI_ENABLE_WPA3_OWE_STA=n
+CONFIG_ESP_WIFI_SOFTAP_SAE_SUPPORT=n
+
+# network
+CONFIG_ETH_SPI_ETHERNET_W5500=y
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=6144
+
+# rollback (both projects build the same bootloader setting): a new app that is restarted before it confirmed
+# itself (RecoveryUpdater::ConfirmApp, when the network is up) is marked invalid and the bootloader starts the
+# recovery updater (factory) instead
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

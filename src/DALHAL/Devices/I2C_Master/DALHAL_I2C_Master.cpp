@@ -91,7 +91,7 @@ namespace DALHAL {
             devices = nullptr;
             deviceCount = 0;
         }
-        delete bus; // gives the port back, the pins become inputs
+        if (ownsBus) delete bus; // gives the port back, the pins become inputs; a system bus stays open
         bus = nullptr;
     }
 
@@ -106,6 +106,7 @@ namespace DALHAL {
         sbs.write_jsonNumber(F("port"), (uint32_t)port);
         sbs.write_json_value_separator();
         sbs.write_jsonNumber(F("freq"), bus ? bus->Freq() : freq);
+        if (!ownsBus) { sbs.write_json_value_separator(); sbs.write_jsonString(F("bus"), F("system (/sys/cfg.json)")); }
         if (bus == nullptr) {
             sbs.write_json_value_separator();
             sbs.write_jsonString(F("error"), F("the I2C port could not be opened, see the log"));

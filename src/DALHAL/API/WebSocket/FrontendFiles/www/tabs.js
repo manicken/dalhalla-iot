@@ -8,23 +8,27 @@ const TABS = {
   console: { script: null },
   files:   { script: 'files.js', api: () => window.FilesTab },
   config:  { script: 'config.js', api: () => window.ConfigTab },
+  // the same editor page for /sys/cfg.json (config.js keeps the state of both files)
+  system:  { page: 'config', script: 'config.js', api: () => window.ConfigTab },
   scripts: { script: 'scripts.js', api: () => window.ScriptsTab },
   transfer: { script: 'transfer.js', api: () => window.TransferTab },
+  info:    { script: 'sysinfo.js', api: () => window.SysInfoTab },
 };
 const tabLoaded = {};
 
 function showTab(hash) {
   let name = hash.split('=')[0];
   if (!(name in TABS)) name = 'console';
-  document.querySelectorAll('.tab-page').forEach(p => { p.hidden = p.id !== 'tab-' + name; });
+  const page = TABS[name].page || name;
+  document.querySelectorAll('.tab-page').forEach(p => { p.hidden = p.id !== 'tab-' + page; });
   document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('active', a.dataset.tab === name));
 
   const tab = TABS[name];
-  if (tab.script && !tabLoaded[name]) {
-    tabLoaded[name] = true;
+  if (tab.script && !tabLoaded[tab.script]) { // one script can serve two tabs (config, system)
+    tabLoaded[tab.script] = true;
     document.body.append(newEl('script', { src: tab.script })); // calls its own onShow when loaded
   } else if (tab.api && tab.api()) {
-    tab.api().onShow();
+    tab.api().onShow(name);
   }
 }
 

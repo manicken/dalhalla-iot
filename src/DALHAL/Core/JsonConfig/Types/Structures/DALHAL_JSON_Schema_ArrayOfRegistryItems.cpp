@@ -24,6 +24,9 @@
 #include "DALHAL_JSON_Schema_ArrayOfRegistryItems.h"
 
 #include <stdlib.h>
+#include <cstring>
+#include <string>
+#include <DALHAL/Core/JsonConfig/DALHAL_JSON_Config_Strings.h> // DALHAL_KEYNAME_TYPE
 #include <DALHAL/Support/DALHAL_Logger.h>
 
 #include <DALHAL/Core/JsonConfig/Types/Base/DALHAL_JSON_Schema_TypeBase.h>
@@ -99,6 +102,49 @@ namespace DALHAL {
                     continue; // skip the current json device
                 }
                 JsonObjectSchema::ValidateJson(regItem.def->jsonSchema, regItem.typeName, jsonItem, anyError);
+            }
+
+            // the instance limits of the registry (Registry::Item maxCount/countGroup), enabled items only
+            for (size_t r = 0; r < reg.count; ++r) {
+                const Registry::Item& limited = reg.items[r];
+                if (limited.typeName == nullptr || limited.maxCount == 0) continue;
+                // a group is checked once, at its first type
+                bool seenGroup = false;
+                for (size_t q = 0; q < r && limited.countGroup != nullptr; ++q) {
+                    if (reg.items[q].countGroup != nullptr && strcmp(reg.items[q].countGroup, limited.countGroup) == 0) { seenGroup = true; break; }
+                }
+                if (seenGroup) continue;
+                uint32_t count = 0;
+                for (uint32_t i = 0; i < itemCount; ++i) {
+                    JsonVariant jsonItem = items[i];
+                    if (!jsonItem.is<JsonObject>() || DALHAL::Device::DisabledInJson(jsonItem)) continue;
+                    const char* t = jsonItem[DALHAL_KEYNAME_TYPE].as<const char*>();
+                    if (t == nullptr) continue;
+                    const Registry::Item& it = Registry::GetItem(reg, t);
+                    if (it.typeName == nullptr) continue;
+                    const bool same = (limited.countGroup != nullptr)
+                        ? (it.countGroup != nullptr && strcmp(it.countGroup, limited.countGroup) == 0)
+                        : (it.typeName == limited.typeName);
+                    if (same) count++;
+                }
+                if (count > limited.maxCount) {
+                    // "2 SD items (SD_SDMMC/SD_SPI), this firmware supports at most 1 @ sys"
+                    std::string msg = std::to_string(count) + " " + (limited.countGroup ? limited.countGroup : limited.typeName) + " items";
+                    if (limited.countGroup != nullptr) {
+                        msg += " (";
+                        bool first = true;
+                        for (size_t q = 0; q < reg.count; ++q) {
+                            if (reg.items[q].countGroup == nullptr || strcmp(reg.items[q].countGroup, limited.countGroup) != 0) continue;
+                            if (!first) msg += "/";
+                            first = false;
+                            msg += reg.items[q].typeName;
+                        }
+                        msg += ")";
+                    }
+                    msg += ", this firmware supports at most " + std::to_string(limited.maxCount) + " @ " + sourceObjTypeName;
+                    GlobalLogger.Error(F("too many items: "), msg.c_str());
+                    anyError = true;
+                }
             }
 
             return ValidatorResult::Success;

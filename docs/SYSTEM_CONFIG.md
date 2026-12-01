@@ -1,6 +1,6 @@
 # System configuration (`/sys/cfg.json`)
 
-Status (2026-11-30): **step 1 implemented** on ESP-IDF (ESP32 family): item types `SPI`, `SD`, `W5500`, loaded at boot by `DALHAL::SystemConfig` (`src/DALHAL/Devices/System`). The Config tab edits it (file selector `/sys/cfg.json (system)`, "save + restart" shows the state of the items afterwards, `system/syscfg`). Not yet: boot display, shared buses for `/hal/cfg.json` devices.
+Status (2026-11-30): **step 1 implemented** on ESP-IDF (ESP32 family): item types `SPI`, `SD`, `W5500`, loaded at boot by `DALHAL::SystemConfig` (`src/DALHAL/Devices/System`). The System tab edits it with the same editor as the Config tab (`/hal/cfg.json`); both files keep their state, also unsaved changes, when the other tab is shown, and are checked against each other (pins). "save + restart" shows the state of the items afterwards (`system/syscfg`); saving `/hal/cfg.json` while `/sys/cfg.json` is unsaved asks to save both. Not yet: boot display, shared buses for `/hal/cfg.json` devices.
 
 The system configuration sets up the hardware and system parts that must exist before the normal DALHAL runtime starts. It sits next to the DALHAL configuration and does not replace it:
 
@@ -85,17 +85,53 @@ A JSON array of items, as `/hal/cfg.json`, validated against `SystemRegistry` wi
 [
   { "type": "SPI",   "uid": "spi0", "sck": 18, "miso": 19, "mosi": 23 },
   { "type": "W5500", "uid": "eth",  "bus": "spi0", "cs": 5, "irq": 4 },
-  { "type": "SD",    "uid": "sd",   "bus": "spi0", "cs": 13, "khz": 20000 }
+  { "type": "SD_SPI", "uid": "sd",  "spi": "spi0", "cs": 13, "khz": 20000 }
 ]
 ```
 
 | Type | Fields | Notes |
 |---|---|---|
-| `SPI` | `bus` (index, default 0), `sck`, `miso`, `mosi` | ESP-IDF. Index 0 = VSPI (SPI3) on the ESP32, FSPI (SPI2) on the C3/C6; 1 = HSPI (SPI2) on the ESP32. Opened at boot, the items below use it by `uid` and share it (own CS each). Created before the other items. |
-| `SD` | `bus`: `"auto"` (default) \| `"sdmmc"` \| uid of a `SPI` item; SPI: `cs`, `khz` (default 20000); SDMMC: `width` 4 \| 1, `pullup` | `auto` is the boot autodetect (SDMMC, only when D0 and CMD have pull-ups and the pins are free). Without an `SD` item the autodetect runs as well. 4-bit falls back to 1-bit when D1..D3 are used by another item. |
+| `SPI` | `bus` (index, default 0), `sck`, `miso`, `mosi` | ESP-IDF. Index 0 = VSPI (SPI3) on the ESP32, FSPI (SPI2) on the C3/C6; 1 = HSPI (SPI2) on the ESP32. Opened at boot, the items below use it by `uid` and share it (own CS each), a SPI node of `/hal/cfg.json` too (`"sys"`). Created before the other items. |
+| `I2C` | `bus` (port, default 0), `sda`, `scl`, `freq` (default 100000) | An I2C bus opened at boot and owned by the system for the whole run. The I2C node of `/hal/cfg.json` may use it (`"sys"`). Created before the other items. |
+| `SD_SDMMC` | `width` 4 \| 1 (default 4), `pullup` | ESP32 only (the chip with the SDMMC port, fixed pins). 4-bit falls back to 1-bit when D1..D3 are used by another item. Without an SD item the boot autodetect looks for this slot (only when D0 and CMD have pull-ups and the pins are free). |
+| `SD_SPI` | `spi` (uid of a `SPI` item), `cs`, `khz` (default 20000) | ESP-IDF. On a SPI bus, shared with e.g. the W5500, own CS. |
 | `W5500` | `bus` (uid of a `SPI` item), `cs`, `irq` (optional, else polled), `rst` (optional), `mhz` (default 20), static fallback `ip`, `gateway`, `subnet`, `dns` | Needs `DALHAL_NET_W5500_SUPPORT` (on by default on ESP-IDF, `=0` leaves ~45 KB out). The boot waits for the first link with an IP (WiFi or Ethernet, at most 8 s). |
 
+Instance limits (registry, `Registry::Item` maxCount/countGroup): `SPI` at most as many as the chip has buses (2 on the ESP32, 1 on the C3/C6), `SD_SDMMC` + `SD_SPI` together 1 (group "SD": one card on /sd), `W5500` 1. The firmware refuses a file with more (board defaults), the Config tab reports it and does not add or duplicate beyond the limit.
+
+A reference to a SPI item (`bus` of W5500, `spi` of SD_SPI) is a `StringUID_Path` with `refType` "SPI" and the gui flag `Dropdown`: the Config tab offers the SPI items of the file in a list and reports a uid that is missing or of another type.
+
 Errors (invalid JSON, unknown type, a pin conflict inside the file) are logged and the board defaults are used. The `hal/meta/gpio` command lists the locked pins with their owner (`"locked": {"5": "W5500", ...}`).
+
+## Using a system bus in /hal/cfg.json
+
+A bus node of `/hal/cfg.json` (the `I2C` node, and the `SPI` node on the ESP32 family) has two modes, chosen by its
+fields (the schema modes select by the fields that are there):
+
+```json
+{ "type": "I2C", "uid": "i2c", "sckpin": 22, "sdapin": 21, "items": [ ... ] }   // own pins: it opens a port
+{ "type": "I2C", "uid": "i2c", "sys": "i2c0", "items": [ ... ] }                // a bus of /sys/cfg.json
+{ "type": "SPI", "uid": "spi", "sck": 18, "mosi": 23, "miso": 19, "busindex": 0, "items": [ ... ] } // own pins
+{ "type": "SPI", "uid": "spi", "sys": "spi0", "items": [ ... ] }               // a SPI bus of /sys/cfg.json
+```
+
+A device on a SPI node has its own CS (and e.g. DC, RST) pins, the bus pins are the node's:
+
+```json
+{ "type": "SSD1306", "uid": "oled", "width": 128, "height": 64, "cs": 5, "dc": 17, "rst": 16, "mhz": 8, "items": [ ... ] }
+```
+
+- `sys` is a `StringUID_Path` with `refType` "I2C" and `refFile` "sys": the Config tab offers the I2C items of the
+  System tab (also unsaved ones) in a list and reports a missing or wrong bus. Choosing a system bus is the opt-in to
+  share it: a bus that no node of `/hal/cfg.json` uses stays the system's alone (e.g. the SPI bus of a W5500).
+- In the system mode `freq` and `busindex` must not be there (they belong to the system bus), and no pins are reserved
+  (the system locked them). The node borrows the bus: a cfg reload deletes the node, not the bus.
+- The I2C and SPI devices stay under their bus node, never in the root.
+- SPI on ESP-IDF: the node gets the bus from `Drivers::SPI_Bus::Open` (a system bus with the same pins is shared,
+  counted, `Close` frees a bus only when its last user closes it) and a `SPIClass` (ports/esp-idf/SPI) attached to it.
+  The `SPIClass` adds one `spi_master` device without hardware CS (the library drives CS), `beginTransaction` takes the
+  bus (`spi_device_acquire_bus`) so the W5500/SD card on it wait until `endTransaction`. On Arduino (ESP32) only the
+  own pins mode exists (`SPIClass(VSPI/HSPI/FSPI)`), the system mode is an error there.
 
 ## Relation to what exists
 
@@ -105,7 +141,6 @@ Errors (invalid JSON, unknown type, a pin conflict inside the file) are logged a
 
 ## Open points
 
-- How a `/hal/cfg.json` device refers to a shared system bus (`"sys.spi0"` or similar).
 
 ## Shared SPI bus
 

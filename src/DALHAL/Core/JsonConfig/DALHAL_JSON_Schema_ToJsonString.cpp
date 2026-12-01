@@ -168,6 +168,38 @@ namespace DALHAL {
                     //item.define->ToJson(ByReference[i].schema, sbs, SchemaEmitMode::Full);
                 }
                 sbs.write_json_array_end();
+
+                // "limits": { regPath: { type: { "max": n, "group": "SD" } } } the instance limits of the registries
+                // (Registry::Item maxCount), only the limited types, so the editor can check them too
+                sbs.write_json_value_separator();
+                sbs.write_jsonMemberStart(F("limits"));
+                sbs.write_json_object_begin();
+                bool firstReg = true;
+                for (size_t i = 0; i < registers.size(); i++) {
+                    if (registers[i].regPath == nullptr) continue;
+                    const Registry::DeviceRegistry& r = registers[i].reg;
+                    bool any = false;
+                    for (size_t k = 0; k < r.count; k++) if (r.items[k].typeName != nullptr && r.items[k].maxCount > 0) any = true;
+                    if (!any) continue;
+                    if (!firstReg) sbs.write_json_value_separator();
+                    firstReg = false;
+                    sbs.write_jsonMemberStart(registers[i].regPath);
+                    sbs.write_json_object_begin();
+                    bool firstType = true;
+                    for (size_t k = 0; k < r.count; k++) {
+                        const Registry::Item& it = r.items[k];
+                        if (it.typeName == nullptr || it.maxCount == 0) continue;
+                        if (!firstType) sbs.write_json_value_separator();
+                        firstType = false;
+                        sbs.write_jsonMemberStart(it.typeName);
+                        sbs.write_json_object_begin();
+                        sbs.write_jsonNumber(F("max"), (uint32_t)it.maxCount);
+                        if (it.countGroup != nullptr) { sbs.write_json_value_separator(); sbs.write_jsonString(F("group"), it.countGroup); }
+                        sbs.write_json_object_end();
+                    }
+                    sbs.write_json_object_end();
+                }
+                sbs.write_json_object_end();
                 sbs.write_json_object_end();
 
                 // dont forget to clean when done

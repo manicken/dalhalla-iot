@@ -46,6 +46,9 @@ namespace Drivers {
          * A bus that is already open is shared when the pins are the same, other pins are an error.
          */
         int Open(uint8_t busIndex, int sck, int miso, int mosi);
+
+        /** gives back one Open; the bus is freed when the last user closes it (all its devices must be removed) */
+        void Close(uint8_t busIndex);
     }
 }
 

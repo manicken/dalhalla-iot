@@ -33,7 +33,9 @@
 
     #include <DALHAL/Core/Manager/DALHAL_DeviceManager.h>
     #include <DALHAL/API/DALHAL_CommandExecutor.h>
+    #if !defined(DALHAL_MINIMAL)
     #include <DALHAL/ScriptEngine/DALHAL_SCRIPT_ENGINE.h>
+    #endif
 #if defined(_WIN32) || defined(__linux__) || defined(__APPLE__) // use this to avoid getting vscode error here
    // #include "ports/DALHAL_REST/DALHAL_REST.h"
 #endif

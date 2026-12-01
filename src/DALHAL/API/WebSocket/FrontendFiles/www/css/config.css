@@ -28,7 +28,7 @@ body.dark #tab-config {
 #cfg-topbar { display: flex; align-items: center; gap: 8px; padding: 7px 14px; background: var(--bg1); border-bottom: 1px solid var(--line); flex-shrink: 0; flex-wrap: wrap; }
 #cfg-topbar .logo { font-family: var(--font); font-size: 13px; font-weight: 700; color: var(--acc); letter-spacing: 0.05em; margin-right: 8px; }
 #cfg-topbar .logo span { color: var(--txt2); font-weight: 400; }
-#cfg-file { font-family: var(--font); font-size: 11px; padding: 3px 6px; background: var(--bg1); color: var(--txt0); border: 1px solid var(--line2); border-radius: var(--r); }
+#cfg-file { font-family: var(--font); font-size: 11px; color: var(--txt1); }
 #cfg-main { display: flex; flex: 1; min-height: 0; }
 
 /* ── buttons ── */
@@ -181,5 +181,12 @@ body.dark #tab-config {
 #tab-config .sdot { width: 6px; height: 6px; border-radius: 50%; background: var(--grn); flex-shrink: 0; }
 #tab-config .sdot.err { background: var(--red); }
 #tab-config .sdot.warn { background: var(--yel); }
+/* an error/warning gets an icon and a coloured text, so it is seen at once */
+#tab-config .sdot.err, #tab-config .sdot.warn { width: 14px; height: 14px; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: 9px; font-weight: 700; line-height: 1; }
+#tab-config .sdot.err::after { content: '\2715'; }
+#tab-config .sdot.warn::after { content: '!'; }
+#cfg-statusbar.err { border-top: 2px solid var(--red); }
+#cfg-statusbar.err #cfg-smsg { color: var(--red); font-weight: 600; }
+#cfg-statusbar.warn #cfg-smsg { color: var(--yel); }
 #tab-config .empty { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; gap: 10px; color: var(--txt3); }
 #tab-config .em-icon { font-size: 32px; }

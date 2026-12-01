@@ -12,6 +12,7 @@ pc_simulation/src
 secrets
 html/node_modules
 src/DALHAL/API/WebSocket/FrontendFiles/Generated
+src/BUILD_INFO_Generated.h
 
 # linker map written by the build
 output.map

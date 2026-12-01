@@ -129,6 +129,8 @@ namespace EthW5500Link {
 
     bool IsConfigured() { return configured; }
 
+    const Config* GetConfig() { return configured ? &cfg : nullptr; }
+
     // the start is done in steps, a later retry (Loop, module connected or powered after boot) continues where
     // the last attempt stopped, so nothing is created twice
     static bool baseReady = false;   // netif/event loop/isr service/SPI bus

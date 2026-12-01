@@ -39,6 +39,7 @@
 #include <DALHAL/Drivers/SD/DALHAL_SD_Card.h>
 #include <DALHAL/Devices/System/DALHAL_SystemConfig.h>
 #include <Support/Time_ext.h>
+#include <System/RecoveryUpdater.h>
 #endif
 #include <Scheduler/Scheduler.h>
 #include <System/Network/Network.h>
@@ -86,6 +87,9 @@ namespace App {
         DALHAL::WebSocketAPI::setup(); // keeps a running server
         NTP::NTPConnect();
         ArduinoOTA.begin();            // espota, "pio run -t upload" with the IP as upload_port
+#if defined(DALHAL_PLATFORM_ESP32)
+        RecoveryUpdater::ConfirmApp(); // a new firmware is reachable: no rollback to the updater any more
+#endif
         Scheduler::setup(nameToFunctionList, sizeof(nameToFunctionList) / sizeof(nameToFunctionList[0]));
         Info::startTime = now();
 #if defined(DALHAL_PLATFORM_ESP32)
@@ -120,6 +124,17 @@ namespace App {
         // /sys/cfg.json: SD card, SPI buses, W5500 (docs/SYSTEM_CONFIG.md), before the network (W5500) and the cfg:
         // its items lock their pins; without the file the board defaults (SD autodetect, W5500 build flags)
         DALHAL::SystemConfig::Load();
+        RecoveryUpdater::SyncSettings(); // the W5500 wiring for the recovery updater (NVS)
+#if defined(DALHAL_BACKEND_ESPIDF)
+        // with the recovery updater the app receives no firmware: an espota invitation restarts into the updater,
+        // which answers the next try of the host (espota.py tries 10 times, 10 s each)
+        if (RecoveryUpdater::Available()) {
+            ArduinoOTA.onInvitation([]() {
+                if (!RecoveryUpdater::Request()) return false;
+                Platform::Restart();
+            });
+        }
+#endif
 #endif
 
         // WiFi credentials are the ones stored in NVS (shared by the Arduino and ESP-IDF firmware)

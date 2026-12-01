@@ -41,6 +41,9 @@ namespace DALHAL {
             struct Extractors final {
                 /** used by the device class */
                 static void Apply(DALHAL::DeviceCreateContext& context, DALHAL::I2C_Master* out);
+                /** the modes: own pins (opens a port), or a shared I2C bus of /sys/cfg.json ("sys") */
+                static void Apply_PinsMode(const DALHAL::DeviceCreateContext& context, void* out);
+                static void Apply_SysMode(const DALHAL::DeviceCreateContext& context, void* out);
             };
 
         }

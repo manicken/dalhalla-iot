@@ -51,6 +51,7 @@
 #include <DALHAL/Devices/GeneralOutputs/SinglePulseOutput/DALHAL_SinglePulseOutput.h>
 
 #include <DALHAL/Devices/I2C_Master/DALHAL_I2C_Master.h> // Drivers/I2C, all backends
+#include <DALHAL/Devices/SPI_Master/DALHAL_SPI_Master.h> // ESP32 family (DALHAL_SPI_MASTER_SUPPORT)
 #include <DALHAL/Devices/REGO600/DALHAL_REGO600.h> // Drivers/UART, all backends
 
 #include <DALHAL/Devices/Sensors/OneWireTemp/DALHAL_OneWireTemp.h> // Drivers/OneWire, all backends
@@ -81,26 +82,35 @@
 // to make sure that the template is updated as well
 #include <DALHAL/Devices/Template/DALHAL__Template_.h> 
 
+// DALHAL_MINIMAL (build flag): only the simple devices (script vars, digital I/O, button, relays, container,
+// HomeAssistant), for small builds like 1 MB ESP8266 smart plugs; the code of the others is not linked
+// (nothing refers to it any more, --gc-sections drops it)
 namespace DALHAL {
 
     constexpr Registry::Item items[] = {
 
          /** ---------------- Script-backed Devices ---------------- */
+#if !defined(DALHAL_MINIMAL)
         {"VAR", &ScriptVariable::RegistryDefine},
         {"CONSTVAR", &ScriptVariableReadOnly::RegistryDefine},
-        {"WRITEVAR", &ScriptVariableWriteOnlyTest::RegistryDefine}, // only a development test device, that is used when testing write only functionality
-        {"ARRAY", &ScriptArray::RegistryDefine},
 
+        {"WRITEVAR", &ScriptVariableWriteOnlyTest::RegistryDefine}, // only a development test device, that is used when testing write only functionality
+
+        {"ARRAY", &ScriptArray::RegistryDefine},
+#endif
         /** ---------------- Core Devices ---------------- */
         {"DIN", &DigitalInput::RegistryDefine},
         {"DOUT", &DigitalOutput::RegistryDefine},
+#if !defined(DALHAL_MINIMAL)
         {"DPOUT", &SinglePulseOutput::RegistryDefine},
+#endif
 #if defined(ESP32) || defined(_WIN32)
         {"ADC", &AnalogInput::RegistryDefine},
 #endif
         //{"PWM_AW", PWMAnalogWrite::RegistryDefine}, OBSOLETE TO BE REMOVED
         //{"PWM_AW_CFG", PWMAnalogWriteConfig::RegistryDefine}, OBSOLETE TO BE REMOVED
 
+#if !defined(DALHAL_MINIMAL)
         /** ---------------- OneWire / Sensors ---------------- */
 #if defined(DALHAL_DEVICE_ONEWIRE_TEMPERATURE_SENSORS)
         {"1WTG", &OneWireTempGroup::RegistryDefine},
@@ -116,6 +126,9 @@ namespace DALHAL {
 
         /** ---------------- Buses ---------------- */
         {"I2C", &I2C_Master::RegistryDefine},
+#if defined(DALHAL_SPI_MASTER_SUPPORT)
+        {"SPI", &SPI_Master::RegistryDefine},
+#endif
 
         /** ---------------- Heat pump (UART) ---------------- */
 #if defined(DALHAL_DEVICE_REGO600_HEATPUMP_CONTROLLER)
@@ -124,6 +137,7 @@ namespace DALHAL {
 
         /** ---------------- RF / Communication ---------------- */
         {"TX433", &TX433::RegistryDefine},
+
         
         /** -------------- Virtual Devices --------- */
         //{"REST_VAR", REST_Value::RegistryDefine}, // obsolete as the REST API cannot handle long running requests, and is extremely unstable
@@ -131,15 +145,18 @@ namespace DALHAL {
 
         /** ---------------- Device Containers ---------------- */
         {"CONTAINER", &DeviceContainer::RegistryDefine},
-        
+#endif // !DALHAL_MINIMAL
         /** ---------------- External / Cloud / API Devices ---------------- */
+#if !defined(DALHAL_MINIMAL)
         {"THINGSPEAK", &ThingSpeak::RegistryDefine},
+#endif
         {"HOMEASSISTANT", &HomeAssistant::RegistryDefine},
-        
+#if !defined(DALHAL_MINIMAL)
         /** ---------------- Actuators / Outputs ---------------- */
         {"ACTUATOR", &Actuator::RegistryDefine},
         {"RELAY_LATCHING", &LatchingRelay::RegistryDefine},
-#if defined(ESP32) || defined(_WIN32)
+#endif
+#if (defined(ESP32) || defined(_WIN32)) && !defined(DALHAL_MINIMAL)
         {"PWM_SERVO", &PWM_Servo::RegistryDefine}, // was LEDC_SERVO
 #endif
 
@@ -147,7 +164,7 @@ namespace DALHAL {
         {"BUTTON", &ButtonInput::RegistryDefine},
 
         /** template device */
-#ifdef DALHAL_DEVICE__TEMPLATE_
+#if defined(DALHAL_DEVICE__TEMPLATE_) && !defined(DALHAL_MINIMAL)
         {"TEMPLATE", &_Template_::RegistryDefine},
 #endif
     };
