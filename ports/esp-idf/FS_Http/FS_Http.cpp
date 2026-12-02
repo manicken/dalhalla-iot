@@ -27,6 +27,10 @@
 #include <cstring>
 #include <string>
 
+#include <strings.h>
+#include "esp_mac.h"
+#include "esp_partition.h"
+
 #include <HttpServer.h>
 #include <LittleFS.h>
 #include <Support/mimetable.h>
@@ -171,6 +175,68 @@ namespace FS_Http {
         return HttpServer::SendText(req, "200 OK", "OK");
     }
 
+    /** the last 6 hex digits of the WiFi STA MAC ("mac" in system/info): the confirmation of op=format and the
+     *  device part of the op=raw file name */
+    static void MacSuffix(char (&out)[7]) {
+        uint8_t mac[6] = {};
+        esp_read_mac(mac, ESP_MAC_WIFI_STA);
+        snprintf(out, sizeof(out), "%02X%02X%02X", mac[3], mac[4], mac[5]);
+    }
+
+    static const esp_partition_t* FsPartition() {
+        return esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, LittleFS.partitionLabel());
+    }
+
+    // The whole LittleFS partition as it is on flash, mounted or not: the backup before a format, and a
+    // filesystem that does not mount can still be taken apart on a PC (mklittlefs -u, littlefs-python).
+    // Back on the device: recovery /update?target=fs or esptool write_flash <partition offset>.
+    // DALHAL keeps running, a file written during the download can be half in the copy.
+    static esp_err_t RawHandler(httpd_req_t* req) {
+        const esp_partition_t* p = FsPartition();
+        if (p == nullptr) return HttpServer::SendText(req, "404 Not Found", "no filesystem partition");
+        char suffix[7];
+        MacSuffix(suffix);
+        char disposition[64];
+        snprintf(disposition, sizeof(disposition), "attachment; filename=\"littlefs_%s.bin\"", suffix);
+        char size[12];
+        snprintf(size, sizeof(size), "%lu", (unsigned long)p->size);
+        httpd_resp_set_type(req, "application/octet-stream");
+        httpd_resp_set_hdr(req, "Content-Disposition", disposition);
+        httpd_resp_set_hdr(req, "X-Partition-Size", size); // chunked answer without Content-Length: for the progress
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+        static char buf[4096]; // the server runs one handler at a time
+        for (uint32_t off = 0; off < p->size; off += sizeof(buf)) {
+            const size_t n = (p->size - off < sizeof(buf)) ? p->size - off : sizeof(buf);
+            if (esp_partition_read(p, off, buf, n) != ESP_OK || httpd_resp_send_chunk(req, buf, n) != ESP_OK) {
+                httpd_resp_send_chunk(req, nullptr, 0);
+                return ESP_FAIL;
+            }
+        }
+        printf("FS_Http: raw filesystem image sent (%lu bytes)\r\n", (unsigned long)p->size);
+        return httpd_resp_send_chunk(req, nullptr, 0);
+    }
+
+    // Never automatic (a broken filesystem can still be read with op=raw): only with POST and the last 6 hex
+    // digits of this device's MAC, so a link, a crawler or a request to the wrong device does nothing.
+    static esp_err_t FormatHandler(httpd_req_t* req) {
+        if (req->method != HTTP_POST) {
+            return HttpServer::SendText(req, "405 Method Not Allowed", "op=format needs a POST request with &confirm=<the last 6 hex digits of the MAC>");
+        }
+        char confirm[16] = "", suffix[7];
+        MacSuffix(suffix);
+        if (!HttpServer::GetQueryParam(req, "confirm", confirm, sizeof(confirm)) || strcasecmp(confirm, suffix) != 0) {
+            return HttpServer::SendText(req, "403 Forbidden", "confirm= must be the last 6 hex digits of the MAC of this device (System Info)");
+        }
+        if (FsPartition() == nullptr) return HttpServer::SendText(req, "404 Not Found", "no filesystem partition");
+        printf("FS_Http: formatting LittleFS\r\n");
+        // mounted: esp_littlefs unmounts, formats and mounts again (open files are gone)
+        if (!LittleFS.format()) return HttpServer::SendText(req, "500 Internal Server Error", "format failed");
+        if (!LittleFS.isMounted() && !LittleFS.begin(false)) {
+            return HttpServer::SendText(req, "500 Internal Server Error", "formatted, but the mount failed");
+        }
+        return HttpServer::SendText(req, "200 OK", "OK, formatted and mounted: upload the files, then restart the device");
+    }
+
     // one route for everything (FS_Http.h): one of the max_uri_handlers slots, and every op but the upload
     // works from the address bar of a browser
     static esp_err_t FsHandler(httpd_req_t* req) {
@@ -197,6 +263,8 @@ namespace FS_Http {
         if (strcmp(op, "delete") == 0) return DeleteHandler(req);
         if (strcmp(op, "mkdir") == 0) return MkdirHandler(req);
         if (strcmp(op, "rename") == 0) return RenameHandler(req);
+        if (strcmp(op, "raw") == 0) return RawHandler(req);
+        if (strcmp(op, "format") == 0) return FormatHandler(req);
         if (strcmp(op, "put") == 0) {
             // never from a plain GET (a link would empty the file)
             if (req->method != HTTP_PUT && req->method != HTTP_POST) {

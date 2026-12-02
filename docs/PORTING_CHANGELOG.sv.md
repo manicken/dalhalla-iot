@@ -39,6 +39,57 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-02
+
+### Tillagt
+- System Info → Firmware visar recovery i factory: version, byggdatum och byggtid samt ESP-IDF-version från dess
+  app-beskrivning (`"recovery"` i system/info). Recoveryns app-version är nu `RECOVERY_VERSION` i
+  `main/rc_version.h` (`PROJECT_VER` i dess CMakeLists.txt), inte `git describe`.
+- Snabbare uppdateringar via recovery. Appen skrivs med `esp_partition_write` och raderas 64 KB i förväg
+  (blockradering) i stället för sektorraderingarna på 4 KB i `esp_ota_write`. `End()` kontrollerar den med
+  `esp_image_verify` innan den startas. espota-mottagaren svarar på varje paket innan det skrivs (nästa paket är på
+  väg medan flashen skrivs) och använder `TCP_NODELAY`. Ännu inte mätt på hårdvara.
+- Rå backup och formatering av LittleFS (ESP-IDF), i System Info → LittleFS. `/fs?op=raw` strömmar hela
+  partitionen som den ligger i flash, monterad eller inte, som `littlefs_<sista 6 hex-tecknen av MAC>.bin`. Ett
+  filsystem som inte går att montera kan packas upp på en PC (`mklittlefs -u`) och skrivas tillbaka med recovery
+  eller esptool. `POST /fs?op=format&confirm=<sista 6 hex-tecknen av MAC>` formaterar. MAC-suffixet stoppar en länk,
+  en crawler eller ett anrop till fel enhet, och användaren skriver in det i dialogen. Formateringsknappen laddar
+  först ner den råa backupen och formaterar först när den är klar (eller efter en andra fråga om backupen
+  misslyckas). LittleFS formateras fortfarande aldrig automatiskt. Files-tabben säger var man ska gå när littlefs
+  inte är monterat. Ännu inte testat på hårdvara.
+
+### Rättat
+- Byggdatum och byggtid i app-beskrivningen (System Info → recovery, recoveryns /info) stod kvar på ett gammalt
+  bygge. Värdet är `__DATE__`/`__TIME__` i ESP-IDF:s `esp_app_desc.c`, som bara kompileras om när dess komponent
+  byggs om. `tools/pio_app_desc_time.py` (pre-skript i targets/recovery och targets/esp-idf) tar bort dess objektfil,
+  så den kompileras vid varje bygge.
+- Att byta till ett `idf_*`- eller `recovery_*`-env i VS Code tog ungefär 2 minuter. IDE:n frågar efter
+  IntelliSense-data (`pio run -t __idedata`), och `tools/pio_subproject.py` svarade med ett fullständigt bygge av
+  sub-projektet. Nu kör det `__idedata` i sub-projektet (bara CMake-konfigurering) och kopierar dess `idedata.json`,
+  så root-envet får också ESP-IDF:s riktiga include-sökvägar. Uppmätt: 6 s för `recovery_esp32dev`, 166 av 169
+  include-sökvägar från ESP-IDF.
+- Långsam OTA via recovery. Recovery behöll ESP-IDF:s standardläge med WiFi modem sleep (DALHAL stänger av det).
+  espota väntar på svar efter varje paket på 1 KB, och med modem sleep kunde varje paket vänta på en DTIM-beacon.
+  Recovery sätter nu `WIFI_PS_NONE`. Dessutom lämnar DALHAL över inbjudan till recovery utan att svara, så espota.py
+  väntade hela sin `--timeout` (10 s) innan den försökte igen. `tools/pio_espota_timeout.py` (ett post-skript i
+  targets/esp-idf och targets/recovery) skickar `--timeout 3`. Ännu inte mätt på hårdvara.
+- Recovery-migreringen gjorde en WROVER (.30, 8 MB-chip) obrukbar. Dess Arduino-bootloader var byggd för 4 MB, och
+  en IDF-bootloader vägrar en partitionstabell med en partition bortom flashstorleken i sin egen header, så den
+  loopade i `SW_RESET`. Själva migreringen med 8 MB-recovery gick igenom (ny tabell, factory byte för byte lika med
+  bygget). Migreringen kontrollerade bara den fysiska flashstorleken. Nu läser den också bootloaderns header
+  (`CONFIG_BOOTLOADER_OFFSET_IN_FLASH`), och när tabellen inte ryms ändrar den ingenting och gör rollback till den
+  DALHAL som laddade upp den (`esp_ota_mark_app_invalid_rollback_and_reboot`). Ännu inte testat på hårdvara.
+- Recovery: att ladda upp `recovery.bin` till en enhet som redan har recovery-layouten skulle få enheten att loopa.
+  DALHAL lämnar över uppladdningen till recovery, som skriver den till app-sloten. Recovery där såg en giltig app
+  (sig själv), satte den som boot-partition och startade om, om och om igen, innan något nätverk. Hittat under
+  felsökningen av .30, men det var inte orsaken där. Nu
+  vägrar `Update::AppValid` en bild i app-sloten med recoveryns eget projektnamn. En recovery som körs från
+  app-sloten med den nya tabellen kopierar sig till factory, raderar otadata och startar om, så den här
+  uppladdningen är nu en recovery-uppdatering via nätverket. Ännu inte testat på hårdvara.
+- `tools/pio_subproject.py` skickar vidare uploadporten som valts i statusraden i VS Code till sub-projektet
+  (`$UPLOAD_PORT`, den läste bara `upload_port` i ini-filen). En upload utan port stoppas, där sub-projektet
+  tidigare autodetekterade en serieport (det flashade esp32dev på COM4 i stället för enheten på en IP).
+
 ## 2026-12-01
 
 ### Tillagt
@@ -47,7 +98,16 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   `main/CMakeLists.txt`). När tabellen i flash har andra poster kontrollerar recovery flashstorleken, kopierar vid
   behov sig själv från gamla app1 till factory-adressen (gamla app0) och startar om där, raderar sedan otadata,
   skriver och kontrollerar tabellen och startar om i factory. DALHAL laddar upp `recovery.bin` med sin vanliga OTA.
-  `CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y` är satt i alla recoveryns sdkconfig. Ännu inte testat på hårdvara.
+  `CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y` är satt i alla recoveryns sdkconfig. Tabellen görs när CMake konfigurerar, som en C-header (`rc_ptable.h`): PlatformIO:s
+  espidf-byggare kör inte custom commands, så `target_add_binary_data` av en genererad fil byggs inte där.
+  - Testat på esp32dev 2026-12-02 med den gamla 4 MB-tabellen skriven via serieporten. Med recovery i gamla app0 och
+    tom otadata skrevs tabellen om, factory startade och DALHAL kom upp med WiFi, Ethernet och `/sys/cfg.json`. Med
+    recovery i gamla app1 och otadata på ota_1 kopierade den sig till 0x10000, startade om, skrev om tabellen och
+    startade factory. Tabellen i flash var sedan byte för byte lika med den byggda.
+  - Den riktiga fältvägen testades också 2026-12-02. En Arduino 2.0.17-DALHAL (env esp32dev från dde3269, med Arduinos
+    IDF 4.4-bootloader och den gamla tabellen) flashades via serieporten, och `recovery.bin` laddades upp med ArduinoOTA
+    (espota). Den hamnade i app1, migrerade, och recovery kom upp. ESP-IDF-DALHAL som laddades upp till den startade och
+    bekräftade sig (rollback fungerar med den gamla bootloadern).
 - Recovery (`targets/recovery`): `POST /wifi` och ett formulär "Save WiFi" på dess sida. Kroppen är
   `<ssid b64url>:<pass b64url>`, samma format som DALHAL:s `wifi/set_b64`, så alla tecken fungerar.
   Inställningarna skrivs till esp_wifi:s NVS-plats som DALHAL läser dem från (bara här skriver recovery

@@ -112,6 +112,8 @@ public:
     bool begin(bool formatOnFail = false, const char* basePath = "/littlefs", uint8_t maxOpenFiles = 10, const char* partitionLabel = "spiffs");
     void end();
     bool format();
+    /** the label of the partition it mounts ("spiffs"), for raw access (FS_Http op=raw) */
+    const char* partitionLabel() const { return label.c_str(); }
 
     uint64_t totalBytes() override;
     uint64_t usedBytes() override;

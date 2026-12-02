@@ -25,19 +25,28 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstring>
+#include "esp_app_desc.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_app_format.h"
+#include "esp_image_format.h"
 
 namespace Recovery {
 namespace Update {
 
+    // The app is written with esp_partition_write, erased 64 KB ahead (one block erase instead of 16 sector
+    // erases, esp_ota_write with OTA_WITH_SEQUENTIAL_WRITES erases 4 KB sectors). espota waits for an answer
+    // after every 1 KB, so every erase is in the transfer time; erasing the whole image first would take longer
+    // than espota.py waits (10 s) for big images. End() verifies the image (esp_image_verify) before it is booted.
+    static constexpr uint32_t ERASE_AHEAD = 64 * 1024;
+
     static std::atomic<bool> busy{false};
     static Target target = Target::App;
     static const esp_partition_t* part = nullptr;
-    static esp_ota_handle_t ota = 0;
+    static uint32_t erasedTo = 0;
     static uint32_t written = 0;
     static const char* lastError = "";
     static std::atomic<uint32_t> lastActivity{0};
@@ -57,11 +66,11 @@ namespace Update {
         Touch();
         target = t;
         written = 0;
+        erasedTo = 0;
         if (t == Target::App) {
             part = AppPartition();
             if (part == nullptr) { busy = false; return Fail("no app partition (ota_0)"); }
-            if (size > part->size) { busy = false; return Fail("image larger than the app partition"); }
-            if (esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &ota) != ESP_OK) { busy = false; return Fail("esp_ota_begin"); }
+            if (size == 0 || size > part->size) { busy = false; return Fail("image size (empty or larger than the app partition)"); }
         } else {
             part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "spiffs");
             if (part == nullptr) { busy = false; return Fail("no filesystem partition (spiffs)"); }
@@ -75,7 +84,14 @@ namespace Update {
     bool Write(const uint8_t* data, size_t len) {
         if (!busy) return Fail("not started");
         Touch();
-        esp_err_t err = (target == Target::App) ? esp_ota_write(ota, data, len) : esp_partition_write(part, written, data, len);
+        if (written + len > part->size) { Abort(); return Fail("image larger than the partition"); }
+        // the filesystem target is erased in Begin, the app 64 KB ahead (block erase, the partition is 64 KB aligned)
+        while (target == Target::App && written + len > erasedTo) {
+            const uint32_t n = (part->size - erasedTo < ERASE_AHEAD) ? part->size - erasedTo : ERASE_AHEAD;
+            if (esp_partition_erase_range(part, erasedTo, n) != ESP_OK) { Abort(); return Fail("erase"); }
+            erasedTo += n;
+        }
+        esp_err_t err = esp_partition_write(part, written, data, len);
         if (err != ESP_OK) { Abort(); return Fail("write"); }
         written += (uint32_t)len;
         return true;
@@ -85,8 +101,10 @@ namespace Update {
         if (!busy) return Fail("not started");
         bool ok = true;
         if (target == Target::App) {
-            // esp_ota_end checks the image (header, checksum, SHA-256), only then it may be booted
-            if (esp_ota_end(ota) != ESP_OK) ok = Fail("the image is not valid");
+            // the image check of esp_ota_end (header, checksum, SHA-256), only then it may be booted
+            const esp_partition_pos_t pos = { part->address, part->size };
+            esp_image_metadata_t md = {};
+            if (esp_image_verify(ESP_IMAGE_VERIFY, &pos, &md) != ESP_OK || md.image_len > written) ok = Fail("the image is not valid");
             else if (esp_ota_set_boot_partition(part) != ESP_OK) ok = Fail("set boot partition");
         }
         busy = false;
@@ -96,8 +114,7 @@ namespace Update {
 
     void Abort() {
         if (!busy) return;
-        if (target == Target::App) esp_ota_abort(ota);
-        busy = false;
+        busy = false; // a half written app is never booted: End() verifies it, AppValid() reads its description
     }
 
     const char* LastError() { return lastError; }
@@ -109,7 +126,10 @@ namespace Update {
         if (esp_ota_get_state_partition(p, &state) == ESP_OK &&
             (state == ESP_OTA_IMG_INVALID || state == ESP_OTA_IMG_ABORTED)) return false; // rolled back
         esp_app_desc_t desc;
-        return esp_ota_get_partition_description(p, &desc) == ESP_OK; // an app image is there
+        if (esp_ota_get_partition_description(p, &desc) != ESP_OK) return false; // no app image there
+        // a recovery image in the app slot (recovery.bin uploaded as a firmware) is no app: booting it would loop
+        const esp_app_desc_t* self = esp_app_get_description();
+        return strncmp(desc.project_name, self->project_name, sizeof(desc.project_name)) != 0;
     }
 
     void BootAppLater(uint32_t delayMs) { bootAppOnRestart = true; restartAtMs = NowMs() + delayMs; }

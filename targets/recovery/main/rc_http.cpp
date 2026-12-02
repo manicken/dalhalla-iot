@@ -39,7 +39,7 @@ namespace Http {
     static const char PAGE[] = R"HTML(<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>DALHAL recovery</title>
 <style>body{font-family:sans-serif;max-width:32em;margin:1em auto;padding:0 1em}button,input{margin:.3em 0}
-#s{white-space:pre-wrap}</style></head><body><h2>DALHAL recovery</h2><div id="i"></div>
+#s,#i{white-space:pre-wrap}</style></head><body><h2>DALHAL recovery</h2><div id="i"></div>
 <p><input type="file" id="f"><br><label><input type="checkbox" id="fs"> filesystem image (LittleFS)</label><br>
 <input type="password" id="p" placeholder="OTA password (if set)"><br>
 <button onclick="up()">Upload</button> <button onclick="boot()">Boot the app</button></p>
@@ -52,7 +52,7 @@ function wifi(){fetch('/wifi',{method:'POST',headers:{'X-OTA-Password':document.
  body:b64(document.getElementById('ws').value)+':'+b64(document.getElementById('wp').value)})
  .then(r=>r.text()).then(s).catch(()=>s('request failed'))}
 fetch('/info').then(r=>r.json()).then(j=>document.getElementById('i').textContent=
- 'recovery '+j.recovery+', app: '+j.app+(j.appVersion?' ('+j.appVersion+' '+j.appDate+')':''));
+ 'recovery:\n'+j.recovery+' (idf:'+j.recoveryIdf+' - '+j.recoveryDate+')\n\napp:\n'+j.app+(j.appVersion?' ('+j.appVersion+' - '+j.appDate+')':''));
 function up(){const f=document.getElementById('f').files[0];if(!f){s('choose a file');return}
  const x=new XMLHttpRequest();x.open('POST','/update'+(document.getElementById('fs').checked?'?target=fs':''));
  x.setRequestHeader('X-OTA-Password',document.getElementById('p').value);
@@ -82,13 +82,16 @@ function boot(){fetch('/boot',{method:'POST'}).then(r=>r.text()).then(s)}
 
     static esp_err_t GetInfo(httpd_req_t* req) {
         Update::Touch();
-        char json[200];
+        char json[400];
         esp_app_desc_t desc = {};
         const esp_partition_t* p = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_OTA_0, nullptr);
         const bool hasDesc = p && esp_ota_get_partition_description(p, &desc) == ESP_OK;
-        snprintf(json, sizeof(json), "{\"recovery\":\"%s\",\"app\":\"%s\",\"appVersion\":\"%s\",\"appDate\":\"%s %s\"}",
-                 RECOVERY_VERSION, Update::AppValid() ? "valid" : (hasDesc ? "invalid (rolled back)" : "none"),
-                 hasDesc ? desc.version : "", hasDesc ? desc.date : "", hasDesc ? desc.time : "");
+        const esp_app_desc_t* self = esp_app_get_description();
+        snprintf(json, sizeof(json),
+            "{\"recovery\":\"%s\",\"recoveryDate\":\"%s %s\",\"recoveryIdf\":\"%s\",\"app\":\"%s\",\"appVersion\":\"%s\",\"appDate\":\"%s %s\"}",
+            self->version, self->date, self->time, self->idf_ver,
+            Update::AppValid() ? "valid" : (hasDesc ? "invalid (rolled back)" : "none"),
+            hasDesc ? desc.version : "", hasDesc ? desc.date : "", hasDesc ? desc.time : "");
         httpd_resp_set_type(req, "application/json");
         return httpd_resp_sendstr(req, json);
     }

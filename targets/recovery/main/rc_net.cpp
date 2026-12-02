@@ -80,6 +80,9 @@ namespace Net {
         else printf("recovery: no WiFi credentials stored\r\n");
         esp_wifi_set_mode(WIFI_MODE_STA);
         esp_wifi_start();
+        // no modem sleep (the ESP-IDF default): espota waits for an answer after every 1 KB chunk, with modem
+        // sleep every one of them can wait for the next DTIM beacon (100-300 ms), DALHAL turns it off too
+        esp_wifi_set_ps(WIFI_PS_NONE);
     }
 
     static void BeginEthernet() {

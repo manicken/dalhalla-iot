@@ -32,7 +32,12 @@
     /fs?op=delete&fs=&path=/dir/name    delete a file or an empty folder (also DELETE without op)
     /fs?op=mkdir&fs=&path=/dir          create a folder
     /fs?op=rename&fs=&from=..&to=..     rename/move within one filesystem
-  Everything but the upload works from the address bar of a browser, e.g. to rename a broken /api/ override.
+    /fs?op=raw                          the whole LittleFS partition as on flash (mounted or not), a download
+                                        named littlefs_<last 6 hex digits of the MAC>.bin (ESP-IDF only)
+    /fs?op=format&confirm=A1B2C3        format LittleFS, POST only, confirm = the last 6 hex digits of the MAC
+                                        ("mac" in system/info); never done automatically (ESP-IDF only)
+  Everything but the upload and the format works from the address bar of a browser, e.g. to rename a broken
+  /api/ override.
   One handler instead of seven: less RAM (Arduino), fewer of the max_uri_handlers slots (ESP-IDF).
   fs= selects the filesystem ("littlefs" when missing), see FS_Json::Get.
   An upload is written to <path>.tmp first and replaces the file only when it is complete,
@@ -42,7 +47,8 @@
 #pragma once
 
 /** the answer to an unknown op */
-#define FS_HTTP_USAGE "usage: /fs?op=mounts|list|get|put|delete|mkdir|rename&fs=littlefs&path=/... (rename: &from=/..&to=/..)"
+#define FS_HTTP_USAGE "usage: /fs?op=mounts|list|get|put|delete|mkdir|rename&fs=littlefs&path=/... (rename: &from=/..&to=/..)" \
+                      ", /fs?op=raw, POST /fs?op=format&confirm=<last 6 hex digits of the MAC>"
 
 namespace FS_Http {
     /** adds the /fs route, call after HttpServer::Start() */

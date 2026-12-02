@@ -273,6 +273,18 @@ namespace Info
                     esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, nullptr) != nullptr);
                 sbs.write_json_object_end();
             }
+            // the recovery updater in factory (targets/recovery): version and build date/time of its app description
+            const esp_partition_t* factory = esp_partition_find_first(ESP_PARTITION_TYPE_APP, ESP_PARTITION_SUBTYPE_APP_FACTORY, nullptr);
+            esp_app_desc_t rd;
+            if (factory != nullptr && esp_ota_get_partition_description(factory, &rd) == ESP_OK) {
+                sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("recovery"));
+                sbs.write_json_object_begin();
+                sbs.write_jsonString(F("version"), rd.version);
+                sbs.write_json_value_separator(); sbs.write_jsonString(F("date"), rd.date);
+                sbs.write_json_value_separator(); sbs.write_jsonString(F("time"), rd.time);
+                sbs.write_json_value_separator(); sbs.write_jsonString(F("idf"), rd.idf_ver);
+                sbs.write_json_object_end();
+            }
         }
 #elif defined(ESP8266)
         sbs.write_json_value_separator(); sbs.write_jsonString(F("sdk"), ESP.getSdkVersion());

@@ -31,6 +31,7 @@
 #include "freertos/task.h"
 #include "esp_flash.h"
 #include "esp_flash_partitions.h"
+#include "esp_app_format.h"
 #include "esp_image_format.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
@@ -40,9 +41,10 @@
 #error "the migration writes the partition table: CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y (sdkconfig.<env>)"
 #endif
 
-// main/CMakeLists.txt: gen_esp32part output of this build's partition CSV
-extern const uint8_t ptStart[] asm("_binary_rc_ptable_bin_start");
-extern const uint8_t ptEnd[] asm("_binary_rc_ptable_bin_end");
+// main/CMakeLists.txt: gen_esp32part output of this build's partition CSV (RC_PTABLE)
+#include "rc_ptable.h"
+static const uint8_t* const ptStart = RC_PTABLE;
+static const uint8_t* const ptEnd = RC_PTABLE + sizeof(RC_PTABLE);
 
 namespace Recovery {
 namespace Migrate {
@@ -63,7 +65,7 @@ namespace Migrate {
         if (len == 0 || len > ESP_PARTITION_TABLE_MAX_LEN) return false;
         for (uint32_t off = 0; off + ENTRY <= len; off += ENTRY) {
             esp_partition_info_t e;
-            memcpy(&e, ptStart + off, ENTRY); // the embedded data has no alignment guarantee
+            memcpy(&e, ptStart + off, ENTRY);
             if (e.magic != ESP_PARTITION_MAGIC) break;
             l.entriesLen = off + ENTRY;
             if (e.pos.offset + e.pos.size > l.end) l.end = e.pos.offset + e.pos.size;
@@ -120,20 +122,55 @@ namespace Migrate {
         return found;
     }
 
+    /** the flash size in the bootloader's image header, 0 when unreadable. The bootloader refuses a partition
+     *  table with a partition past this size (and loops in SW_RESET): an old Arduino bootloader built for 4 MB on
+     *  an 8 MB chip (WROVER .30, 2026-12-02). OTA never updates the bootloader, so this is the size that counts. */
+    static uint32_t BootloaderFlashSize() {
+        esp_image_header_t h;
+        if (esp_flash_read(nullptr, &h, CONFIG_BOOTLOADER_OFFSET_IN_FLASH, sizeof(h)) != ESP_OK) return 0;
+        if (h.magic != ESP_IMAGE_HEADER_MAGIC || h.spi_size >= ESP_IMAGE_FLASH_SIZE_MAX) return 0;
+        return (1024u * 1024u) << h.spi_size;
+    }
+
     static bool WriteTable() {
+        static uint8_t ram[ESP_PARTITION_TABLE_MAX_LEN]; // the source in RAM, RC_PTABLE is in flash (rodata)
+        const uint32_t len = (uint32_t)(ptEnd - ptStart);
+        memcpy(ram, ptStart, len);
         if (esp_flash_erase_region(nullptr, PT_ADDR, SECTOR) != ESP_OK) return false;
-        return esp_flash_write(nullptr, ptStart, PT_ADDR, (uint32_t)(ptEnd - ptStart)) == ESP_OK;
+        return esp_flash_write(nullptr, ram, PT_ADDR, len) == ESP_OK;
     }
 
     void Run() {
         Layout l;
         if (!Parse(l)) { printf("recovery: migrate, embedded partition table invalid\r\n"); return; }
-        if (TableIsNew(l)) return;
+        if (TableIsNew(l)) {
+            const esp_partition_t* run = esp_ota_get_running_partition();
+            if (run == nullptr || run->address == l.factory.offset) return; // normal: the recovery in factory
+            // recovery.bin was uploaded as a firmware into the app slot: this is a recovery update. Copy it to
+            // factory and boot factory (no otadata). The app slot keeps a recovery image, Update::AppValid
+            // says no to it, so the recovery waits for a DALHAL upload. Power loss: the app slot copy runs again.
+            printf("recovery: running from the app slot, updating the recovery in factory\r\n");
+            if (!CopySelf(run, l.factory)) return;
+            if (esp_flash_erase_region(nullptr, l.otadata.offset, l.otadata.size) != ESP_OK) { printf("recovery: otadata erase failed\r\n"); return; }
+            printf("recovery: recovery updated, restarting into factory\r\n");
+            vTaskDelay(pdMS_TO_TICKS(100));
+            esp_restart();
+        }
 
         printf("recovery: the partition table is not the recovery layout, migrating\r\n");
         uint32_t flashSize = 0;
         if (esp_flash_get_physical_size(nullptr, &flashSize) != ESP_OK || flashSize < l.end) {
             printf("recovery: migrate, flash %lu bytes, the table needs %lu, nothing changed\r\n", (unsigned long)flashSize, (unsigned long)l.end);
+            return;
+        }
+        const uint32_t blSize = BootloaderFlashSize();
+        if (blSize < l.end) {
+            printf("recovery: migrate, the bootloader is built for %lu bytes of flash, the table needs %lu, nothing changed"
+                   " (use the recovery of the smaller layout, or flash the bootloader over serial)\r\n",
+                   (unsigned long)blSize, (unsigned long)l.end);
+            // started by an OTA of the old table (pending verify): back to the DALHAL that uploaded us
+            printf("recovery: migrate, rolling back to the previous app\r\n");
+            esp_ota_mark_app_invalid_rollback_and_reboot(); // returns only when there is nothing to roll back to
             return;
         }
         const esp_partition_t* run = esp_ota_get_running_partition();

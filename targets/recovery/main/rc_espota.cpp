@@ -94,6 +94,8 @@ namespace EspOta {
         host.sin_addr.s_addr = hostIp;
         struct timeval tv = { 10, 0 };
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        int one = 1;
+        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one)); // the small answers go out at once (no Nagle)
         bool connected = false;
         for (int i = 0; i < 10 && fd >= 0 && !connected; i++) {
             connected = connect(fd, reinterpret_cast<struct sockaddr*>(&host), sizeof(host)) == 0;
@@ -110,12 +112,14 @@ namespace EspOta {
             if (want > sizeof(buf)) want = sizeof(buf);
             int r = recv(fd, buf, want, 0);
             if (r <= 0) { close(fd); Update::Abort(); printf("recovery: espota receive failed\r\n"); return; }
-            if (!Update::Write(buf, (size_t)r)) { close(fd); return; }
-            esp_rom_md5_update(&md5, buf, (uint32_t)r);
-            received += (uint32_t)r;
+            // the answer first: espota.py sends the next 1 KB only after it, so it travels while the flash is
+            // written. A failed write closes the connection, and the host sees the upload fail.
             char ack[12];
             snprintf(ack, sizeof(ack), "%d", r); // the host counts the acknowledged bytes, as arduino-esp32
             SendText(fd, ack);
+            if (!Update::Write(buf, (size_t)r)) { close(fd); return; }
+            esp_rom_md5_update(&md5, buf, (uint32_t)r);
+            received += (uint32_t)r;
         }
         uint8_t d[16];
         char got[33];

@@ -6,17 +6,42 @@ Import("env")
 
 import os
 import subprocess
+import sys
 from SCons.Script import COMMAND_LINE_TARGETS
 
 project = os.path.join(env.subst("$PROJECT_DIR"), env.GetProjectOption("custom_subproject"))
 target_env = env.GetProjectOption("custom_subproject_env")
 
 cmd = [env.subst("$PYTHONEXE"), "-m", "platformio", "run", "-d", project, "-e", target_env]
+
+# IDE metadata (IntelliSense, asked by VS Code on every env switch): the sub project's own idedata, not a build.
+# Before, this ran a full build of the sub project (~2 min per env switch). PlatformIO reads
+# <build_dir>/<env>/idedata.json and wants '"includes":' in the output (platformio/project/helpers.py).
+if set(["__idedata", "idedata"]) & set(COMMAND_LINE_TARGETS):
+    import shutil
+    res = subprocess.run(cmd + ["-t", "__idedata"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    src = os.path.join(project, ".pio", "build", target_env, "idedata.json")
+    if res.returncode != 0 or not os.path.isfile(src):
+        sys.stdout.write(res.stdout.decode("utf-8", "replace"))
+        env.Exit(res.returncode or 1)
+    dst_dir = os.path.join(env.subst("$BUILD_DIR"))
+    os.makedirs(dst_dir, exist_ok=True)
+    shutil.copyfile(src, os.path.join(dst_dir, "idedata.json"))
+    with open(src, "r", encoding="utf-8") as f:
+        sys.stdout.write(f.read() + "\n")
+    env.Exit(0)
+
 for t in COMMAND_LINE_TARGETS:
     if t in ("upload", "clean", "size"):
         cmd += ["-t", t]
-upload_port = env.GetProjectOption("upload_port", "")
-if upload_port and "upload" in COMMAND_LINE_TARGETS:
+# UPLOAD_PORT: --upload-port (the port chosen in the VS Code status bar) or upload_port of the env
+upload_port = env.subst("$UPLOAD_PORT") or env.GetProjectOption("upload_port", "")
+if "upload" in COMMAND_LINE_TARGETS:
+    if not upload_port:
+        # without a port PlatformIO autodetects a serial port and flashes whatever board is plugged in there
+        sys.stderr.write("subproject: no upload port for [env:%s] (choose one in the status bar or set upload_port,"
+                         " a COM port or an IP for espota), upload refused\n" % env.subst("$PIOENV"))
+        env.Exit(1)
     cmd += ["--upload-port", upload_port]
 
 print("subproject: " + " ".join(cmd[2:]))

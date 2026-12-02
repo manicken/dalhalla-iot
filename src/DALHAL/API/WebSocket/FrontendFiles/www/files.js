@@ -150,13 +150,16 @@
 
   /** the mounted filesystems from the device, [] on error */
   async function getMounts() {
+    mountsFailed = false;
     try {
       return JSON.parse(await api('GET', '/fs?op=mounts'));
     } catch (e) {
       msg(`could not get the filesystems: ${e.message}`, true);
+      mountsFailed = true;
       return [];
     }
   }
+  let mountsFailed = false; // the last getMounts() got no answer (then a missing littlefs says nothing)
 
   function showUsage(mounts) {
     el('fsb-usage').textContent = mounts.map((m) => {
@@ -179,6 +182,10 @@
       const root = makeDirNode(loc(m.fs, '/'), FS_LABELS[m.fs] || m.fs, fmtSize(m.total));
       tree.appendChild(root);
       if (expanded.has(loc(m.fs, '/'))) await expand(root);
+    }
+    // not mounted (broken or never formatted): never formatted automatically, the tools are in System Info
+    if (!mountsFailed && !mounts.some((m) => m.fs === DEFAULT_FS)) {
+      msg('the flash filesystem (littlefs) is not mounted: see System Info → LittleFS (raw backup, format)', true);
     }
     // the current folder or the open file may be on a filesystem that is gone (SD card removed)
     if (!mounts.some((m) => m.fs === split(curDir).fs)) setCurDir(loc(DEFAULT_FS, '/'));

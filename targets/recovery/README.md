@@ -80,6 +80,18 @@ with DALHAL's normal OTA. On every start `main/rc_migrate.cpp` does the followin
 - If it runs at the factory address, it erases otadata, writes the new table, reads it back and restarts. The
   bootloader then starts factory, which is the recovery. Upload DALHAL to it as usual.
 
+If `recovery.bin` is uploaded to a device that already has the recovery layout, DALHAL hands the upload to the
+recovery, which writes it to the app slot. The new recovery then starts from there, copies itself to factory,
+erases otadata and restarts. This updates the recovery over the network. A recovery image in the app slot is
+never booted as an app (`Update::AppValid` compares the project names), so the recovery then waits for a DALHAL
+upload. Before this change, such an upload would loop the device: the app slot recovery booted itself again and again.
+
+The migration also checks the flash size in the bootloader header. OTA never updates the bootloader, and an IDF
+bootloader refuses a table with a partition past its own flash size, so the device loops in `SW_RESET`. This
+happened on 2026-12-02 on a WROVER (8 MB chip) whose Arduino bootloader was built for 4 MB, migrated with the 8 MB
+recovery. When the bootloader is too small, nothing is changed and the recovery rolls back to the DALHAL that
+uploaded it. Use the recovery of the smaller layout there, or flash the bootloader over serial.
+
 Every step can lose power safely except the ~50 ms while the table sector is erased and written. nvs (WiFi)
 keeps its place. LittleFS keeps its place in the 4 MB layout but moves in the 8 MB layout, so back it up first.
 This needs `CONFIG_SPI_FLASH_DANGEROUS_WRITE_ALLOWED=y`, which is set in all `sdkconfig.<env>`.

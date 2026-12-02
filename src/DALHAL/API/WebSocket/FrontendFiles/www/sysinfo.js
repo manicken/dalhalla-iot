@@ -56,6 +56,8 @@
       fw.push(['partition size', fmtBytes(p.size)]);
       fw.push(['layout', p.recovery_layout ? 'recovery updater + one app' : 'two app partitions (ota_0/ota_1)']);
     }
+    const rec = take('recovery'); // the recovery updater in factory
+    if (rec) fw.push(['recovery', `${rec.version} (built ${rec.date} ${rec.time}, ESP-IDF ${rec.idf})`]);
     if ('sketch_size' in j) fw.push(['sketch', fmtBytes(take('sketch_size'))]);
     if ('free_sketch_space' in j) fw.push(['free sketch space', fmtBytes(take('free_sketch_space'))]);
     if (fw.length) out.push(['Firmware', fw]);
@@ -100,6 +102,7 @@
       }
       panel.append(table);
       if (title === 'Firmware' && j.partition && j.partition.recovery_layout) panel.append(updaterButton());
+      if (title === 'LittleFS' && j.framework === 'esp-idf') panel.append(fsActions(j)); // /fs?op=raw|format: ESP-IDF only
       body.append(panel);
     }
   }
@@ -117,6 +120,78 @@
       note.hidden = false;
     });
     return newEl('div', { cls: 'si-actions' }, b);
+  }
+
+  // ── LittleFS: raw backup and format (/fs?op=raw, POST /fs?op=format&confirm=<MAC suffix>) ──
+  // Never formatted automatically: a filesystem that does not mount can still be saved raw and taken apart on
+  // a PC (mklittlefs -u). The format button always downloads the raw backup first.
+
+  function note(text) {
+    const n = el('si-note');
+    n.textContent = text;
+    n.hidden = !text;
+  }
+
+  /** downloads the whole partition and saves it, resolves when the file is complete, throws on an error */
+  async function rawBackup() {
+    const r = await fetch('/fs?op=raw', { cache: 'no-store' });
+    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+    const total = Number(r.headers.get('X-Partition-Size')) || 0;
+    const name = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || 'littlefs.bin';
+    const reader = r.body.getReader();
+    const parts = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      got += value.length;
+      note(`raw backup: ${fmtBytes(got)}${total ? ` of ${fmtBytes(total)} (${Math.round(got * 100 / total)} %)` : ''}`);
+    }
+    if (total && got !== total) throw new Error(`only ${fmtBytes(got)} of ${fmtBytes(total)} received`);
+    const url = URL.createObjectURL(new Blob(parts, { type: 'application/octet-stream' }));
+    const a = newEl('a', { href: url });
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    note(`raw backup saved as ${name} (${fmtBytes(got)})`);
+    return name;
+  }
+
+  async function format(j) {
+    const mac = String(j.mac || '');
+    const suffix = mac.replace(/:/g, '').slice(-6).toUpperCase();
+    const mounted = j.littlefs && j.littlefs.mounted;
+    const typed = prompt(
+      (mounted ? 'The filesystem is mounted and in use: formatting erases ALL files (cfg, scripts, the web files).\n\n'
+               : 'The filesystem is not mounted. Formatting erases what is left of it.\n\n') +
+      'A raw backup of the whole partition is downloaded first.\n\n' +
+      `To confirm, type the last 6 hex digits of the MAC of this device (${mac}):`);
+    if (typed === null) return;
+    if (typed.trim().toUpperCase() !== suffix) { note('format cancelled: the MAC digits do not match'); return; }
+    try {
+      await rawBackup();
+    } catch (e) {
+      if (!confirm(`The raw backup failed (${e.message}).\n\nFormat anyway, WITHOUT a backup?`)) { note(`format cancelled, the backup failed: ${e.message}`); return; }
+    }
+    note('formatting...');
+    try {
+      const r = await fetch(`/fs?op=format&confirm=${encodeURIComponent(typed.trim())}`, { method: 'POST' });
+      note(`format: ${r.status} ${await r.text()}`);
+    } catch (e) {
+      note(`format failed: ${e.message}`);
+    }
+    refresh();
+  }
+
+  function fsActions(j) {
+    const backup = newEl('button', { cls: 'cmd-btn', text: '⬇ raw backup', title: 'download the whole LittleFS partition as it is on flash (also when it does not mount); unpack it on a PC with mklittlefs -u, write it back with the recovery (filesystem image) or esptool' });
+    backup.addEventListener('click', () => rawBackup().catch((e) => note(`raw backup failed: ${e.message}`)));
+    const fmt = newEl('button', { cls: 'cmd-btn', text: '⚠ format', title: 'erase the filesystem; downloads the raw backup first, asks for the last 6 hex digits of the MAC' });
+    fmt.addEventListener('click', () => format(j));
+    return newEl('div', { cls: 'si-actions' }, backup, fmt);
   }
 
   function status(text, kind) {
