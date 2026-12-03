@@ -42,6 +42,12 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 ## 2026-12-03
 
 ### Tillagt
+- `tools/pio_save_elf.py` (post:-script i targets/esp-idf och targets/recovery). Efter varje lyckad uppladdning
+  sparas ELF-filen, så att en coredump från en enhet kan avkodas med exakt den ELF som körde på den. Sökvägen är
+  `secrets/flashed/<ip eller COM-port>/<projekt>_<env>_<tid>_<sha8>.elf`, och `flashed.log` får tid, env,
+  ELF-sha256 och git-commit. Varje build lagras en gång i `secrets/flashed/_elf/` (~30 MB), och enhetsfilerna
+  är hårda länkar till den. De 5 senaste per projekt/env och enhet sparas, och oanvända builds tas bort.
+  sha8 är början på `app_elf_sha256`, som även coredumpen har. secrets/ finns i .gitignore.
 - Recovery-migreringen patchar flashstorleken i bootloaderns header när den är mindre än chipet och den nya
   tabellen (en Arduino-bootloader byggd för 4 MB på en 8 MB WROVER). Det är samma sak som `esptool --flash_size`
   gör: storleksfältet i headerns byte 3 ändras och den bifogade SHA256 räknas om (checksumman täcker bara
