@@ -95,7 +95,9 @@ namespace DALHAL {
 
     /* static */
     HALOperationResult HA_Button::exec(Device* device) {
-        return static_cast<HA_Button*>(device)->cda->Exec();
+        HA_Button* self = static_cast<HA_Button*>(device);
+        if (self->cda == nullptr) return HALOperationResult::DeviceNotFound; // the target was not found at cfg load
+        return self->cda->Exec();
     }
 
 }

@@ -46,7 +46,9 @@
     if ('cores' in j) chip.push(['cores', take('cores')]);
     if ('cpu_mhz' in j) chip.push(['cpu', `${take('cpu_mhz')} MHz`]);
     if ('mac' in j) chip.push(['mac', take('mac')]);
-    if ('flash_size' in j) chip.push(['flash', fmtBytes(take('flash_size'))]);
+    // flash_size: the chip (JEDEC id), flash_size_header: the size the firmware is built for (its image header)
+    if ('flash_size' in j) chip.push(['flash (chip)', fmtBytes(take('flash_size'))]);
+    if ('flash_size_header' in j) chip.push(['flash (header)', fmtBytes(take('flash_size_header'))]);
     out.push(['Chip', chip]);
 
     const fw = [];

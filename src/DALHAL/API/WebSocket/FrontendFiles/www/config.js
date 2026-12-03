@@ -38,8 +38,12 @@
   // the pin function bits (GPIO_manager::PinFunc), the device sends them with hal/meta/gpio ("PinModes"), these are
   // only used when it does not
   const PIN_BITS_DEFAULT = { OUT: 0x10, IN: 0x20, AIN: 0x40, AOUT: 0x80 };
-  const PIN_BAD = 0x0001 | 0x0200 | 0x0400; // Reserved, UARTFLASH, JTAG
-  const PIN_WARN = 0x0002;                  // SpecialAtBoot (strapping pins)
+  const PIN_BAD = 0x0001;       // Reserved (flash, PSRAM, USB): not usable
+  const PIN_WARN = 0x0002;      // SpecialAtBoot (strapping pins, boot log)
+  // usable, only a warning: UART0 (flashing over UART, the ROM boot log) and JTAG pins (only in use with an external
+  // JTAG adapter). On the C3/C6 the console and JTAG are on USB, so these pins are free (xiao C3: GPIO 4-7, 20, 21)
+  const PIN_UARTFLASH = 0x0200;
+  const PIN_JTAG = 0x0400;
   const PIN_SHOW = ['OUT', 'IN', 'AIN', 'AOUT', 'TOUCH']; // shown in the pin list, the protocols only when the field needs them
 
   // ── state ──
@@ -319,6 +323,126 @@
     return map;
   }
 
+  // ── load order: the firmware creates the top level items in the array order and looks a reference up when it creates
+  // the item that has it (CachedDeviceAccess::Set), so a referenced device must be earlier in the file. A reference into
+  // the own top level item is never found (that item is not in the device list while it is created). The editor puts
+  // the items in order before a save, the firmware stays as it is. ──
+  const REF_NAME_FIELDS = ['on_press']; // references that the schema has as a plain string (ButtonInput on_press)
+
+  /** the uid paths an item refers to (its fields and inline objects), without #function, with a [..] operand */
+  function refsOf(item, def) {
+    const out = [];
+    const addRef = (v) => {
+      if (typeof v !== 'string' || !v) return;
+      const b = v.indexOf('[');
+      if (b >= 0) {
+        const e = v.lastIndexOf(']');
+        addRef(v.slice(b + 1, e > b ? e : undefined));
+        v = v.slice(0, b);
+      }
+      const p = v.split('#')[0];
+      if (p) out.push(p);
+    };
+    const scan = (obj, d) => {
+      if (!d) return;
+      for (const f of fieldsOf(d)) {
+        for (const sub of (f.type === 'AllOfFieldsGroup' || f.type === 'OneOfFieldsGroup') ? f.fields : [f]) {
+          const v = obj[sub.name];
+          if (sub.type === 'StringUID_Path') { if (sub.refFile !== 'sys') addRef(v); }
+          else if (REF_NAME_FIELDS.includes(sub.name)) addRef(v);
+          else if (sub.type === 'Object' && isObj(v)) scan(v, objectDef(sub.subtype));
+          else if (sub.type === 'ArrayOfObjects' && (sub.gui || []).includes('UseInline') && Array.isArray(v)) {
+            for (const x of v) if (isObj(x)) scan(x, objectDef(sub.subtype));
+          }
+        }
+      }
+    };
+    scan(item, def);
+    return out;
+  }
+
+  /** can an item of this def (with its children) refer to other devices (HOMEASSISTANT, BUTTON, a display, ...) */
+  function defCanRefer(def, seen = new Set()) {
+    if (!def || seen.has(def)) return false;
+    seen.add(def);
+    for (const f of fieldsOf(def)) {
+      for (const sub of (f.type === 'AllOfFieldsGroup' || f.type === 'OneOfFieldsGroup') ? f.fields : [f]) {
+        if (sub.type === 'StringUID_Path' && sub.refFile !== 'sys') return true;
+        if (REF_NAME_FIELDS.includes(sub.name)) return true;
+        if ((sub.type === 'Object' || sub.type === 'ArrayOfObjects') && defCanRefer(objectDef(sub.subtype), seen)) return true;
+        if (sub.type === 'ArrayOfRegistryItems' &&
+            Object.values(SCHEMA.registers[sub.regPath] || {}).some((d) => defCanRefer(d, seen))) return true;
+      }
+    }
+    return false;
+  }
+
+  /** where a new top level item of type goes: a device that others can use goes before the first item that can
+   *  refer to devices, so the file reads "devices first, then their users"; one that refers goes to the end */
+  function newRootIndex(type) {
+    if (defCanRefer(typeDef(ROOT_REG, type))) return cfg.length;
+    const i = cfg.findIndex((it) => isObj(it) && defCanRefer(defOf(it, { kind: 'reg', regPath: ROOT_REG })));
+    return i < 0 ? cfg.length : i;
+  }
+
+  /** deps[i]: the top level items that item i uses (they must be before it); self: references into the own top
+   *  level item; later: references to a top level item after it (fixed by the save) */
+  function loadOrder() {
+    const rootIdx = new Map(); // uid -> index, enabled top level items
+    cfg.forEach((it, i) => { if (isObj(it) && it.disabled !== true && typeof it.uid === 'string' && it.uid) rootIdx.set(it.uid, i); });
+    const deps = cfg.map(() => new Set());
+    const self = [], later = [];
+    const root = { kind: 'reg', regPath: ROOT_REG };
+    cfg.forEach((top, i) => {
+      if (!isObj(top) || top.disabled === true) return;
+      const one = [top];
+      walk(one, root, [], (item, arr, ctx, parents) => {
+        if (item.disabled === true || parents.some((p) => p.item.disabled === true)) return;
+        const where = { item, arr: arr === one ? cfg : arr, ctx, parents };
+        for (const ref of refsOf(item, defOf(item, ctx))) {
+          const j = rootIdx.get(ref.split(':')[0]);
+          if (j === undefined) continue; // not in the config or disabled: checkObject says so
+          if (j === i) self.push({ ...where, ref, top });
+          else {
+            deps[i].add(j);
+            if (j > i) later.push({ ...where, ref });
+          }
+        }
+      });
+    });
+    return { deps, self, later };
+  }
+
+  /** the top level order with every used item before its user, else as it is (stable); stuck: the items that can not
+   *  be ordered (circular references, or they depend on such) */
+  function sortedOrder(deps) {
+    const n = cfg.length, done = new Array(n).fill(false), order = [];
+    while (order.length < n) {
+      let pick = -1;
+      for (let i = 0; i < n; i++) {
+        if (!done[i] && [...deps[i]].every((j) => done[j])) { pick = i; break; }
+      }
+      if (pick < 0) return { order: null, stuck: cfg.map((_, i) => i).filter((i) => !done[i]) };
+      done[pick] = true;
+      order.push(pick);
+    }
+    return { order, stuck: [] };
+  }
+
+  /** before a save: the top level items in load order. Returns a note of what moved ('' when nothing) */
+  function fixLoadOrder() {
+    if (MODE !== 'hal') return '';
+    const { deps, later } = loadOrder();
+    const { order } = sortedOrder(deps);
+    if (!order || order.every((v, i) => v === i)) return ''; // a cycle stays as it is (an error in the problem list)
+    const moved = [...new Set(later.map((l) => l.ref.split(':')[0]))]; // the used devices that were later
+    const sorted = order.map((i) => cfg[i]);
+    cfg.splice(0, cfg.length, ...sorted); // the same array (sel.arr may be it)
+    renderTree();
+    validate();
+    return ` (load order: ${moved.join(', ')} moved up, before the items that use ${moved.length > 1 ? 'them' : 'it'})`;
+  }
+
   function pinMask(pin) {
     if (!GPIO || !GPIO.list || GPIO.list[pin] === undefined) return null;
     return parseInt(GPIO.list[pin], 16);
@@ -453,7 +577,7 @@
         if (!GPIO) return null;
         const mask = pinMask(v);
         if (mask === null) return [`GPIO ${v} is not available on this ${GPIO.MCU || 'chip'}`, 'err'];
-        if (mask & PIN_BAD) return [`GPIO ${v} is reserved (flash/UART/JTAG)`, 'err'];
+        if (mask & PIN_BAD) return [`GPIO ${v} is reserved (flash/PSRAM/USB)`, 'err'];
         if (pinLocked(v)) return [`GPIO ${v} is locked at boot by ${pinLocked(v)} (/sys/cfg.json)`, 'err'];
         if (MODE === 'sys' && crossPins().get(v)) return [`GPIO ${v} is also used by ${crossPins().get(v).join(', ')} in /hal/cfg.json, that device would not start`, 'warn'];
         const need = pinNeeds(f);
@@ -461,7 +585,9 @@
           const missing = Object.entries(pinBits()).filter(([, b]) => (need & ~mask) & b).map(([n]) => n);
           return [`GPIO ${v} can not be used as ${f.mode} (no ${missing.join(', ')})`, 'err'];
         }
+        if (mask & PIN_UARTFLASH) return [`GPIO ${v} is a UART0 pin (flashing over UART, the boot log is sent on TX at boot)`, 'warn'];
         if (mask & PIN_WARN) return [`GPIO ${v} is a boot strapping pin, check the boot level`, 'warn'];
+        if (mask & PIN_JTAG) return [`GPIO ${v} is a JTAG pin (fine unless an external JTAG adapter is used)`, 'warn'];
         return null;
       }
       case 'ArrayOfPrimitives':
@@ -566,6 +692,7 @@
         }
       }
     });
+    if (MODE === 'hal') checkLoadOrder();
     checkScripts();
     renderProblems();
     renderTreeBadges();
@@ -580,6 +707,28 @@
       out.add([...parents.map((p) => p.item.uid), item.uid].join(':'));
     });
     return out;
+  }
+
+  /** references the firmware can not find at load: into the own top level item, circular ones; a later item: a note */
+  function checkLoadOrder() {
+    const { deps, self, later } = loadOrder();
+    for (const s of self) {
+      problems.push({ item: s.item, arr: s.arr, ctx: s.ctx, parents: s.parents, field: '', level: 'err',
+        msg: `"${s.ref}" is inside the same top level item "${s.top.uid}": the firmware looks it up while "${s.top.uid}" is created, before it exists, so it is never found (move the used device out to the top level)` });
+    }
+    const { stuck } = sortedOrder(deps);
+    if (stuck.length) {
+      const names = stuck.map((i) => cfg[i].uid).join(', ');
+      for (const i of stuck) {
+        problems.push({ item: cfg[i], arr: cfg, ctx: { kind: 'reg', regPath: ROOT_REG }, parents: [], field: '', level: 'err',
+          msg: `can not be ordered, circular references (${names}): there is no order where every device is created before it is used` });
+      }
+    } else {
+      for (const l of later) {
+        problems.push({ item: l.item, arr: l.arr, ctx: l.ctx, parents: l.parents, field: '', level: 'warn',
+          msg: `uses "${l.ref}", which is later in the file (the firmware would not find it): it is moved up when saved` });
+      }
+    }
   }
 
   /** every device a script uses must be an enabled device of this config */
@@ -998,7 +1147,9 @@
       let txt = `GPIO ${p}  ${caps}`;
       if (ded.length) txt += `  ★ ${pinHw(p) || 'hw ' + ded.join('/')}`; // a dedicated pin of the protocol the field needs
       else if (pinHw(p)) txt += `  (${pinHw(p)})`;
-      if (mask & PIN_WARN) txt += '  ⚠ boot';
+      if (mask & PIN_UARTFLASH) txt += '  ⚠ UART0';
+      else if (mask & PIN_WARN) txt += '  ⚠ boot';
+      if (mask & PIN_JTAG) txt += '  ⚠ JTAG';
       if (others.length) txt += `  ← ${others.map((u) => u.item.uid).join(', ')}`;
       if (pinLocked(p)) txt += `  🔒 ${pinLocked(p)}`;
       const unusable = (mask & PIN_BAD) || (mask & need) !== need || !!pinLocked(p);
@@ -1367,6 +1518,7 @@
 
   async function saveOnly() {
     if (!canWrite()) return;
+    const reordered = fixLoadOrder();
     if (!(await scriptsOk())) return;
     const errs = problems.filter((p) => p.level === 'err').length;
     if (errs && !confirm(`The config has ${errs} error(s), the firmware will not load it at the next start.\n\nSave it anyway?`)) return;
@@ -1377,7 +1529,7 @@
       await writeFile(CFG_FILE, cfgText());
       savedText = JSON.stringify(cfg);
       refreshDirty();
-      status(which === 'both' ? 'saved /sys/cfg.json and /hal/cfg.json (used at the next start)' : `saved ${CFG_DIR}/${CFG_FILE} (used at the next start, or with apply)`);
+      status((which === 'both' ? 'saved /sys/cfg.json and /hal/cfg.json (used at the next start)' : `saved ${CFG_DIR}/${CFG_FILE} (used at the next start, or with apply)`) + reordered);
     } catch (e) { status(`save failed: ${e.message}`, 'err'); }
   }
 
@@ -1434,6 +1586,7 @@
   async function apply() {
     if (MODE === 'sys') return applySys();
     if (!canWrite()) return;
+    const reordered = fixLoadOrder();
     if (!(await scriptsOk())) return;
     const errs = problems.filter((p) => p.level === 'err').length;
     if (errs && !confirm(`The editor found ${errs} error(s).\n\nSend it to the device anyway? The device checks it again and keeps the running config if it is not valid.`)) return;
@@ -1465,7 +1618,7 @@
         await http('DELETE', fsUrl(CFG_TEST_FILE)).catch(() => {});
         savedText = JSON.stringify(cfg);
         refreshDirty();
-        status(`applied: the device runs the new config, saved to ${CFG_DIR}/${CFG_FILE}`);
+        status(`applied: the device runs the new config, saved to ${CFG_DIR}/${CFG_FILE}` + reordered);
         showDeviceLog(fresh, false);
       } else {
         await http('DELETE', fsUrl(CFG_TEST_FILE)).catch(() => {});
@@ -1549,7 +1702,7 @@
       const why = limitReached(cfg, ROOT_REG, t);
       if (why) { refused(why); return; }
       const n = newItem(cfg, root, t);
-      cfg.push(n);
+      cfg.splice(newRootIndex(t), 0, n); // devices before the items that can use them (load order)
       changed({ tree: true });
       select(n, cfg, root, []);
       status(`added ${t} "${n.uid}"`);

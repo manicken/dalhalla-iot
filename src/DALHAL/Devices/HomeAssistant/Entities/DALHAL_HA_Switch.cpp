@@ -137,6 +137,11 @@ namespace DALHAL {
     };
 
     HALOperationResult HA_Switch::ha_apply(const ZeroCopyString& zcVal) {
+        // the target was not found when the cfg was loaded (unknown uid, or a device later in the cfg)
+        if (cda == nullptr) {
+            GlobalLogger.Error(F("HA_Switch: no target device, command ignored: "), hass_uid.c_str());
+            return HALOperationResult::DeviceNotFound;
+        }
         if (momentary == false) {
             HALValue valState;
             HALOperationResult res = HALOperationResult::NotSet;

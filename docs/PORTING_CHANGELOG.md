@@ -39,6 +39,59 @@ This file lists what has been done, one chapter per day, newest first.
 
 ---
 
+## 2026-12-03
+
+### Added
+- Recovery migration patches the flash size in the bootloader header when it is smaller than the chip and the
+  new table (an Arduino bootloader built for 4 MB on an 8 MB WROVER). This is what `esptool --flash_size` does:
+  the size nibble of header byte 3 is changed and the appended SHA256 is computed again (the checksum covers
+  only the segment data). The hash of the old bootloader is checked first. Only the two changed sectors
+  (0x1000 and the one with the hash) are written and read back. If a write fails, the original is written back.
+  Before this, the migration only rolled back (2026-12-02), as on the greenhouse unit .28 (WROVER,
+  `recovery_esp32wroverIE_F8R8`), which came back with its old DALHAL. A power loss in the ~100 ms between
+  erase and write of those sectors leaves no bootloader, and then the bootloader must be flashed over serial.
+  Not done with secure boot or flash encryption. The parse and hash logic was checked against an Arduino 2.0.17
+  bootloader and the IDF bootloader (Python). Tested on .28: the recovery went in over OTA (from the old Arduino
+  DALHAL) and then DALHAL, with no problems.
+- Recovery migration, the chip size: if the chip does not report its size in the JEDEC id, the size of the
+  recovery build is used (as a serial flash of that build would). In both cases a read test then checks the
+  size the table needs. A chip ignores the address bits above its size, so a smaller chip mirrors: on a 4 MB chip
+  0x401000 reads the same as 0x1000. The bootloader sector and the partition table sector are compared with the
+  same offsets plus half that size, and if both match, the chip is smaller. The test only reads. The mirroring was
+  checked on esp32dev (XMC, JEDEC 20 4016, 4 MB) with esptool: 0x401000/0x801000 = 0x1000, 0x408000/0xC08000 =
+  0x8000, while 0x201000 (inside the chip) differs.
+  Too small or unknown now rolls back to the previous DALHAL (before, the recovery stayed in the old app slot
+  without migrating).
+- System Info → Chip shows two flash sizes: `flash (chip)` is read from the chip itself (JEDEC id,
+  `esp_flash_get_physical_size`), and `flash (header)` is the size in the firmware's image header (the size it is
+  built for, `esp_flash_get_size`). They differ for a 4 MB build on an 8 MB chip. In system/info these are
+  `flash_size` (now the chip; before, it was the header) and `flash_size_header`. `Platform::FlashSizeHeader()`
+  was added (ESP8266: `ESP.getFlashChipSize()`).
+
+### Fixed
+- Cfg editor: pins with the UART0 (`UARTFLASH`) or `JTAG` flag could not be chosen, they were treated like
+  `Reserved`. They are usable: on the C3/C6 the console and JTAG are on USB (xiao C3: GPIO 4-7, 20, 21; a manual
+  cfg with them worked). They are now warnings (`⚠ UART0`, `⚠ JTAG` in the pin list), only `Reserved` blocks.
+- HA switch/button: a command from Home Assistant crashed the device (null pointer, `CachedDeviceAccess::
+  WriteSimple(this=0x0)` from `HA_Switch::ha_apply`, coredump of the henhouse xiao C3 on 2026-12-03) when the
+  `target` of the entity was not found when the cfg was loaded: an unknown uid, or a device later in the cfg
+  (a target is looked up when the entity is created, only devices earlier in the array exist then). It now logs an
+  error and returns `DeviceNotFound`. HA_Number already checked this.
+- Cfg editor, load order: the firmware creates the top level items in array order and looks a reference up when
+  it creates the item that has it. So a used device must come earlier in the file (the firmware is unchanged).
+  When saving and applying, the editor now moves used devices up, before the items that use them. The order is
+  stable: else nothing moves. The status line says what moved, and before the save the problem list warns about
+  each such reference. Errors are: a reference into its own top level item (for example a button in a CONTAINER
+  whose `on_press` points to a sibling: that top level item is not in the device list while it is created), and
+  circular references (no order works). The references are every `StringUID_Path` (not those into
+  /sys/cfg.json), with `#function` and `[..]` operands, in inline objects as well, plus `on_press` of BUTTON
+  (a plain string in the schema). The henhouse cfg had `btn` (on_press `omlet`) before `omlet`, so the button
+  did nothing. The logic was tested in node with that cfg, a cycle, a self reference and a chain.
+  A new top level item is now added in the same spirit. A device that others can use goes before the first item
+  whose type can refer to devices (HOMEASSISTANT, BUTTON, a display, a CONTAINER, ...). An item whose type can
+  refer goes to the end. So the file reads as devices first, then their users. Whether a type can refer is read
+  from the schema, including its child types.
+
 ## 2026-12-02
 
 ### Added

@@ -77,8 +77,11 @@ namespace Platform {
     /** the reason of the last reset as text, e.g. "power on", "panic", "task watchdog" */
     const char* ResetReasonStr();
 
-    /** size of the flash chip in bytes, 0 when unknown (PC) */
+    /** size of the flash chip in bytes, read from the chip (JEDEC id), 0 when unknown (PC) */
     uint32_t FlashSize();
+    /** flash size in the firmware's image header in bytes (the size it was built for, what the flash driver uses),
+     *  can be smaller than FlashSize(), e.g. a 4 MB build on an 8 MB chip. 0 when unknown (PC) */
+    uint32_t FlashSizeHeader();
 
     /** name of the backend that provides the Arduino subset: "arduino", "esp-idf" or "pc" */
     const char* BackendName();

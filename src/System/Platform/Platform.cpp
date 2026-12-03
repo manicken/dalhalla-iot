@@ -118,6 +118,12 @@ namespace Platform {
 
     uint32_t FlashSize() {
         uint32_t size = 0;
+        if (esp_flash_get_physical_size(nullptr, &size) != ESP_OK) return 0;
+        return size;
+    }
+
+    uint32_t FlashSizeHeader() {
+        uint32_t size = 0;
         if (esp_flash_get_size(nullptr, &size) != ESP_OK) return 0;
         return size;
     }
@@ -172,6 +178,10 @@ namespace Platform {
         return ESP.getFlashChipRealSize();
     }
 
+    uint32_t FlashSizeHeader() {
+        return ESP.getFlashChipSize();
+    }
+
 #elif defined(DALHAL_PLATFORM_PC)
 
     void Restart() {
@@ -205,6 +215,10 @@ namespace Platform {
     }
 
     uint32_t FlashSize() {
+        return 0;
+    }
+
+    uint32_t FlashSizeHeader() {
         return 0;
     }
 

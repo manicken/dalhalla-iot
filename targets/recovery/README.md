@@ -90,7 +90,15 @@ The migration also checks the flash size in the bootloader header. OTA never upd
 bootloader refuses a table with a partition past its own flash size, so the device loops in `SW_RESET`. This
 happened on 2026-12-02 on a WROVER (8 MB chip) whose Arduino bootloader was built for 4 MB, migrated with the 8 MB
 recovery. When the bootloader is too small, nothing is changed and the recovery rolls back to the DALHAL that
-uploaded it. Use the recovery of the smaller layout there, or flash the bootloader over serial.
+uploaded it. Since 2026-12-03 the recovery first patches the header instead, when the chip is big enough (what
+`esptool --flash_size` does: the size field and the appended SHA256, only the two changed sectors, read back and
+the original written back on a write error). A power loss in those ~100 ms needs a serial flash of the
+bootloader. With secure boot or flash encryption it is not patched and the rollback stays.
+
+The chip size comes from the JEDEC id. If the chip does not report it, the size of the recovery build is used.
+A read test then checks it: a chip ignores the address bits above its size, so a smaller chip mirrors (0x401000
+reads the same as 0x1000 on 4 MB). The bootloader and partition table sectors are compared at plus half the
+needed size. If the chip is too small or unknown, the recovery rolls back to the previous DALHAL.
 
 Every step can lose power safely except the ~50 ms while the table sector is erased and written. nvs (WiFi)
 keeps its place. LittleFS keeps its place in the 4 MB layout but moves in the 8 MB layout, so back it up first.

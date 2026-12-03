@@ -39,6 +39,59 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-03
+
+### Tillagt
+- Recovery-migreringen patchar flashstorleken i bootloaderns header när den är mindre än chipet och den nya
+  tabellen (en Arduino-bootloader byggd för 4 MB på en 8 MB WROVER). Det är samma sak som `esptool --flash_size`
+  gör: storleksfältet i headerns byte 3 ändras och den bifogade SHA256 räknas om (checksumman täcker bara
+  segmentdata). Hashen för den gamla bootloadern kontrolleras först. Bara de två sektorer som ändras (0x1000
+  och den med hashen) skrivs och läses tillbaka. Om en skrivning misslyckas skrivs originalet tillbaka. Tidigare
+  rullade migreringen bara tillbaka (2026-12-02), som på växthusenheten .28 (WROVER,
+  `recovery_esp32wroverIE_F8R8`), som kom tillbaka med sin gamla DALHAL. Strömavbrott under de ~100 ms mellan
+  radering och skrivning av de sektorerna lämnar ingen bootloader, och då måste bootloadern flashas via serie.
+  Görs inte med secure boot eller flash encryption. Parse- och hashlogiken kontrollerades mot en Arduino
+  2.0.17-bootloader och IDF-bootloadern (Python). Testad på .28: recovery gick in via OTA (från den gamla
+  Arduino-DALHAL) och därefter DALHAL, utan problem.
+- Recovery-migreringen, chipets storlek: om chipet inte anger sin storlek i JEDEC-id används recovery-buildens
+  storlek (som en serieflashning av den builden skulle göra). I båda fallen kontrollerar sedan ett lästest den
+  storlek tabellen behöver. Ett chip ignorerar adressbitarna över sin storlek, så ett mindre chip speglar: på ett
+  4 MB-chip ger 0x401000 samma data som 0x1000. Bootloader-sektorn och partitionstabellens sektor jämförs med
+  samma offset plus halva storleken, och om båda är lika är chipet mindre. Testet läser bara. Speglingen
+  kontrollerades på esp32dev (XMC, JEDEC 20 4016, 4 MB) med esptool: 0x401000/0x801000 = 0x1000, 0x408000/0xC08000
+  = 0x8000, medan 0x201000 (inom chipet) skiljer sig.
+  För litet eller okänt rullar nu tillbaka till den tidigare DALHAL (tidigare stannade recovery kvar i den gamla
+  app-platsen utan att migrera).
+- System Info → Chip visar två flashstorlekar: `flash (chip)` läses från själva chipet (JEDEC-id,
+  `esp_flash_get_physical_size`), och `flash (header)` är storleken i firmwarens image-header (den storlek den
+  är byggd för, `esp_flash_get_size`). De skiljer sig åt för en 4 MB-build på ett 8 MB-chip. I system/info är det
+  `flash_size` (nu chipet, tidigare headern) och `flash_size_header`. `Platform::FlashSizeHeader()` har lagts
+  till (ESP8266: `ESP.getFlashChipSize()`).
+
+### Rättat
+- Cfg-editorn: pinnar med flaggan UART0 (`UARTFLASH`) eller `JTAG` gick inte att välja, de behandlades som
+  `Reserved`. De går att använda: på C3/C6 går konsol och JTAG via USB (xiao C3: GPIO 4-7, 20, 21; en manuell cfg
+  med dem fungerade). De är nu varningar (`⚠ UART0`, `⚠ JTAG` i pinlistan), bara `Reserved` spärrar.
+- HA switch/button: ett kommando från Home Assistant kraschade enheten (null-pekare, `CachedDeviceAccess::
+  WriteSimple(this=0x0)` från `HA_Switch::ha_apply`, coredump från hönshusets xiao C3 2026-12-03) när entitetens
+  `target` inte hittades när cfg:n laddades: ett okänt uid, eller en enhet längre ned i cfg:n (ett target slås
+  upp när entiteten skapas, då finns bara enheter tidigare i arrayen). Den loggar nu ett fel och returnerar
+  `DeviceNotFound`. HA_Number kontrollerade redan detta.
+- Cfg-editorn, laddordning: firmware skapar posterna på toppnivån i arrayens ordning och slår upp en referens
+  när den skapar posten som har den. En använd enhet måste därför ligga tidigare i filen (firmware är
+  oförändrad). Vid spara och apply flyttar editorn nu upp använda enheter, före posterna som använder dem.
+  Ordningen är stabil: annars flyttas inget. Statusraden säger vad som flyttades, och före sparning varnar
+  problemlistan för varje sådan referens. Fel är: en referens in i den egna toppnivåposten (till exempel en
+  knapp i en CONTAINER vars `on_press` pekar på ett syskon: den toppnivåposten finns inte i enhetslistan medan
+  den skapas), och cirkulära referenser (ingen ordning fungerar). Referenserna är alla `StringUID_Path` (inte de
+  in i /sys/cfg.json), med `#funktion` och `[..]`-operander, även i inline-objekt, plus `on_press` för BUTTON
+  (en vanlig sträng i schemat). Hönshusets cfg hade `btn` (on_press `omlet`) före `omlet`, så knappen gjorde
+  ingenting. Logiken testades i node med den cfg:n, en cykel, en självreferens och en kedja.
+  En ny toppnivåpost läggs nu till enligt samma tanke. En enhet som andra kan använda hamnar före den första
+  posten vars typ kan referera till enheter (HOMEASSISTANT, BUTTON, en display, en CONTAINER, ...). En post vars
+  typ kan referera hamnar sist. Filen läses då som enheter först, sedan deras användare. Om en typ kan referera
+  läses ur schemat, inklusive dess barntyper.
+
 ## 2026-12-02
 
 ### Tillagt
