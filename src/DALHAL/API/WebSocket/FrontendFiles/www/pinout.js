@@ -11,10 +11,50 @@
 
   // "all functions": the separators between the function names (the drawing's width follows the text length).
   // Several spaces in a row are kept in the drawing (.po-extra has white-space: pre).
-  const FUNC_SEP_LIST = ', ';    // GPIO list window, the "all functions" column
-  const FUNC_SEP_BOARD = ' | ';    // drawing, between the function names beside a pin
+  const FUNC_SEP_LIST = ' ';     // GPIO list window, the "all functions" column
+  const FUNC_SEP_BOARD = '  ';   // drawing, between the function names beside a pin
   const USER_SEP_BOARD = '   ';  // drawing, between [user] and the first function
   const FUNC_SEP_TIP = ', ';     // tooltip of a pin, the "functions:" line
+
+  // "all functions": the color of a function by its kind, the first matching row wins (order matters: LP_GPIO before
+  // LP_). Shown as a legend under the list / drawing. The colors may be the same as the pin state colors (another
+  // meaning). A function no row matches gets FUNC_COLOR_OTHER.
+  const FUNC_COLORS = [
+    // [legend text,      color,     matches the function name]
+    ['ADC',               '#16a34a', /^ADC/],
+    ['DAC',               '#0d9488', /^DAC/],
+    ['touch',             '#d97706', /^TOUCH/],
+    ['RTC / LP GPIO',     '#7c3aed', /^(RTC_GPIO|LP_GPIO)/],
+    ['LP UART / I2C',     '#c026d3', /^LP_/],
+    ['UART',              '#2563eb', /^U\dRXD|^U\dTXD|^U\dRTS|^U\dCTS/],
+    ['SPI (flash, HSPI, VSPI, FSPI)', '#dc2626', /^[HVF]?SPI/],
+    ['SD / SDIO / SD host', '#db2777', /^(SD_|SDIO_|HS\d_)/],
+    ['Ethernet (EMAC)',   '#0891b2', /^EMAC/],
+    ['JTAG',              '#ea580c', /^MT(MS|DI|CK|DO)$/],
+    ['USB',               '#1d4ed8', /^USB/],
+    ['clock / 32k crystal', '#57534e', /^(XTAL|CLK_OUT)/],
+    ['analog sensor',     '#65a30d', /^SENSOR/],
+    ['flash supply',      '#6b7280', /^VDD/],
+  ];
+  const FUNC_COLOR_OTHER = '#6b7280';
+  const funcColor = (name) => { const r = FUNC_COLORS.find(([, , re]) => re.test(name)); return r ? r[1] : FUNC_COLOR_OTHER; };
+
+  // the color as text color, or as background (white text on it): checkbox "colors as background", both windows
+  const FUNC_BG_TEXT = '#ffffff';
+  const FUNC_BG_PAD_X = 4;   // px between the text and the left/right edge of its color block (the names move apart as much)
+  const FUNC_BG_PAD_Y = 2;   // px between the text and the top/bottom edge of its color block
+  const FUNC_BG_RADIUS = 3;  // px, the rounded corners of the block
+  const funcStyle = (c) => (state.funcBg
+    ? { background: c, color: FUNC_BG_TEXT, padding: `${FUNC_BG_PAD_Y}px ${FUNC_BG_PAD_X}px`, borderRadius: `${FUNC_BG_RADIUS}px`, display: 'inline-block', margin: '1px 0' }
+    : { color: c });
+
+  /** the function color legend (only the kinds that occur in names, when given) */
+  function funcLegend(names) {
+    const used = names ? new Set(names.map(funcColor)) : null;
+    return newEl('div', { cls: 'po-legend po-funclegend' }, newEl('span', { cls: 'po-leg', text: 'functions:' }),
+      ...FUNC_COLORS.filter(([, c]) => !used || used.has(c))
+        .map(([t, c]) => newEl('span', { cls: 'po-leg', styles: funcStyle(c) }, t)));
+  }
 
   // The boards: drawn here from their pin order with the live pin state of the device, or a picture from the vendor's
   // documentation. A drawn board is generated from facts (which GPIO is on which pin), not copied from a picture.
@@ -94,8 +134,8 @@
   let state = load();       // { board, customUrl, image, onlyFree, listFuncs, boardFuncs }
 
   function load() {
-    try { return Object.assign({ board: '', customUrl: '', image: 0, onlyFree: false, listFuncs: false, boardFuncs: false }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); }
-    catch (e) { return { board: '', customUrl: '', image: 0, onlyFree: false, listFuncs: false, boardFuncs: false }; }
+    try { return Object.assign({ board: '', customUrl: '', image: 0, onlyFree: false, listFuncs: false, boardFuncs: false, funcBg: false }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); }
+    catch (e) { return { board: '', customUrl: '', image: 0, onlyFree: false, listFuncs: false, boardFuncs: false, funcBg: false }; }
   }
   function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* private mode */ } }
 
@@ -132,6 +172,7 @@
     if (state.listFuncs) cols.push('all functions (IO MUX, analog, RTC/LP)');
     table.append(newEl('tr', {}, ...cols.map((t) => newEl('th', { text: t }))));
     const pins = Object.keys(gpio.list).map(Number).sort((x, y) => x - y);
+    const listNames = []; // the functions shown, for the legend
     for (const p of pins) {
       const mask = parseInt(gpio.list[p], 16);
       const has = (n) => b[n] !== undefined && (mask & b[n]) !== 0;
@@ -158,10 +199,19 @@
         newEl('td', { text: (gpio.hw && gpio.hw[p]) || '' }),
         newEl('td', { cls: notes.length ? 'po-warn' : '', text: notes.join(', ') }),
         newEl('td', { text: users.join(', ') }));
-      if (state.listFuncs) tr.append(newEl('td', { cls: 'po-funcs', text: pinFunctions(gpio.variant, p).slice(1).join(FUNC_SEP_LIST) }));
+      if (state.listFuncs) {
+        const td = newEl('td', { cls: 'po-funcs' });
+        pinFunctions(gpio.variant, p).slice(1).forEach((f, k) => {
+          if (k) td.append(FUNC_SEP_LIST);
+          td.append(newEl('span', { styles: funcStyle(funcColor(f)), text: f }));
+          listNames.push(f);
+        });
+        tr.append(td);
+      }
       table.append(tr);
     }
     wrap.append(table);
+    if (state.listFuncs) wrap.append(funcLegend(listNames));
   }
 
   function boardOf(id) { return BOARDS.find((x) => x.id === id) || null; }
@@ -204,10 +254,13 @@
     const under = board.under || [];
     // "all functions": the functions of each pin (pinfuncs.js, by the chip of the board) beside it, the drawing widens for them
     const gpioOf = (e) => { const n = e.split(':')[1]; return n === undefined ? null : Number(n); };
-    const funcsOf = (n) => (state.boardFuncs && n !== null ? pinFunctions(board.chip, n).slice(1).join(FUNC_SEP_BOARD) : '');
+    const funcsOf = (n) => (state.boardFuncs && n !== null ? pinFunctions(board.chip, n).slice(1) : []);
     const CHAR_W = 5.4; // ~ the width of one character of .po-extra (9px)
+    // in characters: the names + separators, with background also the padding of each block (2 * FUNC_BG_PAD_X)
+    const funcsLen = (n) => { const f = funcsOf(n); return f.length ? f.join(FUNC_SEP_BOARD).length + (state.funcBg ? f.length * 2 * FUNC_BG_PAD_X / CHAR_W : 0) : 0; };
+    const boardNames = []; // the functions shown, for the legend
     const userLen = (n) => (n === null || !state.boardFuncs ? 0 : ((pinState(n).users || []).join(', ').length + 2 + USER_SEP_BOARD.length));
-    const longest = (list) => list.reduce((m, e) => Math.max(m, funcsOf(gpioOf(e)).length + userLen(gpioOf(e))), 0);
+    const longest = (list) => list.reduce((m, e) => Math.max(m, funcsLen(gpioOf(e)) + userLen(gpioOf(e))), 0);
     const sideFuncs = longest([...board.left, ...board.right]);
     const rowH = 24, top = 46, colW = 22;
     const margin = Math.max(215, sideFuncs ? 26 + 54 + sideFuncs * CHAR_W + 12 : 0);
@@ -243,20 +296,34 @@
       const extra = gpioNum === null ? '' : [st.hw, (st.users || []).join(', ')].filter(Boolean).join('  ');
       // all functions: the user (if any), then the full list instead of the hardware signal (it is one of them)
       const users = gpioNum === null ? '' : (st.users || []).join(', ');
-      const short = funcs ? [users && `[${users}]`, funcs].filter(Boolean).join(USER_SEP_BOARD) : (extra.length > 26 ? extra.slice(0, 25) + '…' : extra);
+      const short = extra.length > 26 ? extra.slice(0, 25) + '…' : extra;
       const t = (attrs, text) => svg('text', Object.assign({ 'dominant-baseline': 'central' }, attrs), text);
+      /** the functions as one text, each name its own tspan in its color (funcColor), [user] first */
+      const funcText = (attrs) => {
+        const e = t(attrs);
+        if (users) { e.append(svg('tspan', {}, `[${users}]`)); e.append(svg('tspan', {}, USER_SEP_BOARD)); }
+        funcs.forEach((f, k) => {
+          if (k) e.append(svg('tspan', {}, FUNC_SEP_BOARD));
+          // with background: moved by the padding of the block before it and its own (a rect takes no room in a text)
+          const dx = k ? 2 * FUNC_BG_PAD_X : (users ? FUNC_BG_PAD_X : 0);
+          e.append(svg('tspan', state.funcBg ? { fill: FUNC_BG_TEXT, class: 'po-fn', 'data-c': funcColor(f), dx } : { fill: funcColor(f) }, f));
+          boardNames.push(f);
+        });
+        return e;
+      };
       if (dir === 'left' || dir === 'right') {
         const s = dir === 'left' ? -1 : 1; // the outside direction
         const anchorOut = dir === 'left' ? 'end' : 'start';
         const anchorIn = dir === 'left' ? 'start' : 'end';
         g.append(t({ x: -s * IN_GAP, y: 0, class: 'po-silk', 'text-anchor': anchorIn }, silk));
         if (out) g.append(t({ x: s * OUT_GAP, y: 0, class: 'po-gpio', 'text-anchor': anchorOut }, out));
-        if (short) g.append(t({ x: s * (OUT_GAP + 54), y: 0, class: 'po-extra', 'text-anchor': anchorOut }, short));
+        if (funcs.length) g.append(funcText({ x: s * (OUT_GAP + 54), y: 0, class: 'po-extra', 'text-anchor': anchorOut }));
+        else if (short) g.append(t({ x: s * (OUT_GAP + 54), y: 0, class: 'po-extra', 'text-anchor': anchorOut }, short));
       } else if (dir === 'bottom') {
         // rotated with the group: the silk name upwards into the module, the GPIO downwards out of it
         g.append(t({ x: IN_GAP, y: 0, class: 'po-silk', 'text-anchor': 'start', transform: 'rotate(-90)' }, silk));
         if (out) g.append(t({ x: OUT_GAP, y: 0, class: 'po-gpio', 'text-anchor': 'start', transform: 'rotate(90)' }, out));
-        if (funcs) g.append(t({ x: OUT_GAP + 46, y: 0, class: 'po-extra', 'text-anchor': 'start', transform: 'rotate(90)' }, funcs));
+        if (funcs.length) g.append(funcText({ x: OUT_GAP + 46, y: 0, class: 'po-extra', 'text-anchor': 'start', transform: 'rotate(90)' }));
       } else { // under: a pad on the underside, its GPIO to the left inside the board
         if (out) g.append(t({ x: -9, y: 0, class: 'po-silk', 'text-anchor': 'end' }, out));
       }
@@ -281,8 +348,25 @@
         ['po-s-bad', 'reserved'], ['po-s-pwr', 'power'], ['po-s-gnd', 'GND'], ['po-s-na', 'not connected']]
         .map(([c, t]) => newEl('span', { cls: 'po-leg ' + c }, newEl('i'), t)));
     const notes = Object.entries(board.notes || {}).map(([p, t]) => `GPIO${p}: ${t}`).join(' · ');
-    return newEl('div', { cls: 'po-draw' }, newEl('div', { cls: 'po-svgbox' }, root), legend, notes ? newEl('div', { cls: 'po-note', text: notes }) : null,
+    return newEl('div', { cls: 'po-draw' }, newEl('div', { cls: 'po-svgbox' }, root), legend, state.boardFuncs ? funcLegend(boardNames) : null, notes ? newEl('div', { cls: 'po-note', text: notes }) : null,
       newEl('div', { cls: 'po-note', text: 'drawn from the pin order and the live GPIO state of this device (hover a pin for details)' }));
+  }
+
+  /** "colors as background" in the drawing: a tspan can not have a background, so a rounded rect of its color is put
+      behind each function name (.po-fn), measured when the drawing is in the page, with the transform of its text
+      (the rotated bottom row too). Hidden window (nothing measured): skipped, the next render does it. */
+  function funcBackgrounds(box) {
+    if (!state.funcBg) return;
+    for (const ts of box.querySelectorAll('tspan.po-fn')) {
+      let b;
+      try { b = ts.getBBox(); } catch (e) { return; }
+      if (!b.width) return;
+      const text = ts.parentNode;
+      const r = svg('rect', { x: b.x - FUNC_BG_PAD_X, y: b.y - FUNC_BG_PAD_Y, width: b.width + 2 * FUNC_BG_PAD_X,
+        height: b.height + 2 * FUNC_BG_PAD_Y, rx: FUNC_BG_RADIUS, fill: ts.getAttribute('data-c') });
+      if (text.getAttribute('transform')) r.setAttribute('transform', text.getAttribute('transform'));
+      text.parentNode.insertBefore(r, text);
+    }
   }
 
   function renderImage() {
@@ -294,7 +378,7 @@
     const tabs = el('po-imgtabs');
     tabs.replaceChildren();
     if (!board) { box.append(newEl('div', { cls: 'po-note', text: 'choose the board for its pinout picture' })); return; }
-    if (board.left) { box.append(drawBoard(board)); return; }
+    if (board.left) { box.append(drawBoard(board)); funcBackgrounds(box); return; }
 
     let url = '';
     if (board.id === 'custom') {
@@ -335,6 +419,18 @@
     if (b && b.left) renderImage(); // the drawing shows the live state
   }
 
+  /** "colors as background": one setting for both windows, the checkbox of the other window follows */
+  function bgCheckbox(id) {
+    const c = newEl('input', { type: 'checkbox', id });
+    c.checked = !!state.funcBg;
+    c.addEventListener('change', () => {
+      state.funcBg = c.checked; save();
+      for (const other of ['po-list-funcbg', 'po-board-funcbg']) if (el(other)) el(other).checked = c.checked;
+      renderTable(); renderImage();
+    });
+    return c;
+  }
+
   /** the GPIO list: what each pin of this chip can do and who uses it */
   function buildList() {
     listWin = new AppWindow({ id: 'po-list-win', title: 'GPIO list', resizable: true, width: 560, height: 560, x: 20, y: 80, persistKey: 'gpio-list' });
@@ -344,11 +440,13 @@
     const funcs = newEl('input', { type: 'checkbox', id: 'po-list-funcs' });
     funcs.checked = !!state.listFuncs;
     funcs.addEventListener('change', () => { state.listFuncs = funcs.checked; save(); renderTable(); });
+    const bg = bgCheckbox('po-list-funcbg');
     listWin.setBody(newEl('div', { cls: 'po-pane' },
       newEl('div', { cls: 'po-bar' },
         newEl('button', { cls: 'cmd-btn', text: '↻', title: 'read the GPIO list again (and the usage)', onclick: refresh }),
         newEl('label', {}, only, ' only free'),
         newEl('label', { title: 'every function of each pin: IO MUX, ADC/DAC/touch, RTC/LP (pinfuncs.js). Any signal can also go through the GPIO matrix.' }, funcs, ' all functions'),
+        newEl('label', { title: 'the function colors as background instead of text color (both windows)' }, bg, ' colors as background'),
         newEl('span', { id: 'po-chip' })),
       newEl('div', { id: 'po-table' })));
   }
@@ -366,9 +464,11 @@
     const funcs = newEl('input', { type: 'checkbox', id: 'po-board-funcs' });
     funcs.checked = !!state.boardFuncs;
     funcs.addEventListener('change', () => { state.boardFuncs = funcs.checked; save(); renderImage(); });
+    const bg = bgCheckbox('po-board-funcbg');
     boardWin.setBody(newEl('div', { cls: 'po-pane' },
       newEl('div', { cls: 'po-bar' }, sel,
         newEl('label', { title: 'every function of each pin beside it (drawn boards), the drawing gets wider' }, funcs, ' all functions'),
+        newEl('label', { title: 'the function colors as background instead of text color (both windows)' }, bg, ' colors as background'),
         newEl('span', { id: 'po-imgtabs' })),
       custom,
       newEl('div', { id: 'po-img' })));

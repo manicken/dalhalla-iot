@@ -72,6 +72,12 @@ This file lists what has been done, one chapter per day, newest first.
   plus the analog pins the headers do not list, checked against the Espressif chip datasheets; a new chip is one
   name in the script. The GPIO matrix routing (any signal on any pin) is not listed. Tested with headless Edge
   against .29 (DEVKIT V1 and WROOM-32E drawings, the list).
+- GPIO list / Pinout "all functions": every function name in the color of its kind (ADC, DAC, touch, RTC/LP GPIO,
+  LP UART/I2C, UART, SPI, SD/SDIO, EMAC, JTAG, USB, clock/32k crystal, analog sensor, flash supply) with a legend of
+  the kinds shown; one table `FUNC_COLORS` (legend text, color, regex) at the top of `pinout.js`, next to the
+  separators. Tested with headless Edge against pc_sim (live). Checkbox "colors as background" (both windows, one
+  setting): the color as background with white text (labels in the list/legend, a rounded rect behind each name in
+  the drawing, measured with getBBox, rotated with the bottom row).
 - VS Code tasks for pc_sim (`.vscode/tasks.json`, Terminal > Run Task): "pc_sim: run (live)", "pc_sim: run
   (embedded)", "pc_sim: build + run (live)", "pc_sim: stop"; each run stops a running simulator first, working
   directory pc_simulation. A pio build of pc_sim/pc_sim_debug stops the running simulator when it starts (every

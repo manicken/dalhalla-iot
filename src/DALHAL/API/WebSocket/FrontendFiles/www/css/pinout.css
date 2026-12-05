@@ -55,3 +55,4 @@
 .po-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1px solid #111; }
 .po-s-na circle, .po-leg.po-s-na i { fill: #e5e7eb; background: #e5e7eb; }
 #po-table td.po-funcs { font-family: 'Courier New', monospace; font-size: 11px; color: var(--fg-subtle, #6b7280); }
+.po-funclegend .po-leg { font-weight: 600; font-family: 'Courier New', monospace; font-size: 11px; } /* function colors: pinout.js FUNC_COLORS */

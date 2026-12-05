@@ -73,6 +73,12 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   plus de analoga pinnar headrarna inte listar, kontrollerat mot Espressifs chip-datablad; ett nytt chip är ett namn
   i skriptet. GPIO-matrisens routing (vilken signal som helst på vilken pinne som helst) listas inte. Testat med
   headless Edge mot .29 (ritningarna DEVKIT V1 och WROOM-32E, listan).
+- GPIO-listan / Pinout "all functions": varje funktionsnamn i färgen för sin sort (ADC, DAC, touch, RTC/LP GPIO,
+  LP UART/I2C, UART, SPI, SD/SDIO, EMAC, JTAG, USB, klocka/32k-kristall, analog sensor, flash-matning) med en
+  förklaring av de sorter som visas; en tabell `FUNC_COLORS` (förklaringstext, färg, regex) överst i `pinout.js`,
+  bredvid separatorerna. Testat med headless Edge mot pc_sim (live). Kryssrutan "colors as background" (båda
+  fönstren, en inställning): färgen som bakgrund med vit text (etiketter i listan/förklaringen, en rundad rektangel
+  bakom varje namn i ritningen, mätt med getBBox, roterad med bottenraden).
 - VS Code-tasks för pc_sim (`.vscode/tasks.json`, Terminal > Run Task): "pc_sim: run (live)", "pc_sim: run
   (embedded)", "pc_sim: build + run (live)", "pc_sim: stop"; varje start stänger först en körande simulator,
   arbetskatalog pc_simulation. En pio-build av pc_sim/pc_sim_debug stänger den körande simulatorn när den börjar
