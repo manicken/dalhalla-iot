@@ -74,8 +74,9 @@ This file lists what has been done, one chapter per day, newest first.
   against .29 (DEVKIT V1 and WROOM-32E drawings, the list).
 - VS Code tasks for pc_sim (`.vscode/tasks.json`, Terminal > Run Task): "pc_sim: run (live)", "pc_sim: run
   (embedded)", "pc_sim: build + run (live)", "pc_sim: stop"; each run stops a running simulator first, working
-  directory pc_simulation. A pio build of pc_sim/pc_sim_debug stops the running simulator right before the link
-  (`tools/pio_native.py`, only the process with the exe path of the env; Windows locks a running exe).
+  directory pc_simulation. A pio build of pc_sim/pc_sim_debug stops the running simulator when it starts (every
+  build, also without a new link; not idedata/clean; `tools/pio_native.py`, only the process with the exe path of
+  the env; Windows locks a running exe).
 - pc_sim GUI live mode, chosen by start argument (pio `pc_sim` env and CMake build): `--www=live` (default) serves
   `FrontendFiles/www` straight from disk (`DALHAL_PC_WWW_DIR` in `pc_simulation/CMakeLists.txt`, else found by walking
   up from the working directory and from the exe's directory, e.g. .pio/build/pc_sim), `--www=embedded` only the embedded files as on the device,

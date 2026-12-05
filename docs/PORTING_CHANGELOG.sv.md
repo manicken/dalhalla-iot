@@ -75,8 +75,9 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   headless Edge mot .29 (ritningarna DEVKIT V1 och WROOM-32E, listan).
 - VS Code-tasks för pc_sim (`.vscode/tasks.json`, Terminal > Run Task): "pc_sim: run (live)", "pc_sim: run
   (embedded)", "pc_sim: build + run (live)", "pc_sim: stop"; varje start stänger först en körande simulator,
-  arbetskatalog pc_simulation. En pio-build av pc_sim/pc_sim_debug stänger den körande simulatorn precis före
-  länkningen (`tools/pio_native.py`, bara processen med envets exe-sökväg; Windows låser en exe som kör).
+  arbetskatalog pc_simulation. En pio-build av pc_sim/pc_sim_debug stänger den körande simulatorn när den börjar
+  (varje build, även utan ny länkning; inte idedata/clean; `tools/pio_native.py`, bara processen med envets
+  exe-sökväg; Windows låser en exe som kör).
 - pc_sim GUI-liveläge, valt med startargument (pio-envet `pc_sim` och CMake-bygget): `--www=live` (standard)
   serverar `FrontendFiles/www` direkt från disk (`DALHAL_PC_WWW_DIR` i `pc_simulation/CMakeLists.txt`, annars letad
   uppåt från arbetskatalogen och från exe-filens katalog, t.ex. .pio/build/pc_sim), `--www=embedded` bara de inbakade filerna som på enheten,

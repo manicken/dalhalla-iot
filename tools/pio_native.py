@@ -43,21 +43,24 @@ add_sources("ports_common", "ports/common")
 add_sources("ports_pc", "ports/pc")
 add_sources("pc_simulation", "pc_simulation", "-<*> +<main_pc.cpp> +<commandLoop.cpp>")
 
-# A running simulator locks its exe (Windows), the link would fail: stop it right before the link, only the process
-# whose path is the exe of this env (not other program.exe). Restart it with the VS Code task "pc_sim: run (live)".
-def stop_running_sim(target, source, env):
+# A running simulator locks its exe (Windows) and runs the old code: a build stops it first, every build (not only
+# when the exe is linked again), only the process whose path is the exe of this env (not other program.exe).
+# Not for the IDE's IntelliSense query (idedata) or clean. Start it again with the VS Code task "pc_sim: run (live)".
+def stop_running_sim():
     if os.name != "nt":
         return
     import subprocess
-    exe = os.path.normcase(os.path.abspath(env.subst("$BUILD_DIR/${PROGNAME}${PROGSUFFIX}")))
+    exe = os.path.abspath(env.subst("$BUILD_DIR/${PROGNAME}${PROGSUFFIX}"))
     ps = ("$p = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -ieq '%s' }); "
           "$p | Stop-Process -Force; if ($p.Count) { Start-Sleep -Milliseconds 300; 'stopped ' + $p.Count }" % exe.replace("'", "''"))
     try:
         out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
                              capture_output=True, text=True, timeout=20).stdout.strip()
         if out:
-            print("pio_native.py: the running simulator was stopped before the link (" + out + ")")
+            print("pio_native.py: the running simulator was stopped (" + out + ")")
     except Exception as e:
         print("pio_native.py: could not stop the running simulator: %s" % e)
 
-env.AddPreAction("$BUILD_DIR/${PROGNAME}${PROGSUFFIX}", stop_running_sim)
+_targets = set(COMMAND_LINE_TARGETS)  # noqa: F821  (provided by SCons)
+if not (_targets & {"idedata", "_idedata", "clean", "cleanall", "envdump", "compiledb"}):
+    stop_running_sim()
