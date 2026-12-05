@@ -117,8 +117,8 @@ namespace DALHAL {
         Pin pinFeedbackReset;
         Pin pinFeedbackSet;
 
-        bool pinFeedbackResetActiveHigh;
-        bool pinFeedbackSetActiveHigh;
+        bool pinFeedbackResetActiveHigh = true; // the schema default (InputPinScheme)
+        bool pinFeedbackSetActiveHigh = true;
 
         uint32_t motionStartMs;
         uint32_t timeoutMs;
@@ -130,6 +130,9 @@ namespace DALHAL {
         void driveToSet();
         bool resetActive() const;
         bool setActive() const;
+        /** logs why a drive request did nothing (the target already reached: feedback pin level and/or the
+            latched location), so a relay that "does not move" can be told apart from one that is never driven */
+        void logAlreadyThere(const char* target, Pin feedbackPin, bool activeHigh);
 
         void disableFeedbackSignalInterrupts();
         void configureISRData(Pin drivePin, GpioRegType regType);

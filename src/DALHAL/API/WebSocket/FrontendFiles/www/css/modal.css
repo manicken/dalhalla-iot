@@ -26,92 +26,78 @@
   --status-info: #2563eb;
 }
 
-.modal {
+/* ── AppWindow (appwindow.js, also Modal): window chrome in the theme colors of main.css (light and dark) ── */
+.AppWindow {
   position: fixed;
   z-index: 1000;
-  background: var(--modal-bg);
-  color: var(--modal-fg);
-  border: 1px solid var(--modal-border);
+  background: var(--bg-panel);
+  color: var(--fg);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: var(--modal-shadow);
+  box-shadow: 0 12px 32px rgba(20, 20, 30, 0.25);
   display: none;
   flex-direction: column;
   overflow: hidden;
-  max-width: calc(100vw - 40px);
-  max-height: calc(100vh - 40px);
+  max-width: calc(100vw - 20px);
+  max-height: calc(100vh - 20px);
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
 }
+.AppWindow.AppWindow--open { display: flex; }
+.AppWindow--dragging, .AppWindow--resizing { user-select: none; }
 
-.modal.modal--open {
-  display: flex;
-}
-
-.modal--dragging {
-  user-select: none;
-}
-
-.modal-header {
-  background: var(--modal-header-bg);
-  color: var(--modal-header-fg);
-  padding: 10px 12px;
+.AppWindow-header {
+  background: var(--bg-input);
+  color: var(--fg);
+  padding: 4px 4px 4px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   cursor: grab;
   touch-action: none;
   font-family: sans-serif;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
-  border-bottom: 1px solid var(--modal-border);
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+}
+.AppWindow--dragging .AppWindow-header { cursor: grabbing; }
+.AppWindow-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.AppWindow-controls { display: flex; align-items: center; margin-left: auto; }
+.AppWindow-control {
+  background: transparent; border: none; color: var(--fg); font-size: 20px; line-height: 1;
+  cursor: pointer; width: 26px; height: 26px; padding: 0; margin: 0;
+}
+.AppWindow-minimize:hover { color: var(--c-blue); }
+.AppWindow-close:hover { color: var(--c-red); }
+
+/* the body fills the window: content with height: 100% follows a resize */
+.AppWindow-body { flex: 1 1 auto; min-height: 0; overflow: auto; position: relative; }
+.AppWindow-footer {
+  display: flex; justify-content: flex-end; gap: 8px; padding: 10px 12px;
+  border-top: 1px solid var(--border); background: var(--bg-input); flex: 0 0 auto;
 }
 
-.modal--dragging .modal-header {
-  cursor: grabbing;
-}
+.AppWindow-backdrop { position: fixed; inset: 0; z-index: 999; background: rgba(20, 20, 30, 0.35); display: none; }
+.AppWindow-backdrop.AppWindow-backdrop--open { display: block; }
+/* a dialog with a backdrop is centered by its own position (left/top), the backdrop only dims */
+.AppWindow-backdrop > .AppWindow { position: fixed; }
 
-.modal-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.modal-close {
-  background: transparent;
-  border: none;
-  color: var(--modal-header-fg);
-  font-size: 20px;
-  line-height: 1;
-  cursor: pointer;
-  padding: 0 4px;
-}
-
-.modal-close:hover {
-  color: var(--modal-close-hover);
-}
-
-.modal-body {
-  overflow: auto;
-  position: relative;
-}
-
-.modal-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--modal-border);
-  background: var(--modal-footer-bg);
-}
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 999;
-  background: var(--modal-backdrop-bg);
-  display: none;
-}
-
-.modal-backdrop.modal-backdrop--open {
-  display: block;
+/* resize handles: the edges and corners, invisible */
+.AppWindow-resize-handle { position: absolute; touch-action: none; box-sizing: border-box; background: transparent; z-index: 2; }
+.AppWindow-resize-handle.top-left { left: 0; top: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+.AppWindow-resize-handle.top-right { right: 0; top: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+.AppWindow-resize-handle.bottom-left { left: 0; bottom: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+.AppWindow-resize-handle.bottom-right { right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+.AppWindow-resize-handle.top { top: 0; left: 16px; right: 16px; height: 6px; cursor: ns-resize; }
+.AppWindow-resize-handle.bottom { bottom: 0; left: 16px; right: 16px; height: 6px; cursor: ns-resize; }
+.AppWindow-resize-handle.left { left: 0; top: 16px; bottom: 16px; width: 6px; cursor: ew-resize; }
+.AppWindow-resize-handle.right { right: 0; top: 16px; bottom: 16px; width: 6px; cursor: ew-resize; }
+/* a small grip in the bottom right corner shows that the window can be resized */
+.AppWindow-resize-handle.bottom-right::after {
+  content: ''; position: absolute; right: 3px; bottom: 3px; width: 7px; height: 7px;
+  border-right: 2px solid var(--fg-subtle); border-bottom: 2px solid var(--fg-subtle);
 }
 
 .reopen-btn {

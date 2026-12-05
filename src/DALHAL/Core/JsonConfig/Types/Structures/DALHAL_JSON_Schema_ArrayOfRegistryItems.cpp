@@ -28,6 +28,7 @@
 #include <string>
 #include <DALHAL/Core/JsonConfig/DALHAL_JSON_Config_Strings.h> // DALHAL_KEYNAME_TYPE
 #include <DALHAL/Support/DALHAL_Logger.h>
+#include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h> // SetReserveOwner: which item reserves a pin
 
 #include <DALHAL/Core/JsonConfig/Types/Base/DALHAL_JSON_Schema_TypeBase.h>
 #include <DALHAL/Core/JsonConfig/Types/Base/DALHAL_JSON_Schema_ValidatorResult.h>
@@ -101,7 +102,19 @@ namespace DALHAL {
                     anyError = true;
                     continue; // skip the current json device
                 }
-                JsonObjectSchema::ValidateJson(regItem.def->jsonSchema, regItem.typeName, jsonItem, anyError);
+                {
+                    // the pins this item reserves belong to it (hal/meta/gpio "used"): its uid path, e.g. "i2c:oled"
+                    const std::string parentOwner = GPIO_manager::GetReserveOwner();
+                    std::string owner = parentOwner.empty() ? std::string() : parentOwner + ":";
+                    const char* uid = jsonItem["uid"].is<const char*>() ? jsonItem["uid"].as<const char*>() : regItem.typeName;
+                    for (const char* c = uid; c && *c; ++c) {
+                        const char ch = *c;
+                        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-') owner += ch;
+                    }
+                    GPIO_manager::SetReserveOwner(owner);
+                    JsonObjectSchema::ValidateJson(regItem.def->jsonSchema, regItem.typeName, jsonItem, anyError);
+                    GPIO_manager::SetReserveOwner(parentOwner);
+                }
             }
 
             // the instance limits of the registry (Registry::Item maxCount/countGroup), enabled items only

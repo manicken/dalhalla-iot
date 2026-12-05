@@ -106,12 +106,14 @@ namespace DALHAL {
             devices = nullptr;
         }
         DALHAL::DeviceManager::deviceCount = 0;
+        GPIO_manager::ClearCfgUse(); // no devices: no pins in use by the cfg (hal/meta/gpio "used")
     }
 
     bool DeviceManager::ParseJSON(const JsonVariant &jsonArray) {
         //Serial.println("PArse json thianasoidnoasidnasoidnsaiodnsaodinasdoiandoisandiosndoiasnd");
         GPIO_manager::ClearAllReservations(); // when devices are verified they also reservate the pins to include checks for duplicate use
-        
+        GPIO_manager::SetReserveOwner(std::string()); // the items set themselves as owner while they are validated
+
         if (jsonArray.is<JsonArray>() == false) {
             GlobalLogger.Error(F("root is not a array"));
             return false;
@@ -159,7 +161,9 @@ namespace DALHAL {
         //printf("\nOK\n");
         DALHAL::DeviceManager::deviceCount = deviceCount;
 
-        GPIO_manager::ClearAllReservations(); 
+        // the pins of the validated cfg and their items, kept for hal/meta/gpio "used" (the reservations go now)
+        GPIO_manager::SnapshotCfgUse();
+        GPIO_manager::ClearAllReservations();
         // Second pass: actually create and store devices
         uint32_t index = 0;
         for (int i=0;i<arraySize;i++) {

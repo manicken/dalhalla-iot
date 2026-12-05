@@ -116,6 +116,10 @@ add_dependencies(${EXECUTABLE_NAME} frontend_files)
 
 target_include_directories(${EXECUTABLE_NAME} PRIVATE ${INCLUDE_DIRS})
 
+# GUI files: start argument --www=live (default: FrontendFiles/www from disk, edit + F5), --www=embedded (as on the
+# device) or --www=<dir>. The absolute path here lets test.exe find www/ from any working directory.
+target_compile_definitions(${EXECUTABLE_NAME} PRIVATE DALHAL_PC_WWW_DIR="${REPO_ROOT}/src/DALHAL/API/WebSocket/FrontendFiles/www")
+
 # ---------------------------------------
 # Windows specific libs
 # ---------------------------------------

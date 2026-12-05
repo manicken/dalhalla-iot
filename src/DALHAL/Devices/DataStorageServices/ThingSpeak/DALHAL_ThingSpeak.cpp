@@ -33,6 +33,7 @@
 #include "DALHAL_ThingSpeak_JSON_Schema.h"
 
 #include <DALHAL/API/WebSocket/DALHAL_WebSocketAPI_Backend.h> // the WebSocketAPI of the current backend
+#include <DALHAL/API/WebSocket/DALHAL_WebSocketEvent.h> // typed messages to the WebSocket clients
 
 
 namespace DALHAL {
@@ -133,7 +134,9 @@ namespace DALHAL {
         int httpCode = self.http.GET();
         if (httpCode <= 0) {
             GlobalLogger.Error(F("ThingSpeak post"));
-            WebSocketAPI::Broadcast(F("ThingSpeak post"));
+            // the code only, never the URL (it has the api key)
+            std::string text = decodeUID(self.uid) + ": post failed, http code " + std::to_string(httpCode);
+            WebSocketEvent::Error("ThingSpeak", text.c_str());
         }
         /*else {
             GlobalLogger.Info(F("ThingSpeak post [OK]"));

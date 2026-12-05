@@ -1860,6 +1860,14 @@
       openFromHash();
       if (SCHEMA) { await loadScripts(); validate(); }
     },
+    /** the GPIOs the enabled items of the edited file use (also unsaved changes), for the pinout window:
+        { file, map: Map(pin -> ['uid.field', ...]) }, null before a file is loaded */
+    pinUsage: () => {
+      if (!SCHEMA || !loadedOk) return null;
+      const map = new Map();
+      for (const [pin, users] of pinUsers()) map.set(pin, users.map((u) => `${u.item.uid}.${u.name}`));
+      return { file: `${CFG_DIR}/${CFG_FILE}`, map };
+    },
     // for tests: the editor state and actions
     _state: () => ({ cfg, problems: problems.map((p) => ({ where: p.item ? [...(p.parents || []).map((x) => x.item.uid), p.item.uid].join(':') : '', field: p.field, msg: p.msg, level: p.level })) }),
     _apply: apply,

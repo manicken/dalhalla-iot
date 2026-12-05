@@ -25,10 +25,24 @@
 #include <Arduino.h> // millis
 
 #include <DALHAL/Support/DALHAL_Logger.h>
+#include <DALHAL/API/WebSocket/DALHAL_WebSocketEvent.h> // typed messages to the WebSocket clients
 
 #include "DALHAL_LatchingRelay_JSON_Schema.h"
 
 namespace DALHAL {
+
+    namespace {
+        enum class ReportLevel { Info, Warn, Error };
+        /** to the log and at once to the WebSocket clients (Console tab), so a problem shows up right after the
+            command without reading the log */
+        void Report(ReportLevel level, const char* text) {
+            switch (level) {
+                case ReportLevel::Error: GlobalLogger.Error(F("LatchingRelay "), text); WebSocketEvent::Error("LatchingRelay", text); break;
+                case ReportLevel::Warn:  GlobalLogger.Warn(F("LatchingRelay "), text);  WebSocketEvent::Warn("LatchingRelay", text); break;
+                case ReportLevel::Info:  GlobalLogger.Info(F("LatchingRelay "), text);  WebSocketEvent::Info("LatchingRelay", text); break;
+            }
+        }
+    }
 
     //__attribute__((used, externally_visible))
     constexpr Registry::DefineBase LatchingRelay::RegistryDefine = {
@@ -151,7 +165,7 @@ namespace DALHAL {
         AttachEdgeIsr(pinFeedbackReset, pinFeedbackResetActiveHigh ? Edge::Rising : Edge::Falling, &endstop_isr, (void*)&this->isr_data);
         AttachEdgeIsr(pinFeedbackSet, pinFeedbackSetActiveHigh ? Edge::Rising : Edge::Falling, &endstop_isr, (void*)&this->isr_data);
 
-        driveToReset();
+        if (!resetActive()) driveToReset(); // already reset at start: nothing to drive (and nothing to log)
         stopDrive();
     }
 
@@ -164,7 +178,15 @@ namespace DALHAL {
             if (isr_data.driveOn) {
                 isr_data.driveOn = false;
                 stopDrive(); // if for some reason the ISR missed it
-                printf("\r\nWarning - ISR have not turned off the motor.\r\n");
+                Report(ReportLevel::Warn, (decodeUID(uid) + ": the feedback interrupt did not stop the coil drive, stopped from the loop").c_str());
+            }
+            {
+                // how long the coil was driven: 0-1 ms means the feedback interrupt came at once (a glitch on the
+                // feedback line when the drive starts), not the relay reaching the position
+                char text[96];
+                snprintf(text, sizeof(text), "%s: %s reached after %lu ms", decodeUID(uid).c_str(),
+                         state == State::DrivingReset ? "reset" : "set", (unsigned long)(millis() - motionStartMs));
+                Report(ReportLevel::Info, text);
             }
             if (state == State::DrivingReset) {
                 isr_data.location = Location::Reset;
@@ -185,10 +207,14 @@ namespace DALHAL {
         }
         
         if ((millis() - motionStartMs) > timeoutMs) {
+            const bool toReset = (state == State::DrivingReset);
             stopDrive();
             state = State::TimeoutFault;
             isr_data.location = Location::Unknown;
-            GlobalLogger.Error(F("Actuator motion timeout"), decodeUID(uid).c_str());
+            char text[128];
+            snprintf(text, sizeof(text), "%s: motion timeout, no %s feedback within %lu ms (coil drive stopped)",
+                     decodeUID(uid).c_str(), toReset ? "reset" : "set", (unsigned long)timeoutMs);
+            Report(ReportLevel::Error, text);
             return;
         }
     }
@@ -261,7 +287,7 @@ namespace DALHAL {
     HALOperationResult LatchingRelay::HALValue_primary_write(Device* device, const HALValue& val) {
         LatchingRelay& self = static_cast<LatchingRelay&>(*device);
         if (!val.isBoolCompatible()) { 
-            GlobalLogger.Error(F("LatchingRelay::write !val.isBoolCompatible(): "), val.typeToString());
+            Report(ReportLevel::Error, (decodeUID(self.uid) + ": write needs 0/1 (bool), got " + val.typeToString()).c_str());
             return HALOperationResult::WriteValueNaN;
         }
 
@@ -334,9 +360,19 @@ namespace DALHAL {
         }
     }
 
+    void LatchingRelay::logAlreadyThere(const char* target, Pin feedbackPin, bool activeHigh) {
+        const int level = (feedbackPin != Platform::FastGpio::NC) ? (Platform::FastGpio::Read(feedbackPin) ? 1 : 0) : -1;
+        const int loc = (int)isr_data.location;
+        char text[160];
+        snprintf(text, sizeof(text), "%s: already %s, nothing driven (feedback pin %d level %d, active %s; latched location %s)",
+                 decodeUID(uid).c_str(), target, (int)feedbackPin, level, activeHigh ? "high" : "low",
+                 loc == 0 ? "reset" : (loc == 1 ? "set" : "unknown"));
+        Report(ReportLevel::Warn, text);
+    }
+
     void LatchingRelay::driveToReset() {
         using namespace Platform::FastGpio;
-        if (resetActive()) return;
+        if (resetActive()) { logAlreadyThere("reset", pinFeedbackReset, pinFeedbackResetActiveHigh); return; }
         disableFeedbackSignalInterrupts();
         state = State::DrivingReset;
         isr_data.location = Location::Unknown;
@@ -357,7 +393,7 @@ namespace DALHAL {
 
     void LatchingRelay::driveToSet() {
         using namespace Platform::FastGpio;
-        if (setActive()) return;
+        if (setActive()) { logAlreadyThere("set", pinFeedbackSet, pinFeedbackSetActiveHigh); return; }
         disableFeedbackSignalInterrupts();
         state = State::DrivingSet;
         isr_data.location = Location::Unknown;
@@ -382,7 +418,7 @@ namespace DALHAL {
         }
         // 1) Physical pin says active
         int level = (pinFeedbackReset != Platform::FastGpio::NC) ? Platform::FastGpio::Read(pinFeedbackReset) : 0;
-        bool pinActive = pinFeedbackResetActiveHigh ? (level == 1) : (level == 0);
+        bool pinActive = (pinFeedbackReset != Platform::FastGpio::NC) && (pinFeedbackResetActiveHigh ? (level == 1) : (level == 0)); // NC: never active
 
         if (pinActive) {
             return true;
@@ -402,7 +438,7 @@ namespace DALHAL {
         }
         // 1) Physical pin says active
         int level = (pinFeedbackSet != Platform::FastGpio::NC) ? Platform::FastGpio::Read(pinFeedbackSet) : 0;
-        bool pinActive = pinFeedbackSetActiveHigh ? (level == 1) : (level == 0);
+        bool pinActive = (pinFeedbackSet != Platform::FastGpio::NC) && (pinFeedbackSetActiveHigh ? (level == 1) : (level == 0)); // NC: never active
 
         if (pinActive) {
             return true;

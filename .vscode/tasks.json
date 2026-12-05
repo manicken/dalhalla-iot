@@ -1,0 +1,55 @@
+// pc_sim (the PlatformIO env pc_sim, .pio/build/pc_sim/program.exe) from VS Code: Terminal > Run Task (or a key binding
+// with "workbench.action.tasks.runTask" and the label as args).
+// - run (live):     the GUI files from FrontendFiles/www on disk, edit + F5 in the browser (http://127.0.0.1:82/)
+// - run (embedded): the files built into the exe, as on the device
+// - build + run:    PlatformIO build of pc_sim, then run (live)
+// - stop:           stops the running simulator (only this exe)
+// Every run stops a simulator that is already running first. A pio build of pc_sim stops it as well before the link
+// (tools/pio_native.py: Windows locks a running exe). The working directory is pc_simulation (hal/cfg.json, scripts/).
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "pc_sim: stop",
+            "type": "process",
+            "command": "powershell",
+            "args": [
+                "-NoProfile", "-NonInteractive", "-Command",
+                "$exe = Join-Path '${workspaceFolder}' '.pio\\build\\pc_sim\\program.exe'; $p = @(Get-Process program -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $exe }); $p | Stop-Process -Force; if ($p.Count) { Start-Sleep -Milliseconds 300; 'pc_sim stopped' } else { 'pc_sim was not running' }"
+            ],
+            "presentation": { "reveal": "silent", "panel": "shared", "showReuseMessage": false },
+            "problemMatcher": []
+        },
+        {
+            "label": "pc_sim: run (live)",
+            "type": "process",
+            "command": "${workspaceFolder}/.pio/build/pc_sim/program.exe",
+            "args": ["--www=live"],
+            "options": { "cwd": "${workspaceFolder}/pc_simulation" },
+            "dependsOn": ["pc_sim: stop"],
+            "isBackground": true,
+            "presentation": { "reveal": "always", "panel": "dedicated", "focus": true, "clear": true },
+            "problemMatcher": []
+        },
+        {
+            "label": "pc_sim: run (embedded)",
+            "type": "process",
+            "command": "${workspaceFolder}/.pio/build/pc_sim/program.exe",
+            "args": ["--www=embedded"],
+            "options": { "cwd": "${workspaceFolder}/pc_simulation" },
+            "dependsOn": ["pc_sim: stop"],
+            "isBackground": true,
+            "presentation": { "reveal": "always", "panel": "dedicated", "focus": true, "clear": true },
+            "problemMatcher": []
+        },
+        {
+            "label": "pc_sim: build + run (live)",
+            "dependsOrder": "sequence",
+            "dependsOn": [
+                { "type": "PlatformIO", "task": "Build (pc_sim)" },
+                "pc_sim: run (live)"
+            ],
+            "problemMatcher": []
+        }
+    ]
+}

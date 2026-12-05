@@ -57,7 +57,7 @@ public:
     // as the real one: clkDuring / clkAfter are the I2C clocks while / after the display is written
     Adafruit_SSD1306(int8_t w, int8_t h, void* wire = nullptr, int8_t rst = -1, uint32_t clkDuring = 400000UL, uint32_t clkAfter = 100000UL);
 
-    bool begin(uint8_t vcc = 0x00, uint8_t i2caddr = 0x3C, bool reset = false);
+    bool begin(uint8_t vcc = 0x00, uint8_t i2caddr = 0x3C, bool reset = false, bool periphBegin = true); // as the real one
     void display();
     void clearDisplay();
     void setTextSize(uint8_t s);

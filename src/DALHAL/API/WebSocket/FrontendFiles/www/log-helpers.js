@@ -6,6 +6,17 @@ function logText(text) {
   log.scrollTop = log.scrollHeight;
 }
 
+/** a typed device message from the firmware (WebSocketEvent): {"type":"log","level":"info|warn|error","source","msg"},
+    one line "[warn] LatchingRelay: ..." colored by its level */
+function logEvent(ev) {
+  const level = ['info', 'warn', 'error'].includes(ev.level) ? ev.level : 'info';
+  log.append(newEl('div', { cls: 'log-event log-' + level },
+    newEl('span', { cls: 'log-level', text: `[${level}] ` }),
+    newEl('span', { cls: 'log-source', text: ev.source ? `${ev.source}: ` : '' }),
+    newEl('span', { text: ev.msg || '' })));
+  log.scrollTop = log.scrollHeight;
+}
+
 function logCollapsible(jsonData, titleStr) {
   const oneLine = JSON.stringify(jsonData);
   const pre = newEl('pre', { text: JSON.stringify(jsonData, null, 2), onmousedown: (e) => {

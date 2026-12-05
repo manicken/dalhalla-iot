@@ -39,6 +39,108 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-05
+
+### Tillagt
+- GPIO/pinout-fönster (`pinout.js`, `css/pinout.css`, knappen "📌 GPIO" i verktygsfältet, på alla flikar): en
+  fritt flyttbar `Modal` (modal.js, som REGO600-panelen) med chipets GPIO från `hal/meta/gpio` (vad varje pinne kan,
+  den dedikerade hårdvarusignalen, boot/UART0/JTAG-noteringar, reserverade pinnar överstrukna, pinnar låsta av
+  `/sys/cfg.json`, och de items i filen som är öppen i Config/System-fliken som använder den:
+  `ConfigTab.pinUsage()`), ett filter "only free", och en pinout-bild av kortet vald ur en lista (DevKitC V4, XIAO
+  ESP32C3 fram/bak, Waveshare C3-Zero, C6-Zero: tillverkarnas bilder, laddade från internet, adresserna
+  kontrollerade) eller valfri URL (även en fil på enheten). Valet sparas i webbläsaren, utan val gissas kortet från
+  build-env (`system/info`). Testat med headless Edge mot .29 (inte flashat än: enhetens index.html saknar knappen).
+- Pinout-fönstret: ritade kort. Ett kort kan beskrivas med sin stiftlist-ordning (`"silk:gpio"` per sida) och ritas
+  då som SVG med live-status för varje ben (ledigt, används i cfg, låst av /sys/cfg.json, boot/UART0, reserverat,
+  ström/GND), hårdvarusignalen och användaren bredvid, alla detaljer vid hovring; genererat från fakta, så det är
+  ingen kopia av en tillverkarbild och fungerar offline. Första ritade kortet: ESP32 DEVKIT V1, 30 ben (DOIT-typ,
+  användarens esp32dev-kort, t.ex. .29; benordningen skiljer sig från DevKitC-bilden), gissas för `esp32dev`-envet.
+  Testat med headless Edge mot .29.
+- Pinout-fönstret: ritade kort för alla targets och råmodulerna: ESP32-DevKitC V4 (38 ben, WROOM eller WROVER),
+  Seeed XIAO ESP32C3, Waveshare ESP32-C3-Zero, ESP32-C6-Zero (med sina 7 pads på undersidan), och modulerna
+  ESP32-WROOM-32E/32UE, ESP32-WROOM-32 (gammal, flash-pinnar utdragna) och ESP32-WROVER-E/IE (ben 1-14 vänster,
+  15-24 botten, 38-25 höger; GPIO16/17 NC på WROVER) för egna kort. Ritningen har fått bottenrad och pads på
+  undersidan. Benordningar kontrollerade mot Espressifs header-tabeller för DevKitC V4 och pin-tabellerna i
+  databladen för WROOM-32/32E/WROVER-E, Seeeds och Waveshares pinouts. Gissning per env: esp32dev -> DEVKIT V1,
+  esp32wroverIE_F8R8 -> WROVER-E-modul, C3/C6-envsen -> sina kort; tillverkarbilderna finns kvar i listan
+  ("picture: ...").
+- GPIO-listan och Pinout-fönstret: kryssrutan "all functions" (sparas per fönster) visar alla funktioner för varje
+  pinne för ESP32, ESP32-C3 och ESP32-C6: IO MUX-funktionerna (F0, F1, ...: U0TXD, HSPIQ, SD_DATA2, EMAC_TXD3,
+  FSPICLK, MTMS ...), ADC/DAC/touch-kanaler, RTC_GPIO / LP_GPIO, XTAL_32K, SENSOR_VP/VN, USB_D-/D+ och C6:ans LP
+  UART/I2C. Listan får en kolumn, ritningen hela listan bredvid varje ben (efter användaren inom hakparentes) och blir
+  bredare; tooltipen har den alltid. Datat (`www/pinfuncs.js`, `PIN_FUNCS` + `pinFunctions(variant, gpio)`) genereras
+  av `tools/gen_pinfuncs.py` från ESP-IDF 5.5.0:s soc-headrar (`io_mux_reg.h`, `adc/dac/touch_sensor/rtc_io_channel.h`)
+  plus de analoga pinnar headrarna inte listar, kontrollerat mot Espressifs chip-datablad; ett nytt chip är ett namn
+  i skriptet. GPIO-matrisens routing (vilken signal som helst på vilken pinne som helst) listas inte. Testat med
+  headless Edge mot .29 (ritningarna DEVKIT V1 och WROOM-32E, listan).
+- VS Code-tasks för pc_sim (`.vscode/tasks.json`, Terminal > Run Task): "pc_sim: run (live)", "pc_sim: run
+  (embedded)", "pc_sim: build + run (live)", "pc_sim: stop"; varje start stänger först en körande simulator,
+  arbetskatalog pc_simulation. En pio-build av pc_sim/pc_sim_debug stänger den körande simulatorn precis före
+  länkningen (`tools/pio_native.py`, bara processen med envets exe-sökväg; Windows låser en exe som kör).
+- pc_sim GUI-liveläge, valt med startargument (pio-envet `pc_sim` och CMake-bygget): `--www=live` (standard)
+  serverar `FrontendFiles/www` direkt från disk (`DALHAL_PC_WWW_DIR` i `pc_simulation/CMakeLists.txt`, annars letad
+  uppåt från arbetskatalogen och från exe-filens katalog, t.ex. .pio/build/pc_sim), `--www=embedded` bara de inbakade filerna som på enheten,
+  `--www=<katalog>` en annan www-katalog; `--`-flaggor räknas inte som engångstest-argumentet; skrivs ut vid start; `Cache-Control: no-store`, MIME-typ efter filändelse, även nya filer), de inbakade
+  filerna bara när en fil saknas. GUI-arbete: starta `test.exe`, öppna `http://127.0.0.1:82/`, ändra, F5; inget
+  omköp och ingen flashning. GPIO-fönstren fungerar mot sim:en (den använder esp32dev-pinntabellen, `pinFunctions`
+  mappar chipnamnet "PC" till ESP32). Testat med
+  headless Edge.
+
+### Ändrat
+- `RELAY_LATCHING`: en drivbegäran som inte gör något eftersom målet räknas som nått (feedback-pinnen aktiv, eller
+  den låsta positionen från ett tidigare avbrott) loggar en varning med feedback-pinnens nivå, dess aktiva nivå och
+  den låsta positionen (`LatchingRelay::logAlreadyThere`); en nådd position loggar hur länge spolen drevs (0-1 ms:
+  feedback-avbrottet kom direkt, inte från reläet). Felsökning för värmepumpens enhet, där reläet bara byter läge
+  en gång per cfg-inläsning utan timeout. `setup()` driver bara till reset när den inte redan står där (ingen
+  varning vid varje cfg-inläsning). Byggt (esp32wroverIE_F8R8), inte testat på enheten.
+- `ActiveHigh` för ingångspinnarna i `ACTUATOR` (MinEndStop/MaxEndStop) och `RELAY_LATCHING` (ResetState/SetState)
+  är nu true som standard (var false): "aktiv" betyder hög, en pinne som är aktiv när den är låg sätter
+  `"ActiveHigh": false`. En cfg som förlitade sig på det gamla standardvärdet utan fältet blir nu inverterad. Dessutom:
+  de aktiva nivåerna var inte initierade i klasserna, och en ej ansluten feedback-/ändlägespinne (läst som 0)
+  räknades som aktiv med aktiv-låg nivå, så reläet/aktuatorn såg målet som nått och gjorde ingenting; en NC-pinne är
+  aldrig aktiv nu.
+- `ACTUATOR` och `RELAY_LATCHING` skickar sina fel, varningar och nådda lägen även till WebSocket-klienterna
+  (Console-fliken, "Actuator error: ...", "LatchingRelay warning: ..."), inte bara till loggen: motion timeout (vilken
+  riktning, timeouten), "already ..., nothing driven" (pinnens nivå, aktiv nivå, låst position), avbrottet som inte
+  stoppade drivningen, "... reached after N ms", en skrivning som inte är 0/1. `ACTUATOR` har fått samma
+  "already at min/max"-rapport som reläet.
+- Typade WebSocket-meddelanden (`src/DALHAL/API/WebSocket/DALHAL_WebSocketEvent.h/.cpp`, alla backends, ovanpå
+  `WebSocketAPI::Broadcast`): `WebSocketEvent::Info/Warn/Error(source, msg)` skickar
+  `{"type":"log","level":...,"source":...,"msg":...}` (JSON-escapat); Console-loggen visar det som en färgad rad
+  "[warn] LatchingRelay: ..." (`logEvent` i log-helpers.js, stilar i main.css). Används av `ACTUATOR`,
+  `RELAY_LATCHING`, REGO600:s felrapport, `ThingSpeak` (post misslyckades + http-kod, aldrig URL:en med nyckeln) och
+  `BUTTON` (var en chunkad "log entry"-text). Testat i GUI:t med headless Edge (simulerade events).
+
+### Rättat
+- pc_sim byggde inte: `Adafruit_SSD1306`-stubben saknade den 4:e `begin`-parametern (`periphBegin`) som SSD1306:s
+  SPI-läge använder; tillagd som i det riktiga biblioteket.
+- `hal/write/value` stängde sitt JSON-objekt två gånger vid lyckad skrivning (`{"info":"Value written","value":1}}`):
+  Console visade "(chunk parse error)". `hal/read/value` skrev `"hex"` utan citattecken (`"hex":0000001A`), ogiltig
+  JSON för alla UINT-värden.
+- `targets/esp-idf`: en ny eller borttagen källfil kräver inte längre en clean. PlatformIO kör om CMake bara när
+  projektets/main:s CMakeLists.txt, sdkconfig(.defaults), dependencies.lock eller ramverket ändrats, så dalhal-
+  komponentens globbade källista blev kvar gammal ("undefined reference" till en ny .cpp). Pre-scriptet
+  `tools/idf_srcwatch.py` sparar en hash av .cpp/.c/.S-listan under src/ och ports/ i byggkatalogen och tar bort
+  CMakeCache.txt när den ändrats: CMake konfigurerar om (sekunder), bara den nya filen kompileras.
+- De GPIO som den laddade /hal/cfg.json använder visades aldrig som upptagna i pinout-fönstret (lista och ritning)
+  om inte Config-fliken hade filen laddad: `DeviceManager::ParseJSON` rensar valideringens pin-reservationer innan
+  devicerna skapas, så enheten visste inte om dem längre. `GPIO_manager` sparar nu vilket item som reserverade
+  varje pinne (`SetReserveOwner`, satt per item i `ValidateArrayOfRegistryItems`, uid-sökvägar som "i2c:oled") och
+  en ögonblicksbild av den laddade cfg:n (`SnapshotCfgUse`, rensas med devicerna); `hal/meta/gpio` skickar den som
+  `"used": {"pin": "uid-sökväg"}`. Fönstret visar den körande cfg:n därifrån, eller editorns fil (även osparade
+  ändringar) när Config/System-fliken har en laddad. Byggt (esp32wroverIE_F8R8), inte testat på enhet.
+- Fönster: `appwindow.js`, författarens AppWindow från WebScope (flyttbart, storleksändring från alla kanter och
+  hörn, z-ordning vid klick, minimering), avskalat (ingen taskbar/fabriker) och utökat med id/width/height/x/y och
+  `persistKey` (storlek och placering sparas i webbläsaren). `Modal` (modal.js) är nu en tunn subklass med samma API,
+  så WiFi-dialogen och Config-flikens valdialoger använder den oförändrade; kromen (modal.css) använder
+  temafärgerna i main.css (även mörkt läge). Pinout-fönstret blev två fönster med egna knappar i verktygsfältet och
+  egna storlekar: "📋 GPIO" (listan) och "📌 Pinout" (ritning eller bild); ritningen (SVG, viewBox) och bilderna
+  skalar med fönstret. Testat med headless Edge mot .29 (ritningen växte med fönstret).
+- Pinout-ritningen: texterna utanför och innanför kortet låg inte i linje med sina ben (olika teckenstorlek med samma
+  fasta baslinjeförskjutning). Varje ben är nu en grupp placerad vid benet (translate) med alla texter relativt den
+  och vertikalt centrerade (dominant-baseline central), så de håller sig i linje (uppmätt: högst 0,5 px avvikelse);
+  texterna utanför ligger längre från kortkanten (~12 px).
+
 ## 2026-12-03
 
 ### Tillagt

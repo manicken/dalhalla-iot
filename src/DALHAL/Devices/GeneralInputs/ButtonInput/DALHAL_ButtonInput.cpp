@@ -23,9 +23,7 @@
 
 #include "DALHAL_ButtonInput.h"
 
-#include <DALHAL/API/WebSocket/DALHAL_WebSocketAPI_Backend.h> // WebSocketAPI::Broadcast of the current backend
-
-#include <DALHAL/API/DALHAL_BlockStreamer.h>
+#include <DALHAL/API/WebSocket/DALHAL_WebSocketEvent.h> // typed messages to the WebSocket clients
 
 #include "DALHAL_ButtonInput_JSON_Schema.h"
 
@@ -109,27 +107,14 @@ namespace DALHAL {
                     HALValue currValue;
                     HALOperationResult res = toggleTarget->ReadSimple(currValue);
                     if (res != HALOperationResult::Success) {
-
-                        DALHAL::BlockStreamer bs(DALHAL::WebSocketAPI::BroadcastCb, "log entry", DALHAL::BlockStreamer::DataType::PlainText);
-                        bs.writer().write(F("[ButtonInput] pressed, toggleState could not execute: "));
-                        decodeUID(uid, bs.writer());
-                        
+                        WebSocketEvent::Error("ButtonInput", (decodeUID(uid) + ": pressed, the toggle target could not be read").c_str());
                         return;
-                    } 
+                    }
                     HALValue newVal = currValue.toBool() ? false : true;
                     toggleTarget->WriteSimple(newVal);
-
-                    DALHAL::BlockStreamer bs(DALHAL::WebSocketAPI::BroadcastCb, "log entry", DALHAL::BlockStreamer::DataType::PlainText);
-                    bs.writer().write(F("[ButtonInput] pressed, toggleState="));
-                    bs.writer().write(newVal);
-                    //newVal.toString(bs.writer());
-                
+                    WebSocketEvent::Info("ButtonInput", (decodeUID(uid) + ": pressed, toggle target set to " + (newVal.toBool() ? "1" : "0")).c_str());
                 } else {
-
-                    DALHAL::BlockStreamer bs(DALHAL::WebSocketAPI::BroadcastCb, "log entry", DALHAL::BlockStreamer::DataType::PlainText);
-                    bs.writer().write(F("[ButtonInput] pressed, toggleState could not execute because no targetdevice"));
-                    decodeUID(uid, bs.writer());
-                    
+                    WebSocketEvent::Warn("ButtonInput", (decodeUID(uid) + ": pressed, no toggle target").c_str());
                 }
 
             } else {

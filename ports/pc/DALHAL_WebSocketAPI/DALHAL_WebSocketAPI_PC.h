@@ -51,6 +51,10 @@ namespace DALHAL {
         // Initialize WebSocket server on specified port
         static void setup(int port = 82);
 
+        // where the GUI files come from, before setup(): "live" (default: FrontendFiles/www on disk, edit + F5),
+        // "embedded" (the files built into the exe, as on the device) or a www directory (pc_sim --www=...)
+        static void SetFrontendSource(const std::string& source);
+
         // Shutdown the server
         static void shutdown();
 

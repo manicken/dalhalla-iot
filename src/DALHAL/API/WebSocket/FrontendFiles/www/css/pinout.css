@@ -1,0 +1,57 @@
+/* ── GPIO / pinout window (pinout.js), inside a Modal ── */
+/* each window's content fills its body and follows a resize */
+.po-pane { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; font-family: sans-serif; font-size: 12px; }
+.po-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: 0 0 auto; }
+.po-bar select { flex: 1; min-width: 0; padding: 3px 4px; }
+#po-chip { color: #888; }
+#po-custom { width: 100%; box-sizing: border-box; padding: 3px 4px; }
+#po-imgtabs .cmd-btn.active { font-weight: bold; }
+#po-table { flex: 1 1 auto; min-height: 0; overflow: auto; }
+#po-table table { border-collapse: collapse; width: 100%; }
+#po-table th { position: sticky; top: 0; background: var(--bg-input); text-align: left; padding: 3px 6px; font-weight: 600; }
+#po-table td { padding: 2px 6px; border-top: 1px solid var(--border-dim); vertical-align: top; }
+#po-table td.po-pin { font-family: 'Courier New', monospace; font-weight: bold; text-align: right; }
+#po-table tr.po-bad td { color: #999; text-decoration: line-through; }
+#po-table tr.po-bad td.po-warn { text-decoration: none; }
+#po-table tr.po-used td { background: rgba(37, 99, 235, 0.07); }
+#po-table td.po-warn { color: #b45309; }
+#po-img { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+#po-img > a { flex: 1 1 auto; min-height: 0; display: flex; }
+#po-img img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; margin: 0 auto; background: #fff; }
+.po-src { margin-top: 4px; color: #888; overflow-wrap: anywhere; }
+.po-note { color: #888; padding: 4px 0; flex: 0 0 auto; }
+.po-note.err { color: #c0392b; }
+.tb-win-btn {
+  padding: 3px 10px; border: 1px solid var(--border); border-radius: 3px; background: var(--c-btn-bg);
+  color: var(--fg); cursor: pointer; font-size: 12px;
+}
+.tb-win-btn:hover { background: var(--c-btn-hover); }
+
+/* drawn board (SVG from the header order + the live GPIO state) */
+/* the drawing takes the room the legend and notes leave, the SVG scales into it */
+.po-draw { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.po-svgbox { flex: 1 1 auto; min-height: 120px; }
+.po-svg { display: block; font-family: sans-serif; }
+.po-board { fill: #1f2937; }
+.po-ant { fill: #374151; }
+.po-boardtxt { fill: #9ca3af; font-size: 9px; }
+.po-chiptxt { fill: #4b5563; font-size: 12px; font-weight: bold; }
+.po-silk { fill: #e5e7eb; font-size: 9px; font-family: 'Courier New', monospace; }
+.po-gpio { font-size: 11px; font-weight: bold; fill: var(--fg, #1a1a1a); }
+.po-extra { font-size: 9px; fill: #6b7280; white-space: pre; } /* keep the separators of pinout.js (FUNC_SEP_BOARD) */
+.po-pin circle { stroke: #111; stroke-width: 1; }
+.po-pin { cursor: help; }
+.po-s-free circle, .po-leg.po-s-free i { fill: #22c55e; background: #22c55e; }
+.po-s-used circle, .po-leg.po-s-used i { fill: #3b82f6; background: #3b82f6; }
+.po-s-locked circle, .po-leg.po-s-locked i { fill: #8b5cf6; background: #8b5cf6; }
+.po-s-boot circle, .po-leg.po-s-boot i { fill: #f59e0b; background: #f59e0b; }
+.po-s-bad circle, .po-leg.po-s-bad i { fill: #9ca3af; background: #9ca3af; }
+.po-s-bad .po-gpio { text-decoration: line-through; fill: #9ca3af; }
+.po-s-pwr circle, .po-leg.po-s-pwr i { fill: #ef4444; background: #ef4444; }
+.po-s-gnd circle, .po-leg.po-s-gnd i { fill: #111827; background: #111827; }
+.po-s-na circle { fill: #e5e7eb; }
+.po-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 2px; flex: 0 0 auto; }
+.po-leg { display: inline-flex; align-items: center; gap: 4px; }
+.po-leg i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 1px solid #111; }
+.po-s-na circle, .po-leg.po-s-na i { fill: #e5e7eb; background: #e5e7eb; }
+#po-table td.po-funcs { font-family: 'Courier New', monospace; font-size: 11px; color: var(--fg-subtle, #6b7280); }

@@ -226,6 +226,22 @@ namespace DALHAL {
         
         PinReservationType reservedPins[available_gpio_list_size];
         static const char* systemPinOwner[available_gpio_list_size]; // the owner of a SYSTEM_RESERVED pin
+        static std::string reserveOwner;                             // the item being validated (SetReserveOwner)
+        static std::string dynamicOwner[available_gpio_list_size];   // the item of a DYNAMIC reservation
+        static std::string cfgUser[available_gpio_list_size];        // the loaded cfg: the item that uses the pin
+
+        void SetReserveOwner(const std::string& owner) { reserveOwner = owner; }
+        const std::string& GetReserveOwner() { return reserveOwner; }
+
+        void SnapshotCfgUse() {
+            for (int i = 0; i < (int)available_gpio_list_size; i++) {
+                cfgUser[i] = (reservedPins[i] == PinReservationType::DYNAMIC) ? (dynamicOwner[i].empty() ? std::string("cfg") : dynamicOwner[i]) : std::string();
+            }
+        }
+
+        void ClearCfgUse() {
+            for (int i = 0; i < (int)available_gpio_list_size; i++) cfgUser[i].clear();
+        }
 
         void describePinFunctions(DALHAL_GPIO_MGR_PINFUNC_TYPE pinFuncMask, StringBuilderStreamer& sbs) {
 
@@ -264,6 +280,7 @@ namespace DALHAL {
             for (int i=0;i<(int)available_gpio_list_size;i++) {
                 if (reservedPins[i] == PinReservationType::DYNAMIC) {
                     reservedPins[i] = PinReservationType::FREE;
+                    dynamicOwner[i].clear();
                 }
             }
         }
@@ -310,6 +327,7 @@ namespace DALHAL {
 
             // state change happens ONLY here
             reservedPins[index] = PinReservationType::DYNAMIC;
+            dynamicOwner[index] = reserveOwner;
 
             return CheckPinResult::Success;
         }
@@ -495,6 +513,23 @@ namespace DALHAL {
                 sbs.write_char(':');
                 sbs.write_doublequote();
                 sbs.write(systemPinOwner[i] ? systemPinOwner[i] : "system");
+                sbs.write_doublequote();
+            }
+            sbs.write_json_object_end();
+
+            // "used": { "pin": "uid path" } the pins the loaded /hal/cfg.json uses (SnapshotCfgUse)
+            sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("used")); sbs.write_json_object_begin();
+            bool anyUsed = false;
+            for (int i = 0; i < (int)available_gpio_list_size; i++) {
+                if (cfgUser[i].empty()) continue;
+                if (anyUsed) { sbs.write_json_value_separator(); }
+                anyUsed = true;
+                sbs.write_doublequote();
+                sbs.write((int32_t)available_gpio_list[i].pin);
+                sbs.write_doublequote();
+                sbs.write_char(':');
+                sbs.write_doublequote();
+                sbs.write(cfgUser[i].c_str()); // uids: [a-zA-Z0-9_] and ':' only, nothing to escape
                 sbs.write_doublequote();
             }
             sbs.write_json_object_end();

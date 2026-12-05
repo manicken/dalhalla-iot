@@ -117,8 +117,8 @@ namespace DALHAL {
         Pin pinMinEndStop;
         Pin pinMaxEndStop;
 
-        bool pinMinEndStopActiveHigh;
-        bool pinMaxEndStopActiveHigh;
+        bool pinMinEndStopActiveHigh = true; // the schema default (InputPinScheme)
+        bool pinMaxEndStopActiveHigh = true;
 
         uint32_t motionStartMs;
         uint32_t timeoutMs;
@@ -131,6 +131,9 @@ namespace DALHAL {
         void driveToMax();
         bool endMinActive() const;
         bool endMaxActive() const;
+        /** reports (log + WebSocket) why a drive request did nothing (the end stop counts as reached: its pin level
+            and/or the latched location) */
+        void reportAlreadyThere(const char* target, Pin endStopPin, bool activeHigh);
 
         void disableEndstopInterrupts();
         void configureISRData(Pin drivePin, GpioRegType regType);

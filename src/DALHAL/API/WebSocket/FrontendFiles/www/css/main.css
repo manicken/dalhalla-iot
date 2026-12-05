@@ -279,3 +279,13 @@ button.cmd-btn.danger { color: var(--c-red); border-color: var(--c-red); }
 
 /* a tab whose file has unsaved changes (config.js: Config / System) */
 #tabs a.unsaved::after { content: ' \2022'; color: var(--c-red); }
+
+/* typed device messages in the Console log (WebSocketEvent: [info]/[warn]/[error] source: msg) */
+.log-event { white-space: pre-wrap; }
+.log-event .log-level { font-weight: bold; }
+.log-event .log-source { color: var(--fg-muted); }
+.log-info .log-level { color: var(--c-blue); }
+.log-warn { color: #b45309; }
+.log-warn .log-level { color: #d97706; }
+.log-error { color: var(--c-red); }
+.log-error .log-level { color: var(--c-red); }

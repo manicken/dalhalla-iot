@@ -25,6 +25,7 @@
 
 #include "stdint.h"
 #include <DALHAL/API/DALHAL_API.h> // WebSocketAPI for the current platform
+#include <DALHAL/API/WebSocket/DALHAL_WebSocketEvent.h> // typed messages to the WebSocket clients
 #include <DALHAL/Support/DALHAL_Logger.h>
 
 #define DRIVERS_REGO600_ERROR_BASE_STR "REGO600 error - "
@@ -38,7 +39,7 @@ namespace Drivers {
 
         void ErrorReport::DebugMessage(const char* msg) {
             if (emitErrorsToWebSocket) {
-                DALHAL::WebSocketAPI::Broadcast(DRIVERS_REGO600_ERROR_BASE_STR, msg);
+                DALHAL::WebSocketEvent::Error("REGO600", msg);
             }
             GlobalLogger.Error(F(DRIVERS_REGO600_ERROR_BASE_STR), msg);
         }
@@ -47,7 +48,7 @@ namespace Drivers {
         void ErrorReport::DebugMessage(const __FlashStringHelper* msg) {
             if (emitErrorsToWebSocket) {
                 std::string ramCopy = DALHAL::ToStdString(msg); // only copied when it is actually sent
-                DALHAL::WebSocketAPI::Broadcast(DRIVERS_REGO600_ERROR_BASE_STR, ramCopy.c_str());
+                DALHAL::WebSocketEvent::Error("REGO600", ramCopy.c_str());
             }
             GlobalLogger.Error(F(DRIVERS_REGO600_ERROR_BASE_STR), DALHAL::ZeroCopyString(msg));
         }

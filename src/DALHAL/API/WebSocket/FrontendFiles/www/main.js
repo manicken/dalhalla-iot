@@ -94,6 +94,8 @@ function connect() {
           } else {
             logText(text);
           }
+        } else if (jsonData.type === 'log') {
+          logEvent(jsonData); // a device message (WebSocketEvent): level, source, msg
         } else {
           if (jsonData.error && jsonData.cmd &&
               wsDeliver((w) => w.cmd === jsonData.cmd, (w) => w.reject(new Error(`${jsonData.error}: ${jsonData.cmd}`)))) return;

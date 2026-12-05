@@ -42,3 +42,22 @@ def add_sources(name, folder, src_filter="+<*>"):
 add_sources("ports_common", "ports/common")
 add_sources("ports_pc", "ports/pc")
 add_sources("pc_simulation", "pc_simulation", "-<*> +<main_pc.cpp> +<commandLoop.cpp>")
+
+# A running simulator locks its exe (Windows), the link would fail: stop it right before the link, only the process
+# whose path is the exe of this env (not other program.exe). Restart it with the VS Code task "pc_sim: run (live)".
+def stop_running_sim(target, source, env):
+    if os.name != "nt":
+        return
+    import subprocess
+    exe = os.path.normcase(os.path.abspath(env.subst("$BUILD_DIR/${PROGNAME}${PROGSUFFIX}")))
+    ps = ("$p = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -ieq '%s' }); "
+          "$p | Stop-Process -Force; if ($p.Count) { Start-Sleep -Milliseconds 300; 'stopped ' + $p.Count }" % exe.replace("'", "''"))
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                             capture_output=True, text=True, timeout=20).stdout.strip()
+        if out:
+            print("pio_native.py: the running simulator was stopped before the link (" + out + ")")
+    except Exception as e:
+        print("pio_native.py: could not stop the running simulator: %s" % e)
+
+env.AddPreAction("$BUILD_DIR/${PROGNAME}${PROGSUFFIX}", stop_running_sim)

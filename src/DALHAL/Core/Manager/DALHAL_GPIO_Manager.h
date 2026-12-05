@@ -184,6 +184,15 @@ namespace DALHAL {
         bool IsPinFree(uint8_t pin);
         /** gives a pin of ReserveSystemPin() back (e.g. the boot probe found nothing) */
         void ReleaseSystemPin(uint8_t pin);
+
+        /** the item that the following TryReservePin() calls are for (its uid path, set while a cfg is validated) */
+        void SetReserveOwner(const std::string& owner);
+        const std::string& GetReserveOwner();
+        /** keeps which pins the cfg that is being loaded uses, and by which item (hal/meta/gpio "used"), call after
+            its validation, before the devices are created (DeviceManager::ParseJSON) */
+        void SnapshotCfgUse();
+        /** no cfg loaded any more (unload) */
+        void ClearCfgUse();
         CheckPinResultError GetCheckPinResultError(CheckPinResult res, uint8_t pin, DALHAL_GPIO_MGR_PINFUNC_TYPE pinFuncMask);
 
         void triStateAvailablePins();

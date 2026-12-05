@@ -870,7 +870,9 @@ namespace DALHAL {
                 if ( val.getType() == HALValue::Type::UINT) {
                     sbs.write_json_value_separator();
                     sbs.write_jsonMemberStart(F("hex"));
+                    sbs.write_doublequote(); // a JSON string: unquoted hex digits are not valid JSON
                     sbs.write_asHex(val.asRawUInt());
+                    sbs.write_doublequote();
                 }
             }
         } else {
@@ -952,7 +954,7 @@ namespace DALHAL {
                 sbs.write_jsonString(F("info"), F("Value written"));
                 sbs.write_json_value_separator();
                 sbs.write_jsonNumber(F("value"), halValue);
-                sbs.write_json_object_end();
+                // the object is closed once after the if/else below (it was closed here too: "...}}")
             }
         }
         else {

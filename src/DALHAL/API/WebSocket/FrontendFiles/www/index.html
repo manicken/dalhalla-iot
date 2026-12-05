@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="css/transfer.css">
 <link rel="stylesheet" href="css/notify.css">
 <link rel="stylesheet" href="css/sysinfo.css">
+<link rel="stylesheet" href="css/pinout.css">
 </head>
 <body class="light">
 
@@ -28,6 +29,8 @@
       <a href="#transfer" data-tab="transfer">Import/Export</a>
       <a href="#info" data-tab="info" title="build (date/time, git), chip, partition, heap, uptime">System Info</a>
     </nav>
+    <button id="gpiolist-btn" class="tb-win-btn" onclick="PinoutWindow.toggleList()" title="the GPIOs of this chip: what each pin can do and who uses it (a window that stays open on every tab)">📋 GPIO</button>
+    <button id="pinout-btn" class="tb-win-btn" onclick="PinoutWindow.toggleBoard()" title="the board drawn with the live state of every pin, or a pinout picture (a window that stays open on every tab)">📌 Pinout</button>
     <button id="theme-toggle" onclick="toggleTheme()">🌙 dark</button>
   </div>
 </div>
@@ -254,7 +257,10 @@
 <script src="log-helpers.js"></script>
 <script src="autocomplete.js"></script>
 <script src="wifi-config.js"></script>
+<script src="appwindow.js"></script>
 <script src="modal.js"></script>
+<script src="pinfuncs.js"></script>
+<script src="pinout.js"></script>
 <script src="control-panel.js"></script>
 <script src="tabs.js"></script>
 </body>

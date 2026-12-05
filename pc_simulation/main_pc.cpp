@@ -26,6 +26,7 @@
     #include <iostream>
     #include <string>
     #include <cstdint>
+    #include <cstring>
     #include <fstream>
     #include <vector>
     #include <stack>
@@ -61,9 +62,22 @@
 #endif
         std::cout << "********************************************************************" << std::endl;
 
-        if (argc > 1) {
+        // options: --www=live (default, the GUI files from FrontendFiles/www on disk: edit + F5), --www=embedded
+        // (the files built into the exe, as on the device), --www=<dir>; the first other argument = one shot test
+        const char* oneShot = nullptr;
+        for (int i = 1; i < argc; i++) {
+            if (strncmp(argv[i], "--www=", 6) == 0) {
+#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
+                DALHAL::WebSocketAPI::SetFrontendSource(argv[i] + 6);
+#endif
+            } else if (oneShot == nullptr) {
+                oneShot = argv[i];
+            }
+        }
+
+        if (oneShot != nullptr) {
             // one shot tests
-            parseCommand(argv[1], true); // true mean one short test
+            parseCommand(oneShot, true); // true mean one short test
             DALHAL::DeviceManager::CleanUp();
             return 0;
         }

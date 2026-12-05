@@ -27,8 +27,24 @@
 #include <DALHAL/Support/DALHAL_Logger.h>
 #include <DALHAL/Core/Reactive/DALHAL_ReactiveConfig.h>
 #include <DALHAL/Core/Types/DALHAL_DeviceFunctionTable.h>
+#include <DALHAL/API/WebSocket/DALHAL_WebSocketEvent.h> // typed messages to the WebSocket clients
 
 #include "DALHAL_Actuator_JSON_Schema.h"
+
+namespace DALHAL {
+    namespace {
+        enum class ReportLevel { Info, Warn, Error };
+        /** to the log and at once to the WebSocket clients (Console tab), so a problem shows up right after the
+            command without reading the log */
+        void Report(ReportLevel level, const char* text) {
+            switch (level) {
+                case ReportLevel::Error: GlobalLogger.Error(F("Actuator "), text); WebSocketEvent::Error("Actuator", text); break;
+                case ReportLevel::Warn:  GlobalLogger.Warn(F("Actuator "), text);  WebSocketEvent::Warn("Actuator", text); break;
+                case ReportLevel::Info:  GlobalLogger.Info(F("Actuator "), text);  WebSocketEvent::Info("Actuator", text); break;
+            }
+        }
+    }
+}
 
 namespace DALHAL {
 
@@ -119,7 +135,13 @@ namespace DALHAL {
             if (isr_data.driveOn) {
                 isr_data.driveOn = false;
                 stopDrive(); // if for some reason the ISR missed it
-                printf("\r\nWarning - ISR have not turned off the motor.\r\n");
+                Report(ReportLevel::Warn, (decodeUID(uid) + ": the end stop interrupt did not stop the motor, stopped from the loop").c_str());
+            }
+            {
+                char text[96];
+                snprintf(text, sizeof(text), "%s: %s reached after %lu ms", decodeUID(uid).c_str(),
+                         state == State::MovingToMin ? "min" : "max", (unsigned long)(millis() - motionStartMs));
+                Report(ReportLevel::Info, text);
             }
             if (state == State::MovingToMin) {
                 isr_data.location = Location::Min;
@@ -142,10 +164,15 @@ namespace DALHAL {
         }
         
         if ((millis() - motionStartMs) > timeoutMs) {
+            const bool toMin = (state == State::MovingToMin);
             stopDrive();
             state = State::TimeoutFault;
             isr_data.location = Location::Unknown;
-            GlobalLogger.Error(F("Actuator motion timeout"), decodeUID(uid).c_str());
+            char text[128];
+            snprintf(text, sizeof(text), "%s: motion timeout, %s end stop not reached within %lu ms (motor stopped)",
+                     decodeUID(uid).c_str(), toMin ? "min" : "max", (unsigned long)timeoutMs);
+            Report(ReportLevel::Error, text);
+
             return;
         }
     }
@@ -262,7 +289,10 @@ namespace DALHAL {
     /* static */ 
     HALOperationResult Actuator::HALValue_primary_write(Device* device, const HALValue& val) {
         Actuator& self = static_cast<Actuator&>(*device);
-        if (!val.isBoolCompatible()) return HALOperationResult::WriteValueNaN;
+        if (!val.isBoolCompatible()) {
+            Report(ReportLevel::Error, (decodeUID(self.uid) + ": write needs 0/1 (bool), got " + val.typeToString()).c_str());
+            return HALOperationResult::WriteValueNaN;
+        }
 
         int32_t v = val.toInt();
         if (v != 0 && v != 1) {
@@ -330,9 +360,19 @@ namespace DALHAL {
         }
     }
 
+    void Actuator::reportAlreadyThere(const char* target, Pin endStopPin, bool activeHigh) {
+        const int level = (endStopPin != Platform::FastGpio::NC) ? (Platform::FastGpio::Read(endStopPin) ? 1 : 0) : -1;
+        const int loc = (int)isr_data.location;
+        char text[160];
+        snprintf(text, sizeof(text), "%s: already at %s, nothing driven (end stop pin %d level %d, active %s; latched location %s)",
+                 decodeUID(uid).c_str(), target, (int)endStopPin, level, activeHigh ? "high" : "low",
+                 loc == 0 ? "min" : (loc == 1 ? "max" : "unknown"));
+        Report(ReportLevel::Warn, text);
+    }
+
     void Actuator::driveToMin() {
         using namespace Platform::FastGpio;
-        if (endMinActive()) return;
+        if (endMinActive()) { reportAlreadyThere("min", pinMinEndStop, pinMinEndStopActiveHigh); return; }
         disableEndstopInterrupts();
         state = State::MovingToMin;
         isr_data.location = Location::Unknown;
@@ -353,7 +393,7 @@ namespace DALHAL {
 
     void Actuator::driveToMax() {
         using namespace Platform::FastGpio;
-        if (endMaxActive()) return;
+        if (endMaxActive()) { reportAlreadyThere("max", pinMaxEndStop, pinMaxEndStopActiveHigh); return; }
         disableEndstopInterrupts();
         state = State::MovingToMax;
         isr_data.location = Location::Unknown;
@@ -378,7 +418,7 @@ namespace DALHAL {
         }
         // 1) Physical pin says active
         int level = (pinMinEndStop != Platform::FastGpio::NC) ? Platform::FastGpio::Read(pinMinEndStop) : 0;
-        bool pinActive = pinMinEndStopActiveHigh ? (level == 1) : (level == 0);
+        bool pinActive = (pinMinEndStop != Platform::FastGpio::NC) && (pinMinEndStopActiveHigh ? (level == 1) : (level == 0)); // NC: never active
 
         if (pinActive) {
             return true;
@@ -398,7 +438,7 @@ namespace DALHAL {
         }
         // 1) Physical pin says active
         int level = (pinMaxEndStop != Platform::FastGpio::NC) ? Platform::FastGpio::Read(pinMaxEndStop) : 0;
-        bool pinActive = pinMaxEndStopActiveHigh ? (level == 1) : (level == 0);
+        bool pinActive = (pinMaxEndStop != Platform::FastGpio::NC) && (pinMaxEndStopActiveHigh ? (level == 1) : (level == 0)); // NC: never active
 
         if (pinActive) {
             return true;

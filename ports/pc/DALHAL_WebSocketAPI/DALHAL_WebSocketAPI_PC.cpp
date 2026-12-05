@@ -13,6 +13,10 @@
 #include <sstream>
 #include <algorithm>
 #include <cstring>
+#include <fstream>
+#include <vector>
+#include <filesystem>
+#include <iterator>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -195,6 +199,7 @@ namespace DALHAL {
             if (gzip) {
                 header += "Content-Encoding: gzip\r\n";
             }
+            header += "Cache-Control: no-store\r\n"; // the simulator is for GUI development: F5 always gets the current file
             header += "Connection: close\r\n\r\n";
             send(clientSocket, header.c_str(), (int)header.length(), 0);
 
@@ -206,6 +211,54 @@ namespace DALHAL {
             }
             return true;
         };
+
+    public:
+        /** where the GUI files come from (WebSocketAPI::SetFrontendSource, the --www= start argument of pc_sim):
+            a directory on disk = live mode (edit + F5, no rebuild), empty = only the embedded files as on the device */
+        static std::string wwwDir;
+
+        /** "live": FrontendFiles/www found from DALHAL_PC_WWW_DIR (absolute, set by pc_simulation/CMakeLists.txt), else
+            by walking up from the working directory and from the directory of the exe (.pio/build/pc_sim/program.exe,
+            pc_simulation/test.exe) until a directory has src/DALHAL/API/WebSocket/FrontendFiles/www;
+            "embedded": "", anything else: that directory */
+        static std::string ResolveWwwDir(const std::string& source) {
+            namespace fs = std::filesystem;
+            if (source == "embedded") return "";
+            auto ok = [](const fs::path& d) { std::error_code ec; return fs::exists(d / "index.html", ec); };
+            if (source != "live") return ok(source) ? source : "";
+        #if defined(DALHAL_PC_WWW_DIR)
+            if (ok(DALHAL_PC_WWW_DIR)) return DALHAL_PC_WWW_DIR;
+        #endif
+            std::vector<fs::path> starts;
+            std::error_code ec;
+            starts.push_back(fs::current_path(ec));
+        #if defined(_WIN32)
+            char exe[MAX_PATH];
+            DWORD n = GetModuleFileNameA(nullptr, exe, MAX_PATH);
+            if (n > 0 && n < MAX_PATH) starts.push_back(fs::path(exe).parent_path());
+        #endif
+            const fs::path rel = fs::path("src") / "DALHAL" / "API" / "WebSocket" / "FrontendFiles" / "www";
+            for (fs::path d : starts) {
+                for (int up = 0; up < 8 && !d.empty(); up++) {
+                    if (ok(d / rel)) return (d / rel).lexically_normal().generic_string();
+                    if (d == d.parent_path()) break; // the root
+                    d = d.parent_path();
+                }
+            }
+            return "";
+        }
+    private:
+        static const char* mimeOf(const std::string& path) {
+            auto ends = [&](const char* ext) { size_t n = strlen(ext); return path.size() >= n && path.compare(path.size() - n, n, ext) == 0; };
+            if (ends(".html")) return "text/html";
+            if (ends(".js")) return "application/javascript";
+            if (ends(".css")) return "text/css";
+            if (ends(".json")) return "application/json";
+            if (ends(".svg")) return "image/svg+xml";
+            if (ends(".png")) return "image/png";
+            if (ends(".ico")) return "image/x-icon";
+            return "application/octet-stream";
+        }
 
         /** serves the same virtual frontend files as the device (FrontendFiles/www, gzip where possible) */
         void sendVirtualFile(SOCKET clientSocket, const char* request) {
@@ -219,6 +272,17 @@ namespace DALHAL {
                 path.assign(start, end);
             }
             if (path.empty() || path == "/") { path = "/index.html"; }
+
+            // live mode: the file straight from the www directory on disk (edit + F5, no rebuild), also new files that
+            // are not embedded yet; the embedded files below when it is not there (or --www=embedded)
+            if (!wwwDir.empty() && path.find("..") == std::string::npos) {
+                std::ifstream f(wwwDir + path, std::ios::binary);
+                if (f) {
+                    std::string body((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                    sendHttpResponse(clientSocket, "200 OK", mimeOf(path), (const uint8_t*)body.data(), body.size(), false);
+                    return;
+                }
+            }
 
             ZeroCopyString zcFilePath(path.c_str() + 1, path.length() - 1); // without leading '/'
             const ApiVirtualFile* vFile = GetApiVirtualFile(zcFilePath);
@@ -413,12 +477,24 @@ namespace DALHAL {
     // Static members
     std::unique_ptr<WebSocketServer> WebSocketAPI::server = nullptr;
     std::mutex WebSocketAPI::serverMutex;
+    std::string WebSocketServer::wwwDir;
+    static std::string frontendSource = "live";
+
+    void WebSocketAPI::SetFrontendSource(const std::string& source) {
+        frontendSource = source.empty() ? "live" : source;
+    }
 
     void WebSocketAPI::setup(int port) {
         std::lock_guard<std::mutex> lock(serverMutex);
         if (!server) {
             server = std::make_unique<WebSocketServer>(port);
             server->start();
+            WebSocketServer::wwwDir = WebSocketServer::ResolveWwwDir(frontendSource);
+            std::cout << "GUI: http://127.0.0.1:" << port << "/  files: ";
+            if (!WebSocketServer::wwwDir.empty()) std::cout << "live from " << WebSocketServer::wwwDir << " (edit + F5)";
+            else if (frontendSource == "embedded") std::cout << "embedded (--www=embedded)";
+            else std::cout << "embedded, --www=" << frontendSource << ": no index.html there (started outside the repo?)";
+            std::cout << std::endl;
         }
     }
 
