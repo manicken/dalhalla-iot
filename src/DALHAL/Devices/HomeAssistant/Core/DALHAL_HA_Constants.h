@@ -30,6 +30,14 @@
 #define DALHAL_DEV_HOME_ASSISTANT_DD_STATUS_TOPIC_TAIL    "status"
 #define DALHAL_DEV_HOME_ASSISTANT_DD_STATE_TOPIC_TAIL     "state"
 #define DALHAL_DEV_HOME_ASSISTANT_DD_COMMAND_TOPIC_TAIL   "command"
+/** json_attributes_topic: the answer to a command (result/message/command), see HA_DeviceEntity feedback */
+#define DALHAL_DEV_HOME_ASSISTANT_DD_ATTRIBUTES_TOPIC_TAIL "attr"
+/** the feedback entity of a command entity (switch, number, button): a sensor "<name> feedback" with the hass_uid
+    "<hass_uid>" DALHAL_DEV_HOME_ASSISTANT_DD_FEEDBACK_UID_SUFFIX, its state = the answer to the last command (read
+    from the attr topic of the command entity), so it can be put on a dashboard next to the control */
+#define DALHAL_DEV_HOME_ASSISTANT_DD_FEEDBACK_UID_SUFFIX  "_fb"
+#define DALHAL_DEV_HOME_ASSISTANT_DD_FEEDBACK_NAME_SUFFIX " feedback"
+#define DALHAL_DEV_HOME_ASSISTANT_DD_FEEDBACK_ICON        "mdi:message-reply-text-outline"
 #define DALHAL_DEV_HOME_ASSISTANT_DD_AVAILABILITY_ONLINE  "online"
 #define DALHAL_DEV_HOME_ASSISTANT_DD_AVAILABILITY_OFFLINE "offline"
 

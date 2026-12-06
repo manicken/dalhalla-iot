@@ -24,6 +24,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <string>
 #include <ArduinoJson.h>
 #include <PubSubClient.h>
 #include <DALHAL/Core/Types/DALHAL_Value.h>
@@ -94,6 +95,11 @@ namespace DALHAL
         static void SendAvailabilityTopicCfg(PubSubClient& mqtt, const HA_DD_Context& ctx);
         static void SendStateTopicCfg(PubSubClient& mqtt, const HA_DD_Context& ctx);
         static void SendCommandTopicCfg(PubSubClient& mqtt, const HA_DD_Context& ctx);
+        static void SendAttributesTopicCfg(PubSubClient& mqtt, const HA_DD_Context& ctx);
+        /** the discovery of the feedback entity of a command entity (ctx = the command entity's context): a sensor
+            "<name> feedback" (hass_uid + DALHAL_DEV_HOME_ASSISTANT_DD_FEEDBACK_UID_SUFFIX) on the same HASS device,
+            its state "<result>: <message>" from the attr topic of the command entity, the attributes too */
+        static void SendFeedbackDiscovery(PubSubClient& mqtt, const HA_DD_Context& ctx);
         static bool RemoveCfgTopic(PubSubClient& mqtt, const ZeroCopyString& zcStr_type, const ZeroCopyString& zcStr_hass_uid);
 
         static void SubscribeToCommandTopic(PubSubClient& mqtt);
@@ -104,6 +110,8 @@ namespace DALHAL
         static bool SendState(PubSubClient& mqtt, const char* hass_uid_cStr, const HALValue val, bool retained = false);
         static bool SendState(PubSubClient& mqtt, const char* hass_uid_cStr, const char* state_cStr, uint32_t state_cStr_length, bool retained = false);
         static bool SendState(PubSubClient& mqtt, const ZeroCopyString& hass_uid_zcStr, const ZeroCopyString& state_zcStr, bool retained = false);
+        /** a JSON object (complete payload) to the json_attributes_topic of the entity */
+        static bool SendAttributes(PubSubClient& mqtt, const char* hass_uid_cStr, const std::string& json);
 
         
         

@@ -73,6 +73,11 @@ namespace DALHAL {
         const Registry::DefineBase* GetRegistryDefine() override;
 
         HALOperationResult ha_apply(const ZeroCopyString& zcVal) override;
+        void begin() override;
+        void loop() override;
+    protected:
+        void PublishTargetState() override;
+    public:
 
         void PrintTo(StringBuilderStreamer& sbs) override;
         

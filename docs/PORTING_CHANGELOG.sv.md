@@ -39,6 +39,52 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-06
+
+### Tillagt
+- GPIO-listan / Pinout-fönstren: funktionsfilter. Med "all functions" har förklaringen under listan / ritningen en
+  kryssruta per funktionstyp (ADC, touch, UART, SPI, ... och "other"), alla ikryssade som standard, samt "all" /
+  "none"; bara funktionerna av de ikryssade typerna visas vid pinnarna, en pinne utan någon visar inga (ritningen
+  visar då bara användaren, inte hårdvarusignalen, som kan vara en bortfiltrerad funktion). En inställning för båda
+  fönstren, sparad i webbläsaren (`funcHide`: de dolda typerna, så typer som läggs till senare visas). Förklaringen
+  listar alla typer för chipet / kortet, även de dolda. Testat med headless Edge mot pc_sim (live-filer).
+
+### Rättat
+- HASS-feedback på en enhet (esp32dev .29, inget relä inkopplat): latching-reläet rapporterar "motion timeout, no
+  set feedback within 1000 ms" för varje kommando, och inget "could not send the command answer"-fel loggas.
+  Attributen syns bara i entitetens dialog i HASS (Attribut), inte på dashboards, därav feedback-entiteten nedan.
+- HomeAssistant feedback-entitet: varje switch / number / button skickar även discovery för en sensor
+  "<namn> feedback" (hass_uid `<hass_uid>_fb`, samma HASS-enhet, `HA_DeviceDiscovery::SendFeedbackDiscovery`) vars
+  state är "<result>: <message>" för senaste kommandot (läst från kommandoentitetens attr-topic, max 255 tecken),
+  attributen också, `force_update` så att samma svar igen ändå uppdaterar. Den kan läggas på en dashboard bredvid
+  reglaget. Attr-topicet är nu retained (senaste svaret visas efter omstart av HASS). Kommandoentitetens
+  discovery-tillägg kopieras inte (device_class m.m. passar inte en sensor); en omdöpt entitet (`hass_prev_uid`) flyttar
+  även sin feedback-sensor. Config-städningen behåller `<hass_uid>_fb` så länge kommandoentiteten finns
+  (`HA_DeviceEntity::hasFeedbackEntity`), tar bort den med entiteten. Testat med pc_sim mot lokala mosquitto: de fyra
+  sensorerna skickas och ligger kvar efter städningen, ON / PRESS / okänd payload besvaras ("ok: done (the target
+  gives no feedback)", "warning: birel: already set ...", "error: unknown command ...").
+- HomeAssistant switch / number / button: ett kommando från HASS besvarades direkt med det beordrade läget
+  (skrivningen till målet startar bara ett latching-relä eller en aktuator), så HASS visade ON medan reläet aldrig
+  rörde sig (värmepumpsenheten: varmvatten hela dagen med felkonfigurerad feedback). Nu följer entiteten målet: den
+  prenumererar på målets `StateChange`-event (i `begin()`, `HA_DeviceEntity::FeedbackSetup`) och publicerar läget
+  läst från målet när det ändras; mål utan `StateChange` fungerar som förut (beordrat läge). Varje kommando får ett
+  svar på ett nytt `json_attributes_topic` (`dalhal/<enhet>/<hass_uid>/attr`, tillagt i discovery för switch, number,
+  button): `{"result":"ok|info|warning|error","message":...,"command":...}`. Meddelandet är målets rapport ("set
+  reached after 85 ms", "already at set, nothing driven ...", "motion timeout ..."), resultatkoden för en vägrad
+  skrivning, eller "no answer from the target" efter `DALHAL_HA_FEEDBACK_TIMEOUT_MS` (15 s, längre än målens
+  timeouts så deras förklaring kommer först). En switch som studsar tillbaka i HASS har därför alltid en förklaring;
+  ingen alls betyder att själva DALHAL-enheten inte svarade. Bara entiteten som skickade kommandot svarar (ingen
+  överhörning mellan entiteter på samma mål). Okända payloads och saknade mål besvaras också; en number utan värde
+  publicerar inte längre `null`.
+- `DeviceReports` (`Core/Types/DALHAL_DeviceReport`): senaste rapporten (nivå + text) per enhet med ett
+  sekvensnummer; `LatchingRelay` och `Actuator` postar sin `Report()` dit (även logg + WebSocket som förut), rensas
+  vid omladdning av cfg. `CachedDeviceAccess::GetDevice()`; konstruktorn nollställer nu även `device` och
+  `writeFromHalValueFunc`.
+- Testat med pc_sim mot en lokal mosquitto (test-cfg utan inloggningsuppgifter, användarens cfg orörd): switch ON
+  där reläet vägrar ("already set"), okänd payload, knapptryck, switch mot ett mål utan feedback, number som målet
+  vägrar och som inte är ett tal. StateChange-vägen (reläet når sitt läge) kräver riktig GPIO (simulatorn har ingen
+  GPIO-backend, dess relä driver aldrig): testas på en enhet.
+
 ## 2026-12-05
 
 ### Tillagt

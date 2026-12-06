@@ -38,6 +38,8 @@ namespace DALHAL {
     }
 
     CachedDeviceAccess::CachedDeviceAccess() {
+        device = nullptr;
+        writeFromHalValueFunc = nullptr;
         readToHalValueFunc = nullptr;
         valueDirectAccessPtr = nullptr;
         execFunc = nullptr;

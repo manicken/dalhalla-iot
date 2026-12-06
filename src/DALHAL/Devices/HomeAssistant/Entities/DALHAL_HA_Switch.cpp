@@ -80,6 +80,7 @@ namespace DALHAL {
 
     void HA_Switch::SendDeviceDiscovery(PubSubClient& mqtt, const HA_DD_Context& ctx) {
         HA_DeviceDiscovery::SendCommandTopicCfg(mqtt, ctx); // adds , before
+        HA_DeviceDiscovery::SendAttributesTopicCfg(mqtt, ctx); // adds , before: the answer to each command (HA_DeviceEntity feedback)
 
         PSC_JsonWriter::printf_str(mqtt, ",\n" JSON("payload_on":"%s"), HA_Switch::PAYLOAD_ON);
         PSC_JsonWriter::printf_str(mqtt, ",\n" JSON("payload_off":"%s"), HA_Switch::PAYLOAD_OFF);
@@ -136,46 +137,73 @@ namespace DALHAL {
         return HALOperationResult::UnsupportedOperation;
     };
 
+    void HA_Switch::begin() {
+        FeedbackSetup(cda); // follows the StateChange of the target when it has one (LatchingRelay, Actuator, ...)
+    }
+
+    void HA_Switch::loop() {
+        FeedbackLoop();
+    }
+
+    namespace {
+        bool sendSwitchState(PubSubClient& mqtt, const char* hass_uid, bool state) {
+            const char* state_cStr = state ? DALHAL_HA_SWITCH_PAYLOAD_ON : DALHAL_HA_SWITCH_PAYLOAD_OFF;
+            const uint32_t len = (state ? sizeof(DALHAL_HA_SWITCH_PAYLOAD_ON) : sizeof(DALHAL_HA_SWITCH_PAYLOAD_OFF)) - 1;
+            return HA_DeviceDiscovery::SendState(mqtt, hass_uid, state_cStr, len);
+        }
+    }
+
+    /** the real state of the target (a latching relay: its feedback/latched position); nothing when it is not known
+        (moving, timeout fault, unknown position): the state in HASS then stays, the attributes explain why */
+    void HA_Switch::PublishTargetState() {
+        if (momentary) { sendSwitchState(mqttClient, hass_uid.c_str(), false); return; }
+        if (cda == nullptr) return;
+        HALValue val;
+        if (cda->ReadSimple(val) != HALOperationResult::Success) return;
+        if (!val.isBoolCompatible()) return;
+        const int32_t v = val.toInt();
+        if (v != 0 && v != 1) return;
+        if (sendSwitchState(mqttClient, hass_uid.c_str(), v == 1) == false) {
+            GlobalLogger.Error(F("HA_Switch: could not send the state to HASS: "), hass_uid.c_str());
+        }
+    }
+
     HALOperationResult HA_Switch::ha_apply(const ZeroCopyString& zcVal) {
+        const std::string command = zcVal.ToString();
+        FeedbackBegin(command.c_str());
         // the target was not found when the cfg was loaded (unknown uid, or a device later in the cfg)
         if (cda == nullptr) {
             GlobalLogger.Error(F("HA_Switch: no target device, command ignored: "), hass_uid.c_str());
+            SendAttributes("error", "no target device (not found when the cfg was loaded)");
             return HALOperationResult::DeviceNotFound;
         }
-        if (momentary == false) {
-            HALValue valState;
-            HALOperationResult res = HALOperationResult::NotSet;
-            //const char* stateTopicStr = topicBasePath.SetAndGet(TopicBasePathMode::State);
-            if (zcVal.Equals(HA_Switch::PAYLOAD_ON)) {
-                valState.set(true);
-            } else if (zcVal.Equals(HA_Switch::PAYLOAD_OFF)) {
-                valState.set(false);
-            } else {
-                return HALOperationResult::UnsupportedCommand; // or some error code
-            }
-            res = cda->WriteSimple(valState);
-            if (res == HALOperationResult::Success) {
-                Serial.println("switch exec OK");
-
-                bool state = valState.toBool();
-                uint32_t state_cStr_Length = (state ? sizeof(DALHAL_HA_SWITCH_PAYLOAD_ON) : sizeof(DALHAL_HA_SWITCH_PAYLOAD_OFF)) - 1;
-                const char* state_cStr = state ? DALHAL_HA_SWITCH_PAYLOAD_ON : DALHAL_HA_SWITCH_PAYLOAD_OFF;
-                bool success = HA_DeviceDiscovery::SendState(mqttClient, hass_uid.c_str(), state_cStr, state_cStr_Length);
-                if (success == false) { 
-                    return HALOperationResult::ExecutionFailed;
-                }
-            } else {
-                Serial.println("switch exec fail");
-            }
+        if (momentary) {
+            sendSwitchState(mqttClient, hass_uid.c_str(), false);
+            const HALOperationResult res = cda->Exec();
+            FeedbackAfter(res);
             return res;
-        } else {
-
-            bool success = HA_DeviceDiscovery::SendState(mqttClient, hass_uid.c_str(), DALHAL_HA_SWITCH_PAYLOAD_OFF, sizeof(DALHAL_HA_SWITCH_PAYLOAD_OFF)-1);
-            if (success == false) { 
+        }
+        bool on;
+        if (zcVal.Equals(HA_Switch::PAYLOAD_ON)) { on = true; }
+        else if (zcVal.Equals(HA_Switch::PAYLOAD_OFF)) { on = false; }
+        else {
+            SendAttributes("error", "unknown command, expected ON or OFF");
+            PublishTargetState();
+            return HALOperationResult::UnsupportedCommand;
+        }
+        HALValue valState;
+        valState.set(on);
+        const HALOperationResult res = cda->WriteSimple(valState);
+        if (res == HALOperationResult::Success && !HasStateFeedback()) {
+            // no feedback from the target: the commanded state is all that is known (as before)
+            if (sendSwitchState(mqttClient, hass_uid.c_str(), on) == false) {
+                FeedbackAfter(res);
                 return HALOperationResult::ExecutionFailed;
             }
-            return cda->Exec();
         }
+        // with feedback the state is published when the target reached it (FeedbackLoop), or the attributes say why not
+        FeedbackAfter(res);
+        return res;
     }
 
 }

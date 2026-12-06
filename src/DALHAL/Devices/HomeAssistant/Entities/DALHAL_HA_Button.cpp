@@ -69,6 +69,7 @@ namespace DALHAL {
 
     void HA_Button::SendDeviceDiscovery(PubSubClient& mqtt, const HA_DD_Context& ctx) {
         HA_DeviceDiscovery::SendCommandTopicCfg(mqtt, ctx); // adds , before
+        HA_DeviceDiscovery::SendAttributesTopicCfg(mqtt, ctx); // adds , before: the answer to each command (HA_DeviceEntity feedback)
     }
 
     Device* HA_Button::Create(DeviceCreateContext& context) {
@@ -89,8 +90,24 @@ namespace DALHAL {
         //return ret;
     }
 
+    void HA_Button::begin() {
+        FeedbackSetup(cda); // a button has no state: the attributes are its only answer
+    }
+
+    void HA_Button::loop() {
+        FeedbackLoop();
+    }
+
     HALOperationResult HA_Button::ha_apply(const ZeroCopyString& zcVal) {
-        return HA_Button::exec(this);
+        const std::string command = zcVal.ToString();
+        FeedbackBegin(command.c_str());
+        if (cda == nullptr) {
+            SendAttributes("error", "no target device (not found when the cfg was loaded)");
+            return HALOperationResult::DeviceNotFound;
+        }
+        const HALOperationResult res = cda->Exec();
+        FeedbackAfter(res); // at once, or when the target reached its new state / reported (StateChange)
+        return res;
     }
 
     /* static */

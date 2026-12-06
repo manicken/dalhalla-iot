@@ -64,6 +64,10 @@ namespace DALHAL {
         static HALOperationResult exec(Device* device);
 
     public:
+        void begin() override;
+        void loop() override;
+
+    public:
         HA_Button(HA_CreateFunctionContext& context);
         ~HA_Button() override;
 

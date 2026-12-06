@@ -37,7 +37,14 @@
     ['flash supply',      '#6b7280', /^VDD/],
   ];
   const FUNC_COLOR_OTHER = '#6b7280';
-  const funcColor = (name) => { const r = FUNC_COLORS.find(([, , re]) => re.test(name)); return r ? r[1] : FUNC_COLOR_OTHER; };
+  const FUNC_KIND_OTHER = 'other'; // the legend/filter text of the functions no row matches
+  const funcRow = (name) => FUNC_COLORS.find(([, , re]) => re.test(name));
+  const funcColor = (name) => { const r = funcRow(name); return r ? r[1] : FUNC_COLOR_OTHER; };
+  /** the kind of a function = its legend text (the filter works on it, colors can be shared by kinds) */
+  const funcKind = (name) => { const r = funcRow(name); return r ? r[0] : FUNC_KIND_OTHER; };
+  /** function filter (the checkboxes of the legend, both windows): state.funcHide lists the kinds NOT shown, so
+      all kinds are shown by default, also kinds added later */
+  const funcShown = (name) => !(state.funcHide || []).includes(funcKind(name));
 
   // the color as text color, or as background (white text on it): checkbox "colors as background", both windows
   const FUNC_BG_TEXT = '#ffffff';
@@ -48,12 +55,23 @@
     ? { background: c, color: FUNC_BG_TEXT, padding: `${FUNC_BG_PAD_Y}px ${FUNC_BG_PAD_X}px`, borderRadius: `${FUNC_BG_RADIUS}px`, display: 'inline-block', margin: '1px 0' }
     : { color: c });
 
-  /** the function color legend (only the kinds that occur in names, when given) */
+  /** the function color legend and filter: one checkbox per kind that occurs in names (all functions of the chip /
+      board, not only the shown ones, so a hidden kind can be chosen again), "all" / "none" */
   function funcLegend(names) {
-    const used = names ? new Set(names.map(funcColor)) : null;
-    return newEl('div', { cls: 'po-legend po-funclegend' }, newEl('span', { cls: 'po-leg', text: 'functions:' }),
-      ...FUNC_COLORS.filter(([, c]) => !used || used.has(c))
-        .map(([t, c]) => newEl('span', { cls: 'po-leg', styles: funcStyle(c) }, t)));
+    const used = new Set(names.map(funcKind));
+    const kinds = [...FUNC_COLORS.map(([t, c]) => [t, c]), [FUNC_KIND_OTHER, FUNC_COLOR_OTHER]].filter(([t]) => used.has(t));
+    const setHidden = (hide) => { state.funcHide = hide; save(); renderTable(); renderImage(); };
+    const hidden = () => state.funcHide || [];
+    const items = kinds.map(([t, c]) => {
+      const cb = newEl('input', { type: 'checkbox' });
+      cb.checked = !hidden().includes(t);
+      cb.addEventListener('change', () => setHidden(cb.checked ? hidden().filter((k) => k !== t) : [...hidden(), t]));
+      return newEl('label', { cls: 'po-leg' + (cb.checked ? '' : ' po-off'), title: 'show the ' + t + ' functions' }, cb,
+        newEl('span', { styles: funcStyle(c), text: t }));
+    });
+    const btn = (text, title, hide) => newEl('button', { cls: 'cmd-btn po-fbtn', text, title, onclick: () => setHidden(hide) });
+    return newEl('div', { cls: 'po-legend po-funclegend' }, newEl('span', { cls: 'po-leg', text: 'functions:' }), ...items,
+      btn('all', 'show all kinds', []), btn('none', 'hide all kinds (then choose some)', kinds.map(([t]) => t)));
   }
 
   // The boards: drawn here from their pin order with the live pin state of the device, or a picture from the vendor's
@@ -134,8 +152,8 @@
   let state = load();       // { board, customUrl, image, onlyFree, listFuncs, boardFuncs }
 
   function load() {
-    try { return Object.assign({ board: '', customUrl: '', image: 0, onlyFree: false, listFuncs: false, boardFuncs: false, funcBg: false }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); }
-    catch (e) { return { board: '', customUrl: '', image: 0, onlyFree: false, listFuncs: false, boardFuncs: false, funcBg: false }; }
+    try { return Object.assign({ board: '', customUrl: '', image: 0, onlyFree: false, listFuncs: false, boardFuncs: false, funcBg: false, funcHide: [] }, JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); }
+    catch (e) { return { board: '', customUrl: '', image: 0, onlyFree: false, listFuncs: false, boardFuncs: false, funcBg: false, funcHide: [] }; }
   }
   function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* private mode */ } }
 
@@ -172,7 +190,7 @@
     if (state.listFuncs) cols.push('all functions (IO MUX, analog, RTC/LP)');
     table.append(newEl('tr', {}, ...cols.map((t) => newEl('th', { text: t }))));
     const pins = Object.keys(gpio.list).map(Number).sort((x, y) => x - y);
-    const listNames = []; // the functions shown, for the legend
+    const listNames = []; // all functions of the listed pins (also the filtered out ones), for the legend/filter
     for (const p of pins) {
       const mask = parseInt(gpio.list[p], 16);
       const has = (n) => b[n] !== undefined && (mask & b[n]) !== 0;
@@ -201,10 +219,11 @@
         newEl('td', { text: users.join(', ') }));
       if (state.listFuncs) {
         const td = newEl('td', { cls: 'po-funcs' });
-        pinFunctions(gpio.variant, p).slice(1).forEach((f, k) => {
+        const all = pinFunctions(gpio.variant, p).slice(1);
+        listNames.push(...all);
+        all.filter(funcShown).forEach((f, k) => {
           if (k) td.append(FUNC_SEP_LIST);
           td.append(newEl('span', { styles: funcStyle(funcColor(f)), text: f }));
-          listNames.push(f);
         });
         tr.append(td);
       }
@@ -254,11 +273,13 @@
     const under = board.under || [];
     // "all functions": the functions of each pin (pinfuncs.js, by the chip of the board) beside it, the drawing widens for them
     const gpioOf = (e) => { const n = e.split(':')[1]; return n === undefined ? null : Number(n); };
-    const funcsOf = (n) => (state.boardFuncs && n !== null ? pinFunctions(board.chip, n).slice(1) : []);
+    const funcsOf = (n) => (state.boardFuncs && n !== null ? pinFunctions(board.chip, n).slice(1).filter(funcShown) : []);
     const CHAR_W = 5.4; // ~ the width of one character of .po-extra (9px)
     // in characters: the names + separators, with background also the padding of each block (2 * FUNC_BG_PAD_X)
     const funcsLen = (n) => { const f = funcsOf(n); return f.length ? f.join(FUNC_SEP_BOARD).length + (state.funcBg ? f.length * 2 * FUNC_BG_PAD_X / CHAR_W : 0) : 0; };
-    const boardNames = []; // the functions shown, for the legend
+    // all functions of the pins of the board (also the filtered out ones), for the legend/filter
+    const boardNames = [...board.left, ...board.right, ...bottom, ...under].map(gpioOf).filter((n) => n !== null)
+      .flatMap((n) => pinFunctions(board.chip, n).slice(1));
     const userLen = (n) => (n === null || !state.boardFuncs ? 0 : ((pinState(n).users || []).join(', ').length + 2 + USER_SEP_BOARD.length));
     const longest = (list) => list.reduce((m, e) => Math.max(m, funcsLen(gpioOf(e)) + userLen(gpioOf(e))), 0);
     const sideFuncs = longest([...board.left, ...board.right]);
@@ -307,7 +328,6 @@
           // with background: moved by the padding of the block before it and its own (a rect takes no room in a text)
           const dx = k ? 2 * FUNC_BG_PAD_X : (users ? FUNC_BG_PAD_X : 0);
           e.append(svg('tspan', state.funcBg ? { fill: FUNC_BG_TEXT, class: 'po-fn', 'data-c': funcColor(f), dx } : { fill: funcColor(f) }, f));
-          boardNames.push(f);
         });
         return e;
       };
@@ -318,6 +338,8 @@
         g.append(t({ x: -s * IN_GAP, y: 0, class: 'po-silk', 'text-anchor': anchorIn }, silk));
         if (out) g.append(t({ x: s * OUT_GAP, y: 0, class: 'po-gpio', 'text-anchor': anchorOut }, out));
         if (funcs.length) g.append(funcText({ x: s * (OUT_GAP + 54), y: 0, class: 'po-extra', 'text-anchor': anchorOut }));
+        // all functions, none of the chosen kinds: only the user (the hardware signal may be a filtered out function)
+        else if (state.boardFuncs) { if (users) g.append(t({ x: s * (OUT_GAP + 54), y: 0, class: 'po-extra', 'text-anchor': anchorOut }, `[${users}]`)); }
         else if (short) g.append(t({ x: s * (OUT_GAP + 54), y: 0, class: 'po-extra', 'text-anchor': anchorOut }, short));
       } else if (dir === 'bottom') {
         // rotated with the group: the silk name upwards into the module, the GPIO downwards out of it

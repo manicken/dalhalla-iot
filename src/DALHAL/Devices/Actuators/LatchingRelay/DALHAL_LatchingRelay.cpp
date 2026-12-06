@@ -25,6 +25,7 @@
 #include <Arduino.h> // millis
 
 #include <DALHAL/Support/DALHAL_Logger.h>
+#include <DALHAL/Core/Types/DALHAL_DeviceReport.h>
 #include <DALHAL/API/WebSocket/DALHAL_WebSocketEvent.h> // typed messages to the WebSocket clients
 
 #include "DALHAL_LatchingRelay_JSON_Schema.h"
@@ -34,8 +35,11 @@ namespace DALHAL {
     namespace {
         enum class ReportLevel { Info, Warn, Error };
         /** to the log and at once to the WebSocket clients (Console tab), so a problem shows up right after the
-            command without reading the log */
-        void Report(ReportLevel level, const char* text) {
+            command without reading the log, and as the last report of the device (DeviceReports: a HomeAssistant
+            entity that sent the command shows it as the explanation) */
+        void Report(const Device* device, ReportLevel level, const char* text) {
+            DeviceReports::Post(device, level == ReportLevel::Error ? DeviceReports::Level::Error :
+                                        level == ReportLevel::Warn ? DeviceReports::Level::Warn : DeviceReports::Level::Info, text);
             switch (level) {
                 case ReportLevel::Error: GlobalLogger.Error(F("LatchingRelay "), text); WebSocketEvent::Error("LatchingRelay", text); break;
                 case ReportLevel::Warn:  GlobalLogger.Warn(F("LatchingRelay "), text);  WebSocketEvent::Warn("LatchingRelay", text); break;
@@ -178,7 +182,7 @@ namespace DALHAL {
             if (isr_data.driveOn) {
                 isr_data.driveOn = false;
                 stopDrive(); // if for some reason the ISR missed it
-                Report(ReportLevel::Warn, (decodeUID(uid) + ": the feedback interrupt did not stop the coil drive, stopped from the loop").c_str());
+                Report(this, ReportLevel::Warn, (decodeUID(uid) + ": the feedback interrupt did not stop the coil drive, stopped from the loop").c_str());
             }
             {
                 // how long the coil was driven: 0-1 ms means the feedback interrupt came at once (a glitch on the
@@ -186,7 +190,7 @@ namespace DALHAL {
                 char text[96];
                 snprintf(text, sizeof(text), "%s: %s reached after %lu ms", decodeUID(uid).c_str(),
                          state == State::DrivingReset ? "reset" : "set", (unsigned long)(millis() - motionStartMs));
-                Report(ReportLevel::Info, text);
+                Report(this, ReportLevel::Info, text);
             }
             if (state == State::DrivingReset) {
                 isr_data.location = Location::Reset;
@@ -214,7 +218,7 @@ namespace DALHAL {
             char text[128];
             snprintf(text, sizeof(text), "%s: motion timeout, no %s feedback within %lu ms (coil drive stopped)",
                      decodeUID(uid).c_str(), toReset ? "reset" : "set", (unsigned long)timeoutMs);
-            Report(ReportLevel::Error, text);
+            Report(this, ReportLevel::Error, text);
             return;
         }
     }
@@ -287,7 +291,7 @@ namespace DALHAL {
     HALOperationResult LatchingRelay::HALValue_primary_write(Device* device, const HALValue& val) {
         LatchingRelay& self = static_cast<LatchingRelay&>(*device);
         if (!val.isBoolCompatible()) { 
-            Report(ReportLevel::Error, (decodeUID(self.uid) + ": write needs 0/1 (bool), got " + val.typeToString()).c_str());
+            Report(&self, ReportLevel::Error, (decodeUID(self.uid) + ": write needs 0/1 (bool), got " + val.typeToString()).c_str());
             return HALOperationResult::WriteValueNaN;
         }
 
@@ -367,7 +371,7 @@ namespace DALHAL {
         snprintf(text, sizeof(text), "%s: already %s, nothing driven (feedback pin %d level %d, active %s; latched location %s)",
                  decodeUID(uid).c_str(), target, (int)feedbackPin, level, activeHigh ? "high" : "low",
                  loc == 0 ? "reset" : (loc == 1 ? "set" : "unknown"));
-        Report(ReportLevel::Warn, text);
+        Report(this, ReportLevel::Warn, text);
     }
 
     void LatchingRelay::driveToReset() {

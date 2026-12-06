@@ -39,6 +39,52 @@ This file lists what has been done, one chapter per day, newest first.
 
 ---
 
+## 2026-12-06
+
+### Added
+- GPIO list / Pinout windows: function filter. With "all functions" the legend under the list / drawing has a
+  checkbox per function kind (ADC, touch, UART, SPI, ... and "other"), all checked by default, plus "all" / "none";
+  only the functions of the checked kinds are shown at the pins, a pin without one shows none (the drawing then shows
+  only the user, not the hardware signal, which may be a filtered out function). One setting for both windows,
+  remembered by the browser (`funcHide`: the hidden kinds, so kinds added later are shown). The legend lists every
+  kind of the chip / board, also the hidden ones. Tested with headless Edge against pc_sim (live files).
+
+### Fixed
+- HASS feedback on a device (esp32dev .29, no relay connected): the latching relay reports "motion timeout, no set
+  feedback within 1000 ms" for every command, and no "could not send the command answer" error is logged. The
+  attributes are only visible in the entity dialog of HASS (Attributes), not on dashboards, hence the feedback
+  entity below.
+- HomeAssistant feedback entity: every switch / number / button also sends the discovery of a sensor
+  "<name> feedback" (hass_uid `<hass_uid>_fb`, same HASS device, `HA_DeviceDiscovery::SendFeedbackDiscovery`) whose
+  state is "<result>: <message>" of the last command (read from the attr topic of the command entity, max 255
+  characters), the attributes too, `force_update` so the same answer again still updates. It can be put on a
+  dashboard next to the control. The attr topic is now retained (the last answer is shown after a restart of HASS).
+  The discovery extras of the command entity are not copied (device_class etc. do not fit a sensor); a renamed
+  entity (`hass_prev_uid`) also moves its feedback sensor. The config cleanup keeps `<hass_uid>_fb` while its command
+  entity exists (`HA_DeviceEntity::hasFeedbackEntity`), removes it with the entity. Tested with pc_sim against the
+  local mosquitto: the four sensors are sent and stay after the cleanup, ON / PRESS / unknown payload answered
+  ("ok: done (the target gives no feedback)", "warning: birel: already set ...", "error: unknown command ...").
+- HomeAssistant switch / number / button: a command from HASS was answered with the commanded state at once
+  (the write to the target only starts a latching relay or actuator), so HASS showed ON while the relay never moved
+  (heat pump unit: hot water all day with wrong feedback configuration). Now the entity follows the target: it
+  subscribes to the target's `StateChange` event (in `begin()`, `HA_DeviceEntity::FeedbackSetup`) and publishes the
+  state read from the target when it changes; targets without `StateChange` work as before (commanded state).
+  Every command gets an answer on a new `json_attributes_topic` (`dalhal/<device>/<hass_uid>/attr`, added to the
+  discovery of switch, number, button): `{"result":"ok|info|warning|error","message":...,"command":...}`. The message
+  is the report of the target ("set reached after 85 ms", "already at set, nothing driven ...", "motion timeout ..."),
+  the result code of a refused write, or "no answer from the target" after `DALHAL_HA_FEEDBACK_TIMEOUT_MS` (15 s,
+  longer than the target timeouts so their explanation comes first). A switch that bounces back in HASS therefore
+  always has an explanation; none at all means the DALHAL device itself did not answer. Only the entity that sent
+  the command answers (no cross-talk between entities on the same target). Unknown payloads and missing targets are
+  answered too; a number without a value no longer publishes `null`.
+- `DeviceReports` (`Core/Types/DALHAL_DeviceReport`): the last report (level + text) per device with a sequence
+  number; `LatchingRelay` and `Actuator` post their `Report()` there (also log + WebSocket as before), cleared on cfg
+  reload. `CachedDeviceAccess::GetDevice()`; its constructor now also clears `device` and `writeFromHalValueFunc`.
+- Tested with pc_sim against a local mosquitto (test cfg without credentials, the user's cfg untouched): switch ON
+  with the relay refusing ("already set"), unknown payload, button press, switch on a target without feedback, number
+  refused by the target and not a number. The StateChange path (relay reaching its position) needs real GPIO (the
+  simulator has no GPIO backend, its relay never drives): to test on a device.
+
 ## 2026-12-05
 
 ### Added

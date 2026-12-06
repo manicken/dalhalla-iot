@@ -26,6 +26,8 @@
 #include "DALHAL_PubSubClient_JsonWriter.h"
 
 #include <cstdarg> // variadic
+#include <cstring> // strlen
+#include <string>
 
 #include <DALHAL/Devices/HomeAssistant/Core/DALHAL_HA_Constants.h>
 #include <DALHAL/Devices/HomeAssistant/Core/DALHAL_HA_CountingPubSubClient.h>
@@ -120,6 +122,57 @@ namespace DALHAL
 
     void HA_DeviceDiscovery::SendCommandTopicCfg(PubSubClient& mqtt, const HA_DD_Context& ctx) {
         mqtt.printf(",\n" JSON("command_topic":) "\"" DALHAL_DEV_HOME_ASSISTANT_DD_ENTITY_TOPIC_FMT "\"", DeviceUID::Get(), ctx.cStr_hass_uid, DALHAL_DEV_HOME_ASSISTANT_DD_COMMAND_TOPIC_TAIL);
+    }
+
+    void HA_DeviceDiscovery::SendAttributesTopicCfg(PubSubClient& mqtt, const HA_DD_Context& ctx) {
+        mqtt.printf(",\n" JSON("json_attributes_topic":) "\"" DALHAL_DEV_HOME_ASSISTANT_DD_ENTITY_TOPIC_FMT "\"", DeviceUID::Get(), ctx.cStr_hass_uid, DALHAL_DEV_HOME_ASSISTANT_DD_ATTRIBUTES_TOPIC_TAIL);
+    }
+
+    namespace {
+        /** the entity part of the feedback sensor (ctx.cStr_hass_uid = "<hass_uid of the command entity>_fb") */
+        void SendFeedbackEntityCfg(PubSubClient& mqtt, const HA_DD_Context& ctx) {
+            const size_t len = strlen(ctx.cStr_hass_uid);
+            const size_t sfx = sizeof(DALHAL_DEV_HOME_ASSISTANT_DD_FEEDBACK_UID_SUFFIX) - 1;
+            const int baseLen = (int)(len > sfx ? len - sfx : len); // the hass_uid of the command entity
+            mqtt.printf(",\n\"state_topic\":\"" DALHAL_DEV_HOME_ASSISTANT_DD_ENTITY_TOPIC_ZEROCOPYSTR_FMT "\"",
+                DeviceUID::Get(), baseLen, ctx.cStr_hass_uid, DALHAL_DEV_HOME_ASSISTANT_DD_ATTRIBUTES_TOPIC_TAIL);
+            mqtt.printf(",\n\"json_attributes_topic\":\"" DALHAL_DEV_HOME_ASSISTANT_DD_ENTITY_TOPIC_ZEROCOPYSTR_FMT "\"",
+                DeviceUID::Get(), baseLen, ctx.cStr_hass_uid, DALHAL_DEV_HOME_ASSISTANT_DD_ATTRIBUTES_TOPIC_TAIL);
+            // the state of a HASS sensor is at most 255 characters
+            mqtt.print(",\n\"value_template\":\"{{ (value_json.result ~ ': ' ~ value_json.message)[:255] }}\"");
+            mqtt.print(",\n\"icon\":\"" DALHAL_DEV_HOME_ASSISTANT_DD_FEEDBACK_ICON "\"");
+            // the same answer twice (e.g. the same timeout again) still updates "last updated" in HASS
+            mqtt.print(",\n\"force_update\":true");
+        }
+    }
+
+    void HA_DeviceDiscovery::SendFeedbackDiscovery(PubSubClient& mqtt, const HA_DD_Context& ctx) {
+        if (ctx.cStr_hass_uid == nullptr) return;
+        const std::string uid = std::string(ctx.cStr_hass_uid) + DALHAL_DEV_HOME_ASSISTANT_DD_FEEDBACK_UID_SUFFIX;
+        std::string prevUid;
+        if (ctx.cStr_hass_prev_uid != nullptr && ctx.cStr_hass_prev_uid[0] != '\0') {
+            prevUid = std::string(ctx.cStr_hass_prev_uid) + DALHAL_DEV_HOME_ASSISTANT_DD_FEEDBACK_UID_SUFFIX;
+        }
+        const std::string name = std::string((ctx.cStr_name != nullptr) ? ctx.cStr_name : ctx.cStr_hass_uid) + DALHAL_DEV_HOME_ASSISTANT_DD_FEEDBACK_NAME_SUFFIX;
+        JsonObject noExtraDiscovery; // the discovery extras of the command entity (device_class, ...) do not fit a sensor
+        HA_DD_Context fbCtx(uid.c_str(), prevUid.empty() ? nullptr : prevUid.c_str(), "sensor", name.c_str(),
+            ctx.cStr_groupID, ctx.cStr_groupName, noExtraDiscovery);
+        SendDiscovery(mqtt, fbCtx, SendFeedbackEntityCfg);
+    }
+
+    bool HA_DeviceDiscovery::SendAttributes(PubSubClient& mqtt, const char* hass_uid_cStr, const std::string& json) {
+        // retained: the feedback entity shows the answer to the last command also after a restart of HASS
+        bool res = mqtt.beginPublish_fmt(json.length(), /*retained*/true,
+            DALHAL_DEV_HOME_ASSISTANT_DD_ENTITY_TOPIC_FMT,
+            DeviceUID::Get(),
+            hass_uid_cStr,
+            DALHAL_DEV_HOME_ASSISTANT_DD_ATTRIBUTES_TOPIC_TAIL
+        );
+        if (res == false) {
+            return false;
+        }
+        if (mqtt.write((const uint8_t*)json.data(), json.length()) != json.length()) { return false; }
+        return mqtt.endPublish();
     }
 
     void HA_DeviceDiscovery::SendAvailabilityTopicCfg(PubSubClient& mqtt, const HA_DD_Context& ctx) {

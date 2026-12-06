@@ -27,6 +27,7 @@
 
 #include <PubSubClient.h>
 #include <PubSubClient_ErrorStrings.h>
+#include <cstring> // memcmp
 
 #include <DALHAL/Devices/HomeAssistant/DALHAL_HA_DeviceTypeReg.h>
 #include <DALHAL/Devices/HomeAssistant/Core/DALHAL_HA_Constants.h>
@@ -336,6 +337,15 @@ namespace DALHAL {
             const HA_DeviceEntity* item = nullptr;
             if (!overriddenRemove) {
                 item = self.findHassDevice(zcEntityID);
+                // the feedback sensor "<hass_uid>_fb" of a command entity: kept while that entity exists and has one
+                const size_t sfxLen = sizeof(DALHAL_DEV_HOME_ASSISTANT_DD_FEEDBACK_UID_SUFFIX) - 1;
+                const size_t idLen = zcEntityID.Length();
+                if (item == nullptr && idLen > sfxLen &&
+                    memcmp(zcEntityID.start + (idLen - sfxLen), DALHAL_DEV_HOME_ASSISTANT_DD_FEEDBACK_UID_SUFFIX, sfxLen) == 0) {
+                    const ZeroCopyString zcBaseID(zcEntityID.start, idLen - sfxLen);
+                    const HA_DeviceEntity* base = self.findHassDevice(zcBaseID);
+                    if (base != nullptr && base->hasFeedbackEntity) { item = base; }
+                }
             }
             if (item == nullptr) {
                 

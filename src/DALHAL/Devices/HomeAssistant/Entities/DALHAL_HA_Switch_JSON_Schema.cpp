@@ -91,6 +91,8 @@ namespace DALHAL {
                 const JsonObject& jsonObj_discovery = JsonSchema::HA_Switch::discoveryField.GetValidatedJsonObject(*context.jsonObjItem);
                 HA_DD_Context ha_dd_ctx = {hass_uid_cStr, hass_prev_uid_cStr, context.deviceType, deviceName_cStr, context.groupID_cStr, context.groupName_cStr, jsonObj_discovery};  
                 DALHAL::HA_DeviceDiscovery::SendDiscovery(context.mqttClient, ha_dd_ctx, DALHAL::HA_Switch::SendDeviceDiscovery);
+                DALHAL::HA_DeviceDiscovery::SendFeedbackDiscovery(context.mqttClient, ha_dd_ctx);
+                out->hasFeedbackEntity = true;
 
             }
 

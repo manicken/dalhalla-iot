@@ -72,6 +72,7 @@ namespace DALHAL {
 
     void HA_Number::SendDeviceDiscovery(PubSubClient& mqtt, const HA_DD_Context& ctx) {
         HA_DeviceDiscovery::SendCommandTopicCfg(mqtt, ctx); // adds , before
+        HA_DeviceDiscovery::SendAttributesTopicCfg(mqtt, ctx); // adds , before: the answer to each command (HA_DeviceEntity feedback)
         HA_DeviceDiscovery::SendStateTopicCfg(mqtt, ctx); // adds , before
     }
 
@@ -118,46 +119,67 @@ namespace DALHAL {
         return HALOperationResult::UnsupportedOperation;
     };
 
-    HALOperationResult HA_Number::ha_apply(const ZeroCopyString& zcVal) {
+    void HA_Number::begin() {
+        FeedbackSetup(cda); // follows the StateChange of the target when it has one
+    }
 
-        NumberResult numberRes = zcVal.ConvertStringToNumber();     
+    void HA_Number::loop() {
+        FeedbackLoop();
+    }
+
+    /** the value of the target when it gives feedback (read), else the last value that was written */
+    void HA_Number::PublishTargetState() {
+        if (cda != nullptr && HasStateFeedback()) {
+            HALValue val;
+            if (cda->ReadSimple(val) == HALOperationResult::Success && !val.isNaN()) { currentValue = val; }
+        }
+        sendCurrentValue();
+    }
+
+    HALOperationResult HA_Number::ha_apply(const ZeroCopyString& zcVal) {
+        const std::string command = zcVal.ToString();
+        FeedbackBegin(command.c_str());
+
+        NumberResult numberRes = zcVal.ConvertStringToNumber();
         HALValue valState;
         switch (numberRes.type) {
-            case NumberType::UINT32:
-                Serial.println("val type was uint");
-                valState = numberRes.u32;
-                break;
-            case NumberType::INT32:
-                Serial.println("val type was int");
-                valState = numberRes.i32;
-                break;
-            case NumberType::FLOAT:
-                Serial.println("val type was float");
-                valState = numberRes.f32;
-                break;
+            case NumberType::UINT32: valState = numberRes.u32; break;
+            case NumberType::INT32:  valState = numberRes.i32; break;
+            case NumberType::FLOAT:  valState = numberRes.f32; break;
             default:
-                // send back old value on fail
+                // send back the old value, and why
+                SendAttributes("error", "not a number");
                 if (sendCurrentValue() == false) {
                     return HALOperationResult::ExecutionFailed;
                 }
                 return HALOperationResult::WriteValueNaN;
         }
 
-        HALOperationResult res = (cda!=nullptr)?cda->WriteSimple(valState):HALOperationResult::Success;
-        if (res == HALOperationResult::Success) {
-            //Serial.println("Number exec OK");
+        if (cda == nullptr) {
+            // no target: the entity only stores the value (read by scripts)
             currentValue = valState;
-        } else {
-            Serial.println("Number exec fail");
+            const bool sent = sendCurrentValue();
+            SendAttributes("ok", "stored (no target)");
+            return sent ? HALOperationResult::Success : HALOperationResult::ExecutionFailed;
         }
-        if (sendCurrentValue() == false) {
-            return HALOperationResult::ExecutionFailed;
+
+        const HALOperationResult res = cda->WriteSimple(valState);
+        if (res == HALOperationResult::Success) {
+            currentValue = valState;
+            if (!HasStateFeedback() && sendCurrentValue() == false) {
+                FeedbackAfter(res);
+                return HALOperationResult::ExecutionFailed;
+            }
         }
+        // a failed write publishes the old value again (PublishTargetState) with the reason
+        FeedbackAfter(res);
         return res;
-        
     }
 
     bool HA_Number::sendCurrentValue() {
+        if (currentValue.getType() == HALValue::Type::UNSET) {
+            return true; // no value yet (nothing written, the target not read): nothing to send ("null" in HASS)
+        }
         bool success = HA_DeviceDiscovery::SendState(mqttClient, hass_uid.c_str(), currentValue);
         if (success == false) {
             GlobalLogger.Error(F("could not send number state update to HASS"));

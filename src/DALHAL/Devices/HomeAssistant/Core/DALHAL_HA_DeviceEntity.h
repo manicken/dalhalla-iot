@@ -27,6 +27,9 @@
 #include <string>
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>
+#include <DALHAL/Core/Types/DALHAL_CachedDeviceAccess.h>
+#include <DALHAL/Core/Types/DALHAL_DeviceReport.h>
+#include <DALHAL/Core/Reactive/DALHAL_ReactiveEvent.h>
 #include "DALHAL_HA_Device.h"
 
 namespace DALHAL {
@@ -38,10 +41,60 @@ namespace DALHAL {
         
         PubSubClient& mqttClient;
         std::string hass_uid;
+        /** a feedback entity (sensor <hass_uid>_fb) was sent with the discovery: its config topic is kept by the
+            cleanup (HomeAssistant::MqttOnPublishHeaderCallback) */
+        bool hasFeedbackEntity = false;
 
         virtual HALOperationResult ha_apply(const ZeroCopyString& zcVal);
 
         HA_DeviceEntity* findHassDevice(const ZeroCopyString& zcHassUid) override;
+
+        ~HA_DeviceEntity() override;
+
+    protected:
+        // ── command feedback to HomeAssistant (switch, number, button) ──────────────────────────────────────────────
+        // A command from HASS is only started by the write to the target (a latching relay drives its coil for a
+        // while), so the entity does not report the commanded state: it follows the target. Every command gets an
+        // answer on the json_attributes_topic of the entity ({"result":"ok|info|warning|error","message":...,
+        // "command":...}): the explanation when the state in HASS does not change (bounces back), and an empty
+        // attribute means the DALHAL device itself did not answer. The message is the report of the target
+        // (DeviceReports: "set reached after 85 ms", "already at set ...", "motion timeout ...").
+
+        /** in begin() (all devices exist): the target and its StateChange event (none = no state feedback) */
+        void FeedbackSetup(CachedDeviceAccess* target);
+        /** before the write/exec: remembers the report seq of the target (a report posted during the write counts) */
+        void FeedbackBegin(const char* command);
+        /** after the write/exec: a failed write, or no state feedback: answered at once (the state is published by
+            the caller); else the answer comes from FeedbackLoop() */
+        void FeedbackAfter(HALOperationResult res);
+        /** in loop(): the target StateChange (also changes not commanded from HASS) -> PublishTargetState(), a new
+            report or no answer within DALHAL_HA_FEEDBACK_TIMEOUT_MS ends a pending command */
+        void FeedbackLoop();
+        /** the state of the target to HASS (read from it), called by FeedbackLoop(); nothing for a button */
+        virtual void PublishTargetState() {}
+        bool HasStateFeedback() const { return fbStateEvent != nullptr; }
+        /** the json_attributes_topic payload; message = nullptr: the last report of the target when it is new */
+        bool SendAttributes(const char* result, const char* message);
+
+    private:
+        Device* fbTarget = nullptr;
+        ReactiveEvent* fbStateEvent = nullptr;
+        uint32_t fbReportSeq = 0;
+        uint32_t fbStartMs = 0;
+        bool fbPending = false;
+        std::string fbCommand;
+        /** the new report of the target since FeedbackBegin, false = none */
+        bool newReport(DeviceReports::Level& level, std::string& text);
     };
+
+#ifndef DALHAL_HA_FEEDBACK_TIMEOUT_MS
+/** a pending command (waits for the target StateChange) is answered with an error after this time; longer than the
+    timeouts of the targets (LatchingRelay default 500 ms, Actuator 10 s), so their own explanation comes first */
+#define DALHAL_HA_FEEDBACK_TIMEOUT_MS 15000
+#define DALHAL_HA_FEEDBACK_TIMEOUT_STR "15 s" // for the message, keep in step with the value above
+#endif
+#ifndef DALHAL_HA_FEEDBACK_TIMEOUT_STR
+#define DALHAL_HA_FEEDBACK_TIMEOUT_STR "the feedback timeout"
+#endif
 
 }

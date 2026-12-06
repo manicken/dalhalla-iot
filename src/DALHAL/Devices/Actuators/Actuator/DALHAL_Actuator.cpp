@@ -27,6 +27,7 @@
 #include <DALHAL/Support/DALHAL_Logger.h>
 #include <DALHAL/Core/Reactive/DALHAL_ReactiveConfig.h>
 #include <DALHAL/Core/Types/DALHAL_DeviceFunctionTable.h>
+#include <DALHAL/Core/Types/DALHAL_DeviceReport.h>
 #include <DALHAL/API/WebSocket/DALHAL_WebSocketEvent.h> // typed messages to the WebSocket clients
 
 #include "DALHAL_Actuator_JSON_Schema.h"
@@ -35,8 +36,11 @@ namespace DALHAL {
     namespace {
         enum class ReportLevel { Info, Warn, Error };
         /** to the log and at once to the WebSocket clients (Console tab), so a problem shows up right after the
-            command without reading the log */
-        void Report(ReportLevel level, const char* text) {
+            command without reading the log, and as the last report of the device (DeviceReports: a HomeAssistant
+            entity that sent the command shows it as the explanation) */
+        void Report(const Device* device, ReportLevel level, const char* text) {
+            DeviceReports::Post(device, level == ReportLevel::Error ? DeviceReports::Level::Error :
+                                        level == ReportLevel::Warn ? DeviceReports::Level::Warn : DeviceReports::Level::Info, text);
             switch (level) {
                 case ReportLevel::Error: GlobalLogger.Error(F("Actuator "), text); WebSocketEvent::Error("Actuator", text); break;
                 case ReportLevel::Warn:  GlobalLogger.Warn(F("Actuator "), text);  WebSocketEvent::Warn("Actuator", text); break;
@@ -135,13 +139,13 @@ namespace DALHAL {
             if (isr_data.driveOn) {
                 isr_data.driveOn = false;
                 stopDrive(); // if for some reason the ISR missed it
-                Report(ReportLevel::Warn, (decodeUID(uid) + ": the end stop interrupt did not stop the motor, stopped from the loop").c_str());
+                Report(this, ReportLevel::Warn, (decodeUID(uid) + ": the end stop interrupt did not stop the motor, stopped from the loop").c_str());
             }
             {
                 char text[96];
                 snprintf(text, sizeof(text), "%s: %s reached after %lu ms", decodeUID(uid).c_str(),
                          state == State::MovingToMin ? "min" : "max", (unsigned long)(millis() - motionStartMs));
-                Report(ReportLevel::Info, text);
+                Report(this, ReportLevel::Info, text);
             }
             if (state == State::MovingToMin) {
                 isr_data.location = Location::Min;
@@ -171,7 +175,7 @@ namespace DALHAL {
             char text[128];
             snprintf(text, sizeof(text), "%s: motion timeout, %s end stop not reached within %lu ms (motor stopped)",
                      decodeUID(uid).c_str(), toMin ? "min" : "max", (unsigned long)timeoutMs);
-            Report(ReportLevel::Error, text);
+            Report(this, ReportLevel::Error, text);
 
             return;
         }
@@ -290,7 +294,7 @@ namespace DALHAL {
     HALOperationResult Actuator::HALValue_primary_write(Device* device, const HALValue& val) {
         Actuator& self = static_cast<Actuator&>(*device);
         if (!val.isBoolCompatible()) {
-            Report(ReportLevel::Error, (decodeUID(self.uid) + ": write needs 0/1 (bool), got " + val.typeToString()).c_str());
+            Report(&self, ReportLevel::Error, (decodeUID(self.uid) + ": write needs 0/1 (bool), got " + val.typeToString()).c_str());
             return HALOperationResult::WriteValueNaN;
         }
 
@@ -367,7 +371,7 @@ namespace DALHAL {
         snprintf(text, sizeof(text), "%s: already at %s, nothing driven (end stop pin %d level %d, active %s; latched location %s)",
                  decodeUID(uid).c_str(), target, (int)endStopPin, level, activeHigh ? "high" : "low",
                  loc == 0 ? "min" : (loc == 1 ? "max" : "unknown"));
-        Report(ReportLevel::Warn, text);
+        Report(this, ReportLevel::Warn, text);
     }
 
     void Actuator::driveToMin() {

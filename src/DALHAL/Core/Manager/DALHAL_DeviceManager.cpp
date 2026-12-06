@@ -21,6 +21,7 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
+#include <DALHAL/Core/Types/DALHAL_DeviceReport.h>
 #include "DALHAL_DeviceManager.h"
 
 #include <DALHAL/Core/JsonConfig/DALHAL_JSON_Config_Strings.h>
@@ -107,6 +108,7 @@ namespace DALHAL {
         }
         DALHAL::DeviceManager::deviceCount = 0;
         GPIO_manager::ClearCfgUse(); // no devices: no pins in use by the cfg (hal/meta/gpio "used")
+        DeviceReports::Clear();      // the reports point at the deleted devices
     }
 
     bool DeviceManager::ParseJSON(const JsonVariant &jsonArray) {

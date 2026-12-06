@@ -66,6 +66,8 @@ namespace DALHAL {
         HALOperationResult Exec();
         HALOperationResult WriteSimple(const HALValue& val);
         HALOperationResult ReadSimple(HALValue& val);
+        /** the device found by Set (nullptr = not found), e.g. to subscribe to its events or read its reports */
+        Device* GetDevice() const { return device; }
     };
 
 }

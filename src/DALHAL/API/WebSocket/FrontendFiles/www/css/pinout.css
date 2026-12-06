@@ -56,3 +56,7 @@
 .po-s-na circle, .po-leg.po-s-na i { fill: #e5e7eb; background: #e5e7eb; }
 #po-table td.po-funcs { font-family: 'Courier New', monospace; font-size: 11px; color: var(--fg-subtle, #6b7280); }
 .po-funclegend .po-leg { font-weight: 600; font-family: 'Courier New', monospace; font-size: 11px; } /* function colors: pinout.js FUNC_COLORS */
+.po-funclegend label.po-leg { cursor: pointer; gap: 2px; } /* function filter: a checkbox per kind */
+.po-funclegend label.po-leg input { margin: 0; }
+.po-funclegend .po-leg.po-off span { opacity: 0.4; } /* a hidden kind */
+.po-funclegend .po-fbtn { padding: 0 6px; font-size: 11px; }
