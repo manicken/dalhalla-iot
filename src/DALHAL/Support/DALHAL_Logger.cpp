@@ -327,7 +327,7 @@ void Logger::EmitLastEntry()
     getLastEntry().PrintTo(Serial1);
     Serial1.println();
 #endif
-
+    if (onEntry) onEntry(getLastEntry());
 }
 
 void Logger::Error(uint32_t code) {

@@ -41,6 +41,7 @@ namespace DALHAL {
 
     Device** DeviceManager::devices = nullptr;
     int DeviceManager::deviceCount = 0;
+    void (*DeviceManager::BeforeCreateDevices)(uint32_t deviceCount) = nullptr;
     
     int DeviceManager::DeviceCount() {
         return deviceCount;
@@ -166,6 +167,7 @@ namespace DALHAL {
         // the pins of the validated cfg and their items, kept for hal/meta/gpio "used" (the reservations go now)
         GPIO_manager::SnapshotCfgUse();
         GPIO_manager::ClearAllReservations();
+        if (BeforeCreateDevices) BeforeCreateDevices(deviceCount); // e.g. the boot display frees its pins
         // Second pass: actually create and store devices
         uint32_t index = 0;
         for (int i=0;i<arraySize;i++) {

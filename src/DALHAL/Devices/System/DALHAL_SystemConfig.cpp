@@ -60,6 +60,7 @@ namespace DALHAL {
         {"SPI", &Sys_SPI::RegistryDefine, SPI_BUS_COUNT},
 #endif
         {"I2C", &Sys_I2C::RegistryDefine, I2C_PORT_COUNT},
+        {"BootDisplay", &Sys_BootDisplay::RegistryDefine, 1},
 #if SOC_SDMMC_HOST_SUPPORTED && CONFIG_IDF_TARGET_ESP32
         {"SD_SDMMC", &Sys_SD_SDMMC::RegistryDefine, 1, "SD"},
 #endif
@@ -151,13 +152,15 @@ namespace DALHAL {
                 }
                 items = new Device*[enabled > 0 ? enabled : 1]();
                 itemCount = 0;
-                // the buses (SPI, I2C) first, the other items refer to them by uid
-                for (int pass = 0; pass < 2; pass++) {
+                // the buses (SPI, I2C) first, the other items refer to them by uid; then the boot display, so it
+                // shows what the other items log (SD, W5500)
+                for (int pass = 0; pass < 3; pass++) {
                     for (JsonVariant item : arr) {
                         if (Device::DisabledOrCommentItem(item)) continue;
                         const char* type = item[DALHAL_KEYNAME_TYPE].as<const char*>();
                         const bool isBus = strcmp(type, "SPI") == 0 || strcmp(type, "I2C") == 0;
-                        if ((pass == 0) != isBus) continue;
+                        const int itemPass = isBus ? 0 : (strcmp(type, "BootDisplay") == 0 ? 1 : 2);
+                        if (pass != itemPass) continue;
                         const Registry::Item& regItem = Registry::GetItem(SystemRegistry, type);
                         if (regItem.typeName == nullptr || regItem.def->Create_Function == nullptr) continue; // validated, should not happen
                         DeviceCreateContext ctx;

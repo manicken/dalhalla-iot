@@ -36,6 +36,9 @@
               SD_SDMMC and SD_SPI share one instance (registry countGroup "SD"): one card, mounted at /sd
     W5500  Ethernet: "bus": <uid of a SPI item>, "cs", "irq" (optional, else polled), "rst" (optional),
            "mhz", static fallback "ip"/"gateway"/"subnet"/"dns" (used when DHCP gives no address)
+    BootDisplay  an SSD1306 on I2C that shows the boot (DALHAL_BootDisplay.h), temporary: own pins "sda", "scl"
+           ("bus" port, "freq"), or "sys": the uid of an I2C item; "addr" (hex, 3C), "height" 32|64, "onBootEnd"
+           keep|clear|off
 */
 
 #pragma once
@@ -115,6 +118,27 @@ namespace DALHAL {
 
         explicit Sys_W5500(DeviceCreateContext& context);
         bool configured = false;
+    };
+
+    /** the boot display (DALHAL_BootDisplay.h, DALHAL_Sys_BootDisplay.cpp), temporary: its own pins are reserved
+        DYNAMIC while /sys/cfg.json is validated and are free for /hal/cfg.json */
+    class Sys_BootDisplay : public Device {
+    public:
+        static const Registry::DefineBase RegistryDefine;
+        static Device* Create(DeviceCreateContext& context);
+        const Registry::DefineBase* GetRegistryDefine() override { return &RegistryDefine; }
+        void PrintTo(StringBuilderStreamer& sbs) override;
+
+        explicit Sys_BootDisplay(DeviceCreateContext& context);
+        enum class OnBootEnd : uint8_t { Keep, Clear, Off };
+        OnBootEnd onBootEnd = OnBootEnd::Keep;
+        Drivers::I2C_Bus* bus = nullptr;  // the bus it draws on (own or the system's)
+        bool ownsBus = false;             // own pins: closed when the boot ends, the pins become inputs
+        int sda = -1, scl = -1;
+        uint8_t addr = 0x3C;
+        uint8_t height = 64;
+        void* panel = nullptr;            // Adafruit_SSD1306*, nullptr = not started / released
+        bool released = false;
     };
 
     /** the SPI item with this uid (created before its users), nullptr when there is none; ESP-IDF only */

@@ -39,6 +39,33 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-08
+
+### Tillagt
+- Boot-display, steg 2 av systemkonfigurationen (docs/SYSTEM_CONFIG.md "Boot display"): `/sys/cfg.json`-item
+  `BootDisplay`, en SSD1306 på I2C, egna pinnar (`sda`, `scl`, `bus`, `freq`; temporära, reserverade DYNAMIC bara
+  medan filen valideras) eller `sys` (ett `I2C`-item), `addr`, `height` 32|64, `onBootEnd` keep|clear|off (standard
+  keep). Skapas direkt efter bussarna så att den även visar vad SD/W5500 loggar. Den visar "DALHAL booting",
+  "network connecting", IP:n (Up-eventet kommer inne i `Network::Begin`, som väntar upp till 8 s), "loading hal cfg",
+  varje varning/fel som loggas under tiden (ny hake `GlobalLogger.onEntry`) och "hal cfg ok, N devices". Precis innan
+  enheterna i `/hal/cfg.json` skapas (ny hake `DeviceManager::BeforeCreateDevices`) släpper den: Adafruit-objektet
+  tas bort utan att något skickas, den egna porten stängs och pinnarna tri-statas, panelen behåller texten. Med en
+  saknad/ogiltig `/hal/cfg.json` ligger den kvar och visar felen. `DALHAL::BootDisplay::Print` gör inget utan display
+  (och på andra plattformar). pc_sim bygger; ESP-IDF-bygget och hårdvarutestet återstår.
+
+### Bygg och verktyg
+- Upload-skydd mot fel enhet (ett esp32dev-bygge laddades upp till värmepumpsenheten, en WROVER, genom att fel IP
+  valdes): `tools/dalhal_target_check.py` frågar enheten om `system/info` via WebSocket-API:t (en minimal klient,
+  inget paket behövs) före en OTA-upload och vägrar om dess build-env inte är den env som laddas upp, innan något
+  byggs. Meddelandet namnger enheten (env, chip, MAC, version). Anropas av `pio_subproject.py` (rot-envs `idf_*`,
+  `recovery_*`) och av pre-scriptet `pio_target_check.py` i `targets/esp-idf` och `targets/recovery` (direkta
+  körningar). Även en vanlig build kontrolleras när env:en har ett IP som `upload_port` (porten som väljs i VS
+  Codes statusrad ges bara till uploaden). Svarar recovery-updatern (ingen env känd) eller svarar enheten inte alls
+  (offline, 3 s timeout) släpps det igenom med en varning, så ett bygge blockeras aldrig av en enhet som inte nås;
+  en gammal firmware utan build-env vägras. Seriella portar kontrolleras inte. Hoppa över med miljövariabeln
+  `DALHAL_SKIP_TARGET_CHECK=1` (ett kort som flyttas till en annan env med avsikt). Testat mot .29: env esp32dev
+  släpps igenom, esp32wroverIE_F8R8 vägras.
+
 ## 2026-12-06
 
 ### Tillagt

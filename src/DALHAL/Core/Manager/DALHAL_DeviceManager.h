@@ -70,6 +70,9 @@ namespace DALHAL {
         
         // JSON I/O
         static bool ParseJSON(const JsonVariant& jsonArray);
+        /** called when the cfg is valid, right before its devices are created (deviceCount = how many), nullptr =
+            none; the boot display (DALHAL_BootDisplay.h) lets go of its pins here, they may be used by the cfg */
+        static void (*BeforeCreateDevices)(uint32_t deviceCount);
         static bool ReadJSON(const char* path=nullptr); // nullptr resolve to default file
         static void CleanUp();
 

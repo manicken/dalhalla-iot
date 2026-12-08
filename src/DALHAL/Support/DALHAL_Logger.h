@@ -103,6 +103,10 @@ class Logger {
     bool UpdateLastEntryIfEqual(Loglevel lvl, uint32_t err, const __FlashStringHelper* msg, const DALHAL::ZeroCopyString& zcStr, bool codeFlag);
     void setLastEntrySource(const __FlashStringHelper* src);
 
+    /** called with every new (or repeated) entry after it is printed, nullptr = none; used by the boot display
+        (DALHAL_BootDisplay.h) to show the warnings and errors of the boot */
+    void (*onEntry)(const LogEntry& entry) = nullptr;
+
   private:
 #if defined(ESP32) 
     static constexpr size_t LOG_BUFFER_SIZE = 128;

@@ -43,6 +43,18 @@ if "upload" in COMMAND_LINE_TARGETS:
                          " a COM port or an IP for espota), upload refused\n" % env.subst("$PIOENV"))
         env.Exit(1)
     cmd += ["--upload-port", upload_port]
+# OTA (an IP as port): is it the right device (its build env = this env)? Asked before anything is built, for an
+# upload and for a plain build with an IP in upload_port (dalhal_target_check.py; offline = a warning only)
+if upload_port and "clean" not in COMMAND_LINE_TARGETS:
+    sys.path.insert(0, os.path.join(env.subst("$PROJECT_DIR"), "tools"))
+    import dalhal_target_check
+    ok, msg = dalhal_target_check.check(upload_port, target_env,
+                                        "recovery updater" if "recovery" in project.replace("\\", "/") else "firmware")
+    if msg:
+        (sys.stdout if ok else sys.stderr).write(msg + "\n")
+    if not ok:
+        env.Exit(1)
+    os.environ[dalhal_target_check.SKIP_VAR] = "1"  # checked: the sub project does not ask again
 
 print("subproject: " + " ".join(cmd[2:]))
 env.Exit(subprocess.call(cmd))

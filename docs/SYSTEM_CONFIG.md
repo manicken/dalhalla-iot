@@ -68,6 +68,23 @@ Failsafe mode does not read `/sys/cfg.json`, so a bad system config can always b
 - A setting decides otherwise: `"onBootEnd": "keep" | "clear" | "off"`, default `"keep"`.
 - A `/hal/cfg.json` device that uses the same panel initialises it as usual and takes over the content. There is no handover between the two: the panel only shows the last boot message until the device draws.
 
+Implemented (2026-12-08, `DALHAL_Sys_BootDisplay.cpp`, `DALHAL_BootDisplay.h`):
+
+```json
+{ "type": "BootDisplay", "uid": "oled", "sda": 21, "scl": 22 }          // own pins (temporary)
+{ "type": "BootDisplay", "uid": "oled", "sys": "i2c0", "height": 32 }    // on an I2C item of /sys/cfg.json
+```
+
+- What it shows, one line each (21 characters, long text wraps, old lines scroll out): "DALHAL booting", what
+  the SD/W5500 items log, "network connecting", the IP (the network Up event, which comes inside `Network::Begin`, as
+  it waits up to 8 s for the first IP) or "no network yet, keeps trying", "loading hal cfg", every warning (`W`) and
+  error (`E`) logged meanwhile (`GlobalLogger.onEntry`), and "hal cfg ok, N devices".
+- It lets go in `DeviceManager::ParseJSON` when `/hal/cfg.json` is valid, right before its devices are created
+  (`DeviceManager::BeforeCreateDevices`): the Adafruit object is deleted (it sends nothing), the own port is closed.
+- When `/hal/cfg.json` is missing or invalid no devices are created: the display stays and keeps showing the errors,
+  also the later ones, until a valid cfg is loaded (a reload lets it go the same way).
+- `hal/meta/gpio` does not lock its own pins (they are temporary); `syscfg` shows its state.
+
 ## Schema and editor
 
 `/sys/cfg.json` uses the same JsonSchema system as `/hal/cfg.json` (`JsonObjectSchema`, the field types, `HardwarePin`), with its own registry of system types (SD, SPI, I2C, W5500, boot display). That gives:
@@ -96,8 +113,9 @@ A JSON array of items, as `/hal/cfg.json`, validated against `SystemRegistry` wi
 | `SD_SDMMC` | `width` 4 \| 1 (default 4), `pullup` | ESP32 only (the chip with the SDMMC port, fixed pins). 4-bit falls back to 1-bit when D1..D3 are used by another item. Without an SD item the boot autodetect looks for this slot (only when D0 and CMD have pull-ups and the pins are free). |
 | `SD_SPI` | `spi` (uid of a `SPI` item), `cs`, `khz` (default 20000) | ESP-IDF. On a SPI bus, shared with e.g. the W5500, own CS. |
 | `W5500` | `bus` (uid of a `SPI` item), `cs`, `irq` (optional, else polled), `rst` (optional), `mhz` (default 20), static fallback `ip`, `gateway`, `subnet`, `dns` | Needs `DALHAL_NET_W5500_SUPPORT` (on by default on ESP-IDF, `=0` leaves ~45 KB out). The boot waits for the first link with an IP (WiFi or Ethernet, at most 8 s). |
+| `BootDisplay` | own pins: `sda`, `scl`, `bus` (port, default 0), `freq` (default 400000); or `sys` (uid of an `I2C` item); `addr` (hex, default `3C`), `height` 32 \| 64 (default 64, 128 wide), `onBootEnd` `keep` \| `clear` \| `off` (default `keep`) | An SSD1306 that shows the boot (see "Boot display"). Created right after the buses. Own pins are temporary: reserved `DYNAMIC` while the file is validated, the port is closed and the pins tri-stated when the boot ends. |
 
-Instance limits (registry, `Registry::Item` maxCount/countGroup): `SPI` at most as many as the chip has buses (2 on the ESP32, 1 on the C3/C6), `SD_SDMMC` + `SD_SPI` together 1 (group "SD": one card on /sd), `W5500` 1. The firmware refuses a file with more (board defaults), the Config tab reports it and does not add or duplicate beyond the limit.
+Instance limits (registry, `Registry::Item` maxCount/countGroup): `SPI` at most as many as the chip has buses (2 on the ESP32, 1 on the C3/C6), `SD_SDMMC` + `SD_SPI` together 1 (group "SD": one card on /sd), `W5500` 1, `BootDisplay` 1. The firmware refuses a file with more (board defaults), the Config tab reports it and does not add or duplicate beyond the limit.
 
 A reference to a SPI item (`bus` of W5500, `spi` of SD_SPI) is a `StringUID_Path` with `refType` "SPI" and the gui flag `Dropdown`: the Config tab offers the SPI items of the file in a list and reports a uid that is missing or of another type.
 

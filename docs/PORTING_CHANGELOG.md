@@ -39,6 +39,34 @@ This file lists what has been done, one chapter per day, newest first.
 
 ---
 
+## 2026-12-08
+
+### Added
+- Boot display, step 2 of the system config (docs/SYSTEM_CONFIG.md "Boot display"): `/sys/cfg.json` item
+  `BootDisplay`, an SSD1306 on I2C, own pins (`sda`, `scl`, `bus`, `freq`; temporary, reserved DYNAMIC only while the
+  file is validated) or `sys` (an `I2C` item), `addr`, `height` 32|64, `onBootEnd` keep|clear|off (default keep).
+  Created right after the buses so it also shows what SD/W5500 log. It shows "DALHAL booting", "network
+  connecting", the IP (the Up event comes inside `Network::Begin`, which waits up to 8 s), "loading hal cfg", every
+  warning/error logged meanwhile (new `GlobalLogger.onEntry` hook) and "hal cfg ok, N devices". Right before the
+  devices of `/hal/cfg.json` are created (new `DeviceManager::BeforeCreateDevices` hook) it lets go: the Adafruit
+  object is deleted without sending anything, its own port is closed and the pins tri-stated, the panel keeps the
+  text. With a missing/invalid `/hal/cfg.json` it stays and shows the errors. `DALHAL::BootDisplay::Print` is a
+  no-op without one (and on other platforms). pc_sim builds; the ESP-IDF build and the hardware test are pending.
+
+### Build and tooling
+- Upload guard against the wrong device (an esp32dev build was uploaded to the heat pump unit, a WROVER, by
+  choosing the wrong IP): `tools/dalhal_target_check.py` asks the device for `system/info` over the WebSocket API
+  (a minimal client, no package needed) before an OTA upload and refuses it when its build env is not the env being
+  uploaded, before anything is built. The message names the device (env, chip, MAC, version). Called by
+  `pio_subproject.py` (root envs `idf_*`, `recovery_*`) and by the pre-script `pio_target_check.py` of
+  `targets/esp-idf` and `targets/recovery` (direct runs). Also a plain build is checked when the env has an IP as
+  `upload_port` (the port chosen in the VS Code status bar is only given to the upload). The recovery updater
+  answering (no env known) and a device that does not answer at all (offline, 3 s timeout) pass with a warning, so a
+  build is never blocked by an unreachable device; an old firmware without a build env is refused. Serial ports are
+  not checked. Skip with the
+  environment variable `DALHAL_SKIP_TARGET_CHECK=1` (a board that moves to another env on purpose). Tested against
+  .29: env esp32dev passes, esp32wroverIE_F8R8 is refused.
+
 ## 2026-12-06
 
 ### Added

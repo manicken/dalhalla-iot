@@ -35,6 +35,7 @@
 #include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h>
 #include <DALHAL/Core/Types/DALHAL_ZeroCopyString.h>
 #include <DALHAL/Drivers/HearbeatLed.h>
+#include <DALHAL/Devices/System/DALHAL_BootDisplay.h>
 #if defined(DALHAL_PLATFORM_ESP32)
 #include <DALHAL/Drivers/SD/DALHAL_SD_Card.h>
 #include <DALHAL/Devices/System/DALHAL_SystemConfig.h>
@@ -82,7 +83,14 @@ namespace App {
     static void onNetworkEvent(Network::Event event) {
         if (event != Network::Event::Up) {
             Serial.println(F("network/status/down"));
+            DALHAL::BootDisplay::Print("network down");
             return;
+        }
+        {
+            const IPAddress ip = Network::LocalIP();
+            char text[24];
+            snprintf(text, sizeof(text), "IP %u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+            DALHAL::BootDisplay::Print(text);
         }
         DALHAL::WebSocketAPI::setup(); // keeps a running server
         NTP::NTPConnect();
@@ -139,11 +147,15 @@ namespace App {
 
         // WiFi credentials are the ones stored in NVS (shared by the Arduino and ESP-IDF firmware)
         Network::SetEventCallback(onNetworkEvent);
-        Network::Begin();
+        DALHAL::BootDisplay::Print("network connecting");
+        Network::Begin(); // waits for the first IP (at most 8 s), its Up event shows the IP on the boot display
+        if (!Network::IsUp()) DALHAL::BootDisplay::Print("no network yet, keeps trying");
 
         HeartbeatLed::setup();
         Backend::RegisterWebRoutes();
-        DALHAL::begin(); // config, devices, scripts, WebSocket API + frontend on port 80
+        DALHAL::BootDisplay::Print("loading hal cfg");
+        DALHAL::begin(); // config, devices, scripts, WebSocket API + frontend on port 80; the boot display lets
+                         // go right before the devices are created (DeviceManager::BeforeCreateDevices)
 
         Info::PrintHeapInfo();
         Serial.println(F("\r\n!!!!!End of MAIN Setup!!!!!\r\n"));
