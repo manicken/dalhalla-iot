@@ -51,6 +51,19 @@ namespace Drivers { // global, as Drivers::REGO600
     bool UART_Port::PortFree(int port) { return port >= 0 && port < PORT_COUNT && port != CONSOLE_PORT && !portUsed[port]; }
 
     UART_Port* UART_Port::Open(int port, uint8_t rxPin, uint8_t txPin, uint32_t baud) {
+        return Open(port, rxPin, txPin, baud, 0, 0);
+    }
+
+    bool UART_Port::SetBaud(uint32_t newBaud) {
+        if (newBaud == 0 || uart_set_baudrate((uart_port_t)port, newBaud) != ESP_OK) return false;
+        baud = newBaud;
+        return true;
+    }
+
+    UART_Port* UART_Port::Open(int port, uint8_t rxPin, uint8_t txPin, uint32_t baud, size_t rxBufferSize, size_t txBufferSize) {
+        // the driver wants buffers larger than the hardware FIFO (128), a send buffer of 0 = none
+        const int rxSize = (rxBufferSize > (size_t)RX_BUFFER_SIZE) ? (int)rxBufferSize : RX_BUFFER_SIZE;
+        const int txSize = (txBufferSize == 0) ? 0 : (txBufferSize > 256 ? (int)txBufferSize : 256);
         if (port < 0 || port >= PORT_COUNT) {
             GlobalLogger.Error(F("UART port does not exist on this chip: "), std::to_string(port).c_str());
             return nullptr;
@@ -71,7 +84,7 @@ namespace Drivers { // global, as Drivers::REGO600
         cfg.flow_ctrl = UART_HW_FLOWCTRL_DISABLE;
         cfg.source_clk = UART_SCLK_DEFAULT;
 
-        esp_err_t err = uart_driver_install((uart_port_t)port, RX_BUFFER_SIZE, 0, 0, nullptr, 0); // no TX buffer: Write waits for the FIFO
+        esp_err_t err = uart_driver_install((uart_port_t)port, rxSize, txSize, 0, nullptr, 0); // no TX buffer: Write waits for the FIFO
         if (err == ESP_OK) err = uart_param_config((uart_port_t)port, &cfg);
         if (err == ESP_OK) err = uart_set_pin((uart_port_t)port, txPin, rxPin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
         if (err != ESP_OK) {

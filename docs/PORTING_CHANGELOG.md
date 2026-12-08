@@ -51,7 +51,18 @@ This file lists what has been done, one chapter per day, newest first.
   devices of `/hal/cfg.json` are created (new `DeviceManager::BeforeCreateDevices` hook) it lets go: the Adafruit
   object is deleted without sending anything, its own port is closed and the pins tri-stated, the panel keeps the
   text. With a missing/invalid `/hal/cfg.json` it stays and shows the errors. `DALHAL::BootDisplay::Print` is a
-  no-op without one (and on other platforms). pc_sim builds; the ESP-IDF build and the hardware test are pending.
+  no-op without one (and on other platforms). Built and tested on hardware by the user: works.
+- `UART_BRIDGE` (the TCP2UART and WEBSOCKET2UART of TODO.txt in one device, ESP-IDF): a UART port reachable
+  from the network. `{"type":"UART_BRIDGE","uid":"ser","uart":2,"rxpin":32,"txpin":33,"baud":115200,
+  "tcpPort":2323,"ws":true,"maxClients":4}`. Raw TCP on `tcpPort` (0 = off, as ser2net, TCP_NODELAY) and/or a
+  WebSocket `ws://<ip>/uart/<uid>` (one route `/uart/*` on the port 80 server): binary frames are the raw data both
+  ways, text frames are commands answered with JSON (`status`, `baud <n>` until restart/cfg reload, `discard`,
+  `help`). Several clients (TCP + WebSocket, at most `maxClients`): the UART data goes to all, all may send; a TCP
+  client that can not take the data at once loses it (counted, `dropped`). A closed WebSocket session is removed by
+  its session context (`free_ctx`), a cfg reload closes the clients and the port. `Drivers::UART_Port` got
+  `Open(..., rxBufferSize, txBufferSize)` (the bridge: 4 KB / 2 KB, a client write returns at once) and
+  `SetBaud` (ESP-IDF; Arduino returns false). pc_sim builds (the device is ESP-IDF only); ESP-IDF build and
+  hardware test pending.
 
 ### Build and tooling
 - Upload guard against the wrong device (an esp32dev build was uploaded to the heat pump unit, a WROVER, by

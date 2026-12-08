@@ -69,6 +69,12 @@ namespace Drivers { // global, as Drivers::REGO600
 
     bool UART_Port::PortFree(int port) { return port >= 0 && port < SERIAL_COUNT && port != CONSOLE_PORT && !portUsed[port]; }
 
+    UART_Port* UART_Port::Open(int port, uint8_t rxPin, uint8_t txPin, uint32_t baud, size_t, size_t) {
+        return Open(port, rxPin, txPin, baud); // the Serial objects have their own buffers
+    }
+
+    bool UART_Port::SetBaud(uint32_t) { return false; }
+
     UART_Port* UART_Port::Open(int port, uint8_t rxPin, uint8_t txPin, uint32_t baud) {
         if (port < 0 || port >= SERIAL_COUNT) {
             GlobalLogger.Error(F("UART port does not exist on this chip: "), std::to_string(port).c_str());

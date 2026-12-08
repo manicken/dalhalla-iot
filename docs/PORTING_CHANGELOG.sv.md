@@ -51,7 +51,18 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   enheterna i `/hal/cfg.json` skapas (ny hake `DeviceManager::BeforeCreateDevices`) släpper den: Adafruit-objektet
   tas bort utan att något skickas, den egna porten stängs och pinnarna tri-statas, panelen behåller texten. Med en
   saknad/ogiltig `/hal/cfg.json` ligger den kvar och visar felen. `DALHAL::BootDisplay::Print` gör inget utan display
-  (och på andra plattformar). pc_sim bygger; ESP-IDF-bygget och hårdvarutestet återstår.
+  (och på andra plattformar). Byggd och testad på hårdvara av användaren: fungerar.
+- `UART_BRIDGE` (TCP2UART och WEBSOCKET2UART från TODO.txt i en enhet, ESP-IDF): en UART-port som nås från
+  nätverket. `{"type":"UART_BRIDGE","uid":"ser","uart":2,"rxpin":32,"txpin":33,"baud":115200,
+  "tcpPort":2323,"ws":true,"maxClients":4}`. Rå TCP på `tcpPort` (0 = av, som ser2net, TCP_NODELAY) och/eller en
+  WebSocket `ws://<ip>/uart/<uid>` (en route `/uart/*` på port 80-servern): binära ramar är rådata åt båda hållen,
+  textramar är kommandon som besvaras med JSON (`status`, `baud <n>` tills omstart/omladdning av cfg, `discard`,
+  `help`). Flera klienter (TCP + WebSocket, högst `maxClients`): UART-datan går till alla, alla kan skicka; en
+  TCP-klient som inte kan ta emot datan direkt tappar den (räknas, `dropped`). En stängd WebSocket-session tas bort
+  via sin sessionskontext (`free_ctx`), en omladdning av cfg stänger klienterna och porten. `Drivers::UART_Port` fick
+  `Open(..., rxBufferSize, txBufferSize)` (bryggan: 4 KB / 2 KB, en klientskrivning returnerar direkt) och
+  `SetBaud` (ESP-IDF; Arduino returnerar false). pc_sim bygger (enheten är bara ESP-IDF); ESP-IDF-bygget och
+  hårdvarutestet återstår.
 
 ### Bygg och verktyg
 - Upload-skydd mot fel enhet (ett esp32dev-bygge laddades upp till värmepumpsenheten, en WROVER, genom att fel IP

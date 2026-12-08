@@ -68,6 +68,15 @@ namespace Drivers { // global, as Drivers::REGO600
          * ESP8266: the pins are fixed, rx 3 / tx 1, or rx 13 / tx 15 (swapped)
          */
         static UART_Port* Open(int port, uint8_t rxPin, uint8_t txPin, uint32_t baud);
+        /**
+         * as above with the driver buffer sizes (ESP-IDF, bytes, 0 = the defaults): a bigger receive buffer for
+         * slow readers (e.g. a bridge to the network), a send buffer makes Write return at once (without one Write
+         * waits until the bytes are in the hardware FIFO); the Arduino backends ignore them
+         */
+        static UART_Port* Open(int port, uint8_t rxPin, uint8_t txPin, uint32_t baud, size_t rxBufferSize, size_t txBufferSize);
+
+        /** changes the baud rate of the open port; false when the backend can not (Arduino) */
+        bool SetBaud(uint32_t baud);
 
         /** waits until all is sent, closes the port, gives it back, the pins become inputs */
         ~UART_Port();
