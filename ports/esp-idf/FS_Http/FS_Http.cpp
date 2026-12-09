@@ -151,6 +151,24 @@ namespace FS_Http {
         if (!f) return HttpServer::SendText(req, "404 Not Found", "file not found");
         const bool isDir = f.isDirectory();
         f.close();
+        char recursive[4] = "";
+        if (isDir && HttpServer::GetQueryParam(req, "recursive", recursive, sizeof(recursive)) && strcmp(recursive, "1") == 0) {
+            // a folder with its content: as op=format never from a plain GET, only with the MAC digits
+            if (req->method != HTTP_POST && req->method != HTTP_DELETE) {
+                return HttpServer::SendText(req, "405 Method Not Allowed", "recursive=1 needs a POST or DELETE request with &confirm=<the last 6 hex digits of the MAC>");
+            }
+            char confirm[16] = "";
+            HttpServer::GetQueryParam(req, "confirm", confirm, sizeof(confirm));
+            if (!FS_Json::ConfirmOk(confirm)) {
+                return HttpServer::SendText(req, "403 Forbidden", "confirm= must be the last 6 hex digits of the MAC of this device (System Info)");
+            }
+            uint32_t count = 0;
+            const bool all = FS_Json::RemoveRecursive(*fs, path, count);
+            printf("FS_Http: deleted %s with its content (%lu entries)\r\n", path, (unsigned long)count);
+            char text[64];
+            snprintf(text, sizeof(text), all ? "OK, %lu deleted" : "stopped after %lu deleted: one could not be deleted", (unsigned long)count);
+            return HttpServer::SendText(req, all ? "200 OK" : "500 Internal Server Error", text);
+        }
         const bool ok = isDir ? fs->rmdir(path) : fs->remove(path);
         if (!ok) return HttpServer::SendText(req, "500 Internal Server Error", isDir ? "could not delete (folder not empty?)" : "could not delete");
         return HttpServer::SendText(req, "200 OK", "OK");
@@ -177,11 +195,7 @@ namespace FS_Http {
 
     /** the last 6 hex digits of the WiFi STA MAC ("mac" in system/info): the confirmation of op=format and the
      *  device part of the op=raw file name */
-    static void MacSuffix(char (&out)[7]) {
-        uint8_t mac[6] = {};
-        esp_read_mac(mac, ESP_MAC_WIFI_STA);
-        snprintf(out, sizeof(out), "%02X%02X%02X", mac[3], mac[4], mac[5]);
-    }
+    static void MacSuffix(char (&out)[7]) { FS_Json::MacSuffix(out); }
 
     static const esp_partition_t* FsPartition() {
         return esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, LittleFS.partitionLabel());
@@ -222,9 +236,8 @@ namespace FS_Http {
         if (req->method != HTTP_POST) {
             return HttpServer::SendText(req, "405 Method Not Allowed", "op=format needs a POST request with &confirm=<the last 6 hex digits of the MAC>");
         }
-        char confirm[16] = "", suffix[7];
-        MacSuffix(suffix);
-        if (!HttpServer::GetQueryParam(req, "confirm", confirm, sizeof(confirm)) || strcasecmp(confirm, suffix) != 0) {
+        char confirm[16] = "";
+        if (!HttpServer::GetQueryParam(req, "confirm", confirm, sizeof(confirm)) || !FS_Json::ConfirmOk(confirm)) {
             return HttpServer::SendText(req, "403 Forbidden", "confirm= must be the last 6 hex digits of the MAC of this device (System Info)");
         }
         if (FsPartition() == nullptr) return HttpServer::SendText(req, "404 Not Found", "no filesystem partition");

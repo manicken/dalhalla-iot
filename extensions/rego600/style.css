@@ -1,0 +1,12 @@
+/* REGO600 remote control extension (main.js) */
+
+.rego600-page { flex: 1 1 auto; overflow: auto; padding: 12px; min-height: 0; }
+/* the panel keeps its 800x872 pixel layout, main.js scales it to the tab width; the holder takes the scaled size */
+.rego600-holder { position: relative; }
+.rego600-panel { transform-origin: top left; }
+
+/* the LCD of the unit: blue backlight, light pixels (as the real display) */
+.rego600-panel canvas.lcd { background: #62a3ff; display: block; }
+
+.rego600-panel input, .rego600-panel select { width: 120px; font-size: 12px; }
+.rego600-panel label { font-size: 11px; color: #fff; text-shadow: 0 0 2px #000; }

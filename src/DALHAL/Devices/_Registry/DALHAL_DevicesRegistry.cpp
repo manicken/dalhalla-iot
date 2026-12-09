@@ -54,6 +54,7 @@
 #include <DALHAL/Devices/SPI_Master/DALHAL_SPI_Master.h> // ESP32 family (DALHAL_SPI_MASTER_SUPPORT)
 #include <DALHAL/Devices/REGO600/DALHAL_REGO600.h> // Drivers/UART, all backends
 #include <DALHAL/Devices/UART_Bridge/DALHAL_UART_Bridge.h> // ESP-IDF only (DALHAL_DEVICE_UART_BRIDGE)
+#include <DALHAL/Devices/HAN/DALHAL_HAN.h> // the HAN port (P1) of an electricity meter, Drivers/UART, all backends
 
 #include <DALHAL/Devices/Sensors/OneWireTemp/DALHAL_OneWireTemp.h> // Drivers/OneWire, all backends
 
@@ -137,6 +138,9 @@ namespace DALHAL {
 #endif
 #if defined(DALHAL_DEVICE_UART_BRIDGE)
         {"UART_BRIDGE", &UART_Bridge::RegistryDefine}, // the UART over raw TCP and/or WebSocket
+#endif
+#if defined(DALHAL_DEVICE_HAN)
+        {"HAN", &HAN::RegistryDefine}, // electricity meter HAN port (P1), receive only
 #endif
 
         /** ---------------- RF / Communication ---------------- */

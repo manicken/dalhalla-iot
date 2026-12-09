@@ -60,6 +60,10 @@ namespace Drivers { // global, as Drivers::REGO600
         return true;
     }
 
+    bool UART_Port::SetRxInvert(bool invert) {
+        return uart_set_line_inverse((uart_port_t)port, invert ? UART_SIGNAL_RXD_INV : UART_SIGNAL_INV_DISABLE) == ESP_OK;
+    }
+
     UART_Port* UART_Port::Open(int port, uint8_t rxPin, uint8_t txPin, uint32_t baud, size_t rxBufferSize, size_t txBufferSize) {
         // the driver wants buffers larger than the hardware FIFO (128), a send buffer of 0 = none
         const int rxSize = (rxBufferSize > (size_t)RX_BUFFER_SIZE) ? (int)rxBufferSize : RX_BUFFER_SIZE;
@@ -86,7 +90,7 @@ namespace Drivers { // global, as Drivers::REGO600
 
         esp_err_t err = uart_driver_install((uart_port_t)port, rxSize, txSize, 0, nullptr, 0); // no TX buffer: Write waits for the FIFO
         if (err == ESP_OK) err = uart_param_config((uart_port_t)port, &cfg);
-        if (err == ESP_OK) err = uart_set_pin((uart_port_t)port, txPin, rxPin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+        if (err == ESP_OK) err = uart_set_pin((uart_port_t)port, (txPin == NO_PIN) ? UART_PIN_NO_CHANGE : (int)txPin, rxPin, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
         if (err != ESP_OK) {
             if (uart_is_driver_installed((uart_port_t)port)) uart_driver_delete((uart_port_t)port);
             GlobalLogger.Error(F("UART port could not start: "), esp_err_to_name(err));
@@ -100,7 +104,7 @@ namespace Drivers { // global, as Drivers::REGO600
         uart_wait_tx_done((uart_port_t)port, pdMS_TO_TICKS(FLUSH_TIMEOUT_MS));
         uart_driver_delete((uart_port_t)port);
         gpio_reset_pin((gpio_num_t)rxPin);
-        gpio_reset_pin((gpio_num_t)txPin);
+        if (txPin != NO_PIN) gpio_reset_pin((gpio_num_t)txPin);
         portUsed[port] = false;
     }
 

@@ -39,6 +39,56 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-09
+
+### Tillagt
+- `HAN`-enhet: HAN-porten (P1) på en svensk elmätare, bara mottagning.
+  `{"type":"HAN","uid":"han","uart":2,"rxpin":32,"invert":true,"baud":115200,"timeout":60}`. Ny drivrutin
+  `Drivers/HAN/DALHAL_HAN_P1Parser` (ingen heap, byte för byte, radbuffert på 64 tecken, CRC16/ARC över '/'..'!',
+  värdena blir aktuella först med rätt CRC, ett telegram som avbryts av ett nytt '/' räknas som fel). 20 värden som
+  läsfunktioner (primär `power`): `energy energyexp renergy renergyexp power powerexp rpower rpowerexp p1 p1exp p2
+  p2exp p3 p3exp u1 u2 u3 i1 i2 i3` (1-0:1.8.0 ... 71.7.0); ett värde som mätaren inte skickar, eller inget giltigt
+  telegram inom `timeout` s, ger `DataNotReady`. Läs-strängfunktionen ger alla skickade värden som JSON (`%.3f`, så
+  energin behåller sina decimaler) med `valid`, `telegrams`, `crcErrors`, `ageMs`. Ett giltigt telegram är en
+  värdeändring (reactive). `invert` true = optokopplaren direkt mot pinnen (pull-up till 3.3 V), false = via ett
+  inverterande steg (BC547 / 74HC14, skyddar mätarens optokopplare). `Drivers::UART_Port` fick `NO_PIN` (port med
+  bara mottagning, TX-pinnen routas eller rörs inte) och `SetRxInvert` (ESP-IDF `uart_set_line_inverse`; Arduino
+  ESP32/ESP8266 false, loggas; pc_sim true). Parsern testad på PC (CRC-kontrollvärde, skräp före, långa rader, fel
+  CRC, avbrutet telegram); pc_sim bygger och skapar enheten. ESP-IDF-bygget och test mot en mätare återstår.
+
+- GUI-extensions (docs/EXTENSIONS.md): varje katalog i LittleFS `/api/ext/` är en extension, dess `main.js` laddas
+  vid start (`ext-loader.js`) och registrerar sig (`DalhalExt.register({id, title, api, requires, init})`), normalt
+  som en ny flik efter de inbyggda (`#ext-<id>`). Extensionen får `ctx` (send, request, onTag, onLog,
+  onConnect/onDisconnect, devices, addTab, window, modal, loadCss/loadScript, notify) i stället för GUI:ts interna
+  globala variabler. Kataloger som börjar med `_`/`.` hoppas över, laddas aldrig i `/failsafe/`, `?noext` stänger av
+  dem, en extension som kastar fel eller är för ny rapporteras och hoppas över. `tabs.js` fick `addTab`, `main.js`
+  WebSocket-krokar (connect, disconnect, log). Första extensionen `extensions/rego600`: REGO600-frontpanelen från
+  värmepumpsenheten (tidigare en uppsättning `/api/`-overridefiler), nu som flik, skalad till flikens bredd, enheten
+  vald från den körande cfg:n, LCD:n ritad med CharLCDSim från 80c552-sim-projektet (CDN-biblioteket char-lcd är
+  borta). pc_sim svarar på `/fs?op=list` och serverar `/api/`-overrides från sin katalog (extensions kan testas där).
+  Testat i pc_sim med headless Edge (flikar, trasig/för ny/avstängd extension, LCD:n med specialtecknen); inte testat
+  på värmepumpen än.
+- WiFi-knapp i verktygsraden (till vänster om GPIO), öppnar WiFi-fönstret som förut; knappraden i Console-fliken
+  (bara WiFi-knappen låg där) och `registerToolbarButton` är borta.
+
+- Files-fliken: en ändring uppdaterar bara katalogen den skedde i (uppladdning, uppackning, ny fil/katalog,
+  byt namn/flytta, radera) i stället för hela trädet; expanderade kataloger under en omdöpt/raderad katalog följer
+  med. Uppdatera-knappen och ett nytt besök i fliken läser fortfarande hela trädet.
+- Radera en katalog med innehåll: `/fs?op=delete&path=/dir&recursive=1&confirm=<sista 6 hexsiffrorna i MAC>`,
+  bara POST/DELETE (som op=format), båda backends (`FS_Json::RemoveRecursive`, `MacSuffix`, `ConfirmOk`, formateringen
+  på ESP-IDF använder samma kontroll nu). Files-fliken raderar en tom katalog som förut och frågar efter
+  MAC-siffrorna (från system/info) för en katalog med innehåll. Inte byggt för ESP-IDF/Arduino än (bara JS-syntax
+  kontrollerad).
+
+### Rättat
+- `REGO600::PrintTo` avslutade sin `items`-array med `}`: `hal/config/list` var ogiltig JSON med en REGO600.
+
+### Ändrat
+- `UART_BRIDGE` utan `std::string`/`std::vector`: uid är `Device::uid` (ingen egen kopia, WebSocket-sökvägen jämförs
+  som `HAL_UID`), klienterna är fasta arrayer (`DALHAL_UART_BRIDGE_MAX_CLIENTS` 8, även schemats gräns för
+  `maxClients`), bryggorna en länkad lista, textsvaren skrivs i en stackbuffert med `snprintf`. En mottagen
+  WebSocket-ram är en `malloc`/`free`. ESP-IDF-bygget och hårdvarutestet återstår fortfarande.
+
 ## 2026-12-08
 
 ### Tillagt

@@ -31,6 +31,17 @@
 #if defined(DALHAL_PLATFORM_ESP32)
 #include <DALHAL/Drivers/SD/DALHAL_SD_Card.h>
 #endif
+#include <cstdio>
+#include <strings.h>
+#if defined(DALHAL_PLATFORM_ESP32)
+#if __has_include("esp_mac.h")
+#include "esp_mac.h"
+#else
+#include "esp_system.h" // esp_read_mac before IDF 5
+#endif
+#else
+#include <user_interface.h> // wifi_get_macaddr
+#endif
 
 #define FS_JSON_MAX_PATH 128
 
@@ -139,6 +150,89 @@ namespace FS_Json {
 #endif
         out += ']';
         return true;
+    }
+
+    // ---------------- the confirmation and the recursive delete ----------------
+
+    void MacSuffix(char (&out)[7]) {
+        uint8_t mac[6] = {};
+#if defined(DALHAL_PLATFORM_ESP32)
+        esp_read_mac(mac, ESP_MAC_WIFI_STA);
+#else
+        wifi_get_macaddr(STATION_IF, mac);
+#endif
+        snprintf(out, sizeof(out), "%02X%02X%02X", mac[3], mac[4], mac[5]);
+    }
+
+    bool ConfirmOk(const char* confirm) {
+        char suffix[7];
+        MacSuffix(suffix);
+        return confirm != nullptr && strcasecmp(confirm, suffix) == 0;
+    }
+
+    /** p: the path, changed while going down (the children are appended) and restored */
+    static bool RemoveTree(FsType& fs, char (&p)[FS_JSON_MAX_PATH], uint32_t& count) {
+        const size_t len = strlen(p);
+        const bool isRoot = strcmp(p, "/") == 0;
+#if defined(DALHAL_PLATFORM_ESP8266)
+        File f = fs.open(p, "r");
+        const bool isFile = f && !f.isDirectory();
+        f.close();
+        if (isFile) {
+            if (!fs.remove(p)) return false;
+            count++;
+            return true;
+        }
+        for (;;) { // the first entry again after every delete: no listing that changes while it is read
+            Dir dir = fs.openDir(p);
+            if (!dir.next()) break;
+            const String name = dir.fileName();
+            if (len + 1 + name.length() >= sizeof(p)) return false; // too deep
+            snprintf(p + len, sizeof(p) - len, "%s%s", isRoot ? "" : "/", name.c_str());
+            const bool ok = RemoveTree(fs, p, count);
+            p[len] = '\0';
+            if (!ok) return false;
+        }
+#else
+        File d = fs.open(p, "r");
+        if (!d) return false;
+        if (!d.isDirectory()) {
+            d.close();
+            if (!fs.remove(p)) return false;
+            count++;
+            return true;
+        }
+        for (;;) { // the first entry again after every delete: no listing that changes while it is read
+            File f = d.openNextFile();
+            if (!f) break;
+            const char* name = f.name();
+            const char* slash = strrchr(name, '/'); // a full path on some versions
+            if (slash != nullptr) name = slash + 1;
+            if (len + 1 + strlen(name) >= sizeof(p)) { f.close(); d.close(); return false; } // too deep
+            snprintf(p + len, sizeof(p) - len, "%s%s", isRoot ? "" : "/", name);
+            f.close();
+            d.close();
+            const bool ok = RemoveTree(fs, p, count);
+            p[len] = '\0';
+            if (!ok) return false;
+            d = fs.open(p, "r");
+            if (!d) return false;
+        }
+        d.close();
+#endif
+        if (isRoot) return true; // the root stays, only its content goes
+        // ESP8266 LittleFS can drop an empty folder by itself when its last file goes: gone is fine too
+        if (!fs.rmdir(p) && fs.exists(p)) return false;
+        count++;
+        return true;
+    }
+
+    bool RemoveRecursive(FsType& fs, const char* path, uint32_t& count) {
+        count = 0;
+        char p[FS_JSON_MAX_PATH];
+        if (!IsValidPath(path) || strlen(path) >= sizeof(p)) return false;
+        strcpy(p, path);
+        return RemoveTree(fs, p, count);
     }
 }
 

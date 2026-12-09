@@ -157,8 +157,4 @@ customParsers.push((tag, text) => {
     }
     return false;
 });
-registerToolbarButton(
-    "📶 WiFi Setup",
-    () => WifiModal.open(),
-    "open-wifi-modal-btn"
-);
+// opened by the 📶 WiFi button of the toolbar (index.html)

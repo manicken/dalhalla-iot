@@ -32,5 +32,22 @@ function showTab(hash) {
   }
 }
 
+/**
+ * adds a tab after the built in ones (extensions, ext-loader.js): name is the hash (#name), page is an empty
+ * <div id="tab-NAME" class="tab-page">, onShow(page) is called every time the tab is shown (the first time too).
+ * When the page was opened with #name, the tab is shown right away.
+ */
+function addTab(name, { title, tooltip, onShow }) {
+  if (name in TABS) throw new Error(`tab ${name} already exists`);
+  const page = newEl('div', { id: 'tab-' + name, cls: 'tab-page' });
+  page.hidden = true;
+  document.body.append(page);
+  const api = { onShow: () => { if (onShow) onShow(page); } };
+  TABS[name] = { script: null, api: () => api };
+  el('tabs').append(newEl('a', { href: '#' + name, text: title || name, title: tooltip || null, 'data-tab': name }));
+  if (location.hash.slice(1).split('=')[0] === name) showTab(name);
+  return page;
+}
+
 window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
 showTab(location.hash.slice(1));

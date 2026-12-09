@@ -192,6 +192,27 @@
     markSelection();
   }
 
+  /** the tree node of a folder, null when it is not in the tree (a parent is collapsed) */
+  const dirNode = (l) => [...document.querySelectorAll('#fsb-tree .fsb-node.dir')].find((n) => n.dataset.path === l) || null;
+
+  /** lists one folder again after a change in it, instead of the whole tree; open = expand it when it is closed.
+      The usage line is updated too. A folder that is not in the tree is left alone. */
+  async function refreshDir(l, open = false) {
+    if (open) expanded.add(l);
+    const node = dirNode(l);
+    if (node && (open || node.classList.contains('open'))) await expand(node);
+    refreshStatus();
+  }
+
+  /** the expanded folders below from are now below to (rename/move), or gone (to = null) */
+  function moveExpanded(from, to) {
+    for (const p of [...expanded]) {
+      if (p !== from && !p.startsWith(from + '/')) continue;
+      expanded.delete(p);
+      if (to) expanded.add(to + p.slice(from.length));
+    }
+  }
+
   function markSelection() {
     document.querySelectorAll('#fsb-tree .fsb-row').forEach((r) => {
       const p = r.parentElement.dataset.path;
@@ -415,7 +436,7 @@
       try {
         await api('POST', `/fs?op=mkdir&${params(l)}`);
       } catch (e) {
-        if (!e.message.startsWith('409')) { msg(`could not create ${l}: ${e.message}`, true); reloadTree(); return; }
+        if (!e.message.startsWith('409')) { msg(`could not create ${l}: ${e.message}`, true); refreshDir(dir, true); return; }
       }
     }
 
@@ -434,8 +455,7 @@
       }
     }
     msg(`unzipped ${done} files into ${dir}` + (skipped ? `, ${skipped} kept` : '') + (failed ? `, ${failed} failed` : ''), failed > 0);
-    expanded.add(dir);
-    await reloadTree();
+    await refreshDir(dir, true);
   }
 
   /** a .zip from this computer into dir */
@@ -544,8 +564,7 @@
         msg(`uploaded ${l}`);
       } catch (e) { msg(`upload of ${f.name} failed: ${e.message}`, true); break; }
     }
-    expanded.add(dir);
-    reloadTree();
+    refreshDir(dir, true);
   }
 
   async function newFile(dir) {
@@ -557,8 +576,7 @@
       const items = JSON.parse(await api('GET', `/fs?op=list&${params(parent)}`));
       if (items.some((it) => it.name === baseName(l))) { msg(`${l} already exists`, true); return; }
       await api('PUT', fileUrl(l), asBinary(''));
-      expanded.add(parent);
-      await reloadTree();
+      await refreshDir(parent, true);
       openFile(l, 0);
     } catch (e) { msg(`create failed: ${e.message}`, true); }
   }
@@ -569,10 +587,9 @@
     const l = resolve(dir, name);
     try {
       await api('POST', `/fs?op=mkdir&${params(l)}`);
-      expanded.add(parentOf(l));
       msg(`created ${l}`);
     } catch (e) { msg(`mkdir failed: ${e.message}`, true); }
-    reloadTree();
+    refreshDir(parentOf(l), true);
   }
 
   async function rename(l) {
@@ -582,22 +599,47 @@
     const target = resolve(parentOf(l), to);
     try {
       await api('POST', `/fs?op=rename&fs=${q(fs)}&from=${q(path)}&to=${q(split(target).path)}`);
-      if (open && open.path === l) { open.path = target; updateFileBar(); }
-      if (expanded.delete(l)) expanded.add(target);
+      if (open && (open.path === l || open.path.startsWith(l + '/'))) { open.path = target + open.path.slice(l.length); updateFileBar(); }
+      moveExpanded(l, target);
       msg(`renamed to ${target}`);
     } catch (e) { msg(`rename failed: ${e.message}`, true); }
-    reloadTree();
+    await refreshDir(parentOf(l));
+    if (parentOf(target) !== parentOf(l)) await refreshDir(parentOf(target), true);
+  }
+
+  /** "AA:BB:CC:DD:EE:FF" of the device (system/info), the last 6 hex digits confirm a folder delete */
+  async function deviceMac() {
+    try { return String(JSON.parse(await wsRequest('system/info', 'info', 5000)).mac || ''); } catch (e) { return ''; }
   }
 
   async function remove(l, isDir) {
-    if (!confirm(`Delete ${l}${isDir ? ' (folder, must be empty)' : ''}?`)) return;
+    let url = fileUrl(l);
+    if (isDir) {
+      // an empty folder as a file, a folder with content only with the MAC digits (as the format of System Info)
+      let items;
+      try { items = JSON.parse(await api('GET', `/fs?op=list&${params(l)}`)); } catch (e) { msg(`could not list ${l}: ${e.message}`, true); return; }
+      if (items.length === 0) {
+        if (!confirm(`Delete the empty folder ${l}?`)) return;
+      } else {
+        const mac = await deviceMac();
+        const suffix = mac.replace(/:/g, '').slice(-6).toUpperCase();
+        if (!suffix) { msg('delete cancelled: the MAC of the device is unknown (no WebSocket connection?)', true); return; }
+        const files = items.filter((it) => !it.dir).length, dirs = items.length - files;
+        const typed = prompt(`Delete ${l} with EVERYTHING in it (${files} files and ${dirs} folders directly in it, ` +
+          `and all below)?\n\nTo confirm, type the last 6 hex digits of the MAC of this device (${mac}):`);
+        if (typed === null) return;
+        if (typed.trim().toUpperCase() !== suffix) { msg('delete cancelled: the MAC digits do not match', true); return; }
+        url += `&recursive=1&confirm=${q(typed.trim())}`;
+      }
+    } else if (!confirm(`Delete ${l}?`)) return;
     try {
-      await api('DELETE', fileUrl(l));
+      const answer = await api('DELETE', url);
       if (open && (open.path === l || open.path.startsWith(l + '/'))) closeFile();
-      if (curDir === l) setCurDir(parentOf(l));
-      msg(`deleted ${l}`);
+      if (curDir === l || curDir.startsWith(l + '/')) setCurDir(parentOf(l));
+      moveExpanded(l, null);
+      msg(`deleted ${l}` + (answer.startsWith('OK, ') ? ` (${answer.slice(4)})` : ''));
     } catch (e) { msg(`delete failed: ${e.message}`, true); }
-    reloadTree();
+    refreshDir(parentOf(l));
   }
 
   function pickUpload(dir) {

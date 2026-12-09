@@ -1,0 +1,72 @@
+# GUI extensions
+
+An extension adds a tab to the DALHAL GUI without a firmware build. It is a folder in the LittleFS of the device:
+
+```
+/api/ext/<folder>/main.js      required, loaded at start
+/api/ext/<folder>/...          its own files (images, css, more js)
+```
+
+Files in `/api/` are served at `/`, so `/api/ext/rego600/panel.png` is `http://<device>/ext/rego600/panel.png`.
+The GUI (`ext-loader.js`) lists `/api/ext` when it starts and loads every `main.js`, in folder order.
+
+- A folder whose name starts with `_` or `.` is skipped: rename `rego600` to `_rego600` to turn it off.
+- Never loaded in `/failsafe/`, so a broken extension can not lock you out. `?noext` in the URL turns them off for
+  one visit (`http://<device>/?noext`).
+- An extension that throws while loading or in `init` is shown as an error message and skipped. The GUI and the
+  other extensions keep working.
+- `DalhalExt.list()` in the browser console shows what was found and its state.
+
+The sources live in the repo under `extensions/<name>/` (not built into the firmware). To install one, upload the
+files of the folder to `/api/ext/<name>/` with the Files tab.
+
+## main.js
+
+```js
+DalhalExt.register({
+  id: 'rego600',                        // [a-z0-9_-], the tab is #ext-<id>
+  title: 'REGO600',                     // the tab text
+  api: 1,                               // the extension API it is written for
+  requires: { deviceType: 'REGO600' },  // optional: only when the running cfg has such a device
+  async init(ctx) {
+    ctx.addTab({ onShow: (page) => { /* build the page the first time */ } });
+  },
+});
+```
+
+An extension written for a newer API than the GUI has is refused with a message (update the firmware).
+
+## ctx
+
+Use only `ctx` (and the shared GUI classes `ControlPanel`, `AppWindow`, `Modal`, `newEl`, `el`). The rest of the GUI
+may change between firmware versions.
+
+| member | what |
+|---|---|
+| `id`, `base` | the id, the URL folder of the files (`ext/<folder>/`) |
+| `addTab({ tooltip, onShow(page) })` | a tab after the built in ones; `onShow` every time it is shown |
+| `window(options)` | an `AppWindow` (movable, remembers its place) |
+| `modal(options)` | a `Modal` |
+| `send(cmd)` | sends a command, the answer goes to the console log (and to `onTag`) |
+| `request(cmd, tag, timeoutMs)` | Promise of the answer text with that tag, not logged |
+| `onTag(tag, fn(json, text))` | every chunked JSON answer with that tag |
+| `onLog(fn(entry))` | every device message `{ level, source, msg }` |
+| `onConnect(fn)`, `onDisconnect(fn)` | the WebSocket; `onConnect` is called at once when already connected |
+| `devices(type)` | Promise of the running devices (`hal/config/list`), all or of one type |
+| `loadCss(file)`, `loadScript(file)` | files of the extension (`loadScript` returns a Promise) |
+| `notify(msg, type)` | a pop-up message: info, success, warning, error |
+
+## Security
+
+An extension runs with the same rights as the GUI: it can send every command and read and write every file of the
+device. Install only your own extensions or ones you have read.
+
+## pc_sim
+
+The simulated LittleFS is the current directory of the sim. Put an extension in `<cwd>/api/ext/<name>/` and
+open `http://127.0.0.1:82/`. pc_sim answers `/fs?op=list` and serves `/api/` overrides for this.
+
+## Extensions in the repo
+
+- `extensions/rego600`: the front panel of the REGO600 heat pump controller (buttons, encoder, LCD with
+  CharLCDSim from the 80c552-sim project, no external library). Needs a `REGO600` device.

@@ -39,6 +39,55 @@ This file lists what has been done, one chapter per day, newest first.
 
 ---
 
+## 2026-12-09
+
+### Added
+- `HAN` device: the HAN port (P1) of a Swedish electricity meter, receive only.
+  `{"type":"HAN","uid":"han","uart":2,"rxpin":32,"invert":true,"baud":115200,"timeout":60}`. New driver
+  `Drivers/HAN/DALHAL_HAN_P1Parser` (no heap, byte by byte, 64 char line buffer, CRC16/ARC over '/'..'!', the values
+  become current only with a right CRC, a telegram broken off by a new '/' counts as an error). 20 values as read
+  functions (primary `power`): `energy energyexp renergy renergyexp power powerexp rpower rpowerexp p1 p1exp p2
+  p2exp p3 p3exp u1 u2 u3 i1 i2 i3` (1-0:1.8.0 ... 71.7.0); a value the meter does not send, or no valid telegram
+  within `timeout` s, is `DataNotReady`. The read string function gives all sent values as JSON (`%.3f`, so the
+  energy keeps its decimals) with `valid`, `telegrams`, `crcErrors`, `ageMs`. A valid telegram is a value change
+  (reactive). `invert` true = the optocoupler straight to the pin (pull-up to 3.3 V), false = through an inverting
+  stage (BC547 / 74HC14, protects the meter's optocoupler). `Drivers::UART_Port` got `NO_PIN` (receive only port,
+  the TX pin is not routed or touched) and `SetRxInvert` (ESP-IDF `uart_set_line_inverse`; Arduino ESP32/ESP8266
+  false, logged; pc_sim true). Parser tested on the host (CRC check value, garbage before, long lines, wrong CRC,
+  broken telegram); pc_sim builds and creates the device. ESP-IDF build and test on a meter pending.
+
+- GUI extensions (docs/EXTENSIONS.md): every folder in LittleFS `/api/ext/` is an extension, its `main.js` is
+  loaded at start (`ext-loader.js`) and registers itself (`DalhalExt.register({id, title, api, requires, init})`),
+  normally as a new tab after the built in ones (`#ext-<id>`). The extension gets `ctx` (send, request, onTag, onLog,
+  onConnect/onDisconnect, devices, addTab, window, modal, loadCss/loadScript, notify) instead of the internal globals
+  of the GUI. Folders starting with `_`/`.` are skipped, never loaded in `/failsafe/`, `?noext` turns them off, a
+  throwing or too new extension is reported and skipped. `tabs.js` got `addTab`, `main.js` WebSocket hooks
+  (connect, disconnect, log). First extension `extensions/rego600`: the REGO600 front panel of the heat pump unit
+  (before a set of `/api/` override files), now as a tab, scaled to the tab width, the device chosen from the
+  running cfg, the LCD drawn with CharLCDSim of the 80c552-sim project (the CDN char-lcd library is gone).
+  pc_sim answers `/fs?op=list` and serves `/api/` overrides from its directory (extensions can be tested there).
+  Tested in pc_sim with headless Edge (tabs, broken/too new/turned off extensions, the LCD with the special
+  characters); not tested on the heat pump yet.
+- WiFi button in the toolbar (left of GPIO), opens the WiFi window as before; the button row of the Console tab
+  (only the WiFi button was there) and `registerToolbarButton` are gone.
+
+- Files tab: a change updates only the folder it happened in (upload, unzip, new file/folder, rename/move,
+  delete) instead of the whole tree; the expanded folders below a renamed/deleted folder follow. Refresh and a new
+  visit of the tab still read the whole tree.
+- Deleting a folder with its content: `/fs?op=delete&path=/dir&recursive=1&confirm=<last 6 hex digits of the MAC>`,
+  POST/DELETE only (as op=format), both backends (`FS_Json::RemoveRecursive`, `MacSuffix`, `ConfirmOk`, the format
+  of ESP-IDF uses the same check now). The Files tab deletes an empty folder as before and asks for the MAC digits
+  (from system/info) for a folder with content. Not built for ESP-IDF/Arduino yet (only JS syntax checked).
+
+### Fixed
+- `REGO600::PrintTo` ended its `items` array with `}`: `hal/config/list` was invalid JSON with a REGO600.
+
+### Changed
+- `UART_BRIDGE` without `std::string`/`std::vector`: the uid is `Device::uid` (no own copy, the WebSocket path is
+  compared as a `HAL_UID`), the clients are fixed arrays (`DALHAL_UART_BRIDGE_MAX_CLIENTS` 8, also the schema limit of
+  `maxClients`), the bridges a linked list, the text answers are written into a stack buffer with `snprintf`. A
+  received WebSocket frame is one `malloc`/`free`. ESP-IDF build and hardware test still pending.
+
 ## 2026-12-08
 
 ### Added

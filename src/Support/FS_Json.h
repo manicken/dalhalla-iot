@@ -64,6 +64,18 @@ namespace FS_Json {
     /** [{"name":"cfg.json","dir":false,"size":2482},{"name":"api","dir":true,"size":0}]
         false when the path is not a folder */
     bool List(FsType& fs, const char* path, std::string& out);
+
+    /** the last 6 hex digits of the WiFi STA MAC, upper case (as "mac" of system/info): the confirmation of the
+        destructive operations (format, deleting a folder with its content), so a link, a crawler or a request
+        to the wrong device does nothing */
+    void MacSuffix(char (&out)[7]);
+
+    /** true when confirm is the MacSuffix of this device (case does not matter) */
+    bool ConfirmOk(const char* confirm);
+
+    /** deletes path, a folder with everything in it (not the root itself: only its content);
+        count = the files and folders deleted, false at the first one that could not be deleted */
+    bool RemoveRecursive(FsType& fs, const char* path, uint32_t& count);
 }
 
 #endif

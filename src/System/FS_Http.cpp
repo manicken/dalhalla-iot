@@ -154,6 +154,23 @@ namespace FS_Http {
         if (!f) { SendText(request, 404, F("file not found")); return; }
         const bool isDir = f.isDirectory();
         f.close();
+        if (isDir && request->hasParam("recursive") && request->getParam("recursive")->value() == "1") {
+            // a folder with its content: never from a plain GET, only with the MAC digits (as op=format on ESP-IDF)
+            if (request->method() != HTTP_POST && request->method() != HTTP_DELETE) {
+                SendText(request, 405, F("recursive=1 needs a POST or DELETE request with &confirm=<the last 6 hex digits of the MAC>"));
+                return;
+            }
+            if (!request->hasParam("confirm") || !FS_Json::ConfirmOk(request->getParam("confirm")->value().c_str())) {
+                SendText(request, 403, F("confirm= must be the last 6 hex digits of the MAC of this device (System Info)"));
+                return;
+            }
+            uint32_t count = 0;
+            const bool all = FS_Json::RemoveRecursive(*fs, path.c_str(), count);
+            char text[64];
+            snprintf(text, sizeof(text), all ? "OK, %lu deleted" : "stopped after %lu deleted: one could not be deleted", (unsigned long)count);
+            request->send(all ? 200 : 500, FPSTR(TEXT_PLAIN), text);
+            return;
+        }
         const bool ok = isDir ? fs->rmdir(path) : fs->remove(path);
         if (ok) SendText(request, 200, F("OK"));
         else if (isDir) SendText(request, 500, F("could not delete (folder not empty?)"));

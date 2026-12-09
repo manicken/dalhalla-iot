@@ -256,6 +256,8 @@ namespace DALHAL {
             if (ends(".json")) return "application/json";
             if (ends(".svg")) return "image/svg+xml";
             if (ends(".png")) return "image/png";
+            if (ends(".jpg") || ends(".jpeg")) return "image/jpeg";
+            if (ends(".gif")) return "image/gif";
             if (ends(".ico")) return "image/x-icon";
             return "application/octet-stream";
         }
@@ -272,6 +274,62 @@ namespace DALHAL {
                 path.assign(start, end);
             }
             if (path.empty() || path == "/") { path = "/index.html"; }
+
+            // the simulated LittleFS is the current directory (as /hal/cfg.json = ./hal/cfg.json)
+            namespace fs = std::filesystem;
+            const fs::path fsRoot = fs::current_path();
+            if (path.find("..") == std::string::npos) {
+                // /fs?op=list&path=/dir: the folder listing of the device (FS_Json::List), only what the GUI needs
+                // to find extensions (ext-loader.js); the other /fs operations are not simulated
+                if (path == "/fs") {
+                    std::string query;
+                    const char* q = strchr(request, '?');
+                    if (q != nullptr) { const char* qe = q + 1; while (*qe && *qe != ' ' && *qe != '\r' && *qe != '\n') qe++; query.assign(q + 1, qe); }
+                    auto param = [&](const char* name) -> std::string {
+                        const std::string key = std::string(name) + "=";
+                        size_t p = 0;
+                        while ((p = query.find(key, p)) != std::string::npos) {
+                            if (p == 0 || query[p - 1] == '&') {
+                                std::string v = query.substr(p + key.size(), query.find('&', p) - p - key.size());
+                                std::string out; // %XX decoding
+                                for (size_t i = 0; i < v.size(); i++) {
+                                    if (v[i] == '%' && i + 2 < v.size()) { out += (char)strtol(v.substr(i + 1, 2).c_str(), nullptr, 16); i += 2; }
+                                    else out += (v[i] == '+') ? ' ' : v[i];
+                                }
+                                return out;
+                            }
+                            p += key.size();
+                        }
+                        return "";
+                    };
+                    const std::string dirPath = param("path");
+                    std::error_code ec;
+                    const fs::path dir = fsRoot / fs::path(dirPath.empty() ? "" : dirPath.substr(dirPath[0] == '/' ? 1 : 0));
+                    if (param("op") != "list" || dirPath.find("..") != std::string::npos || !fs::is_directory(dir, ec)) {
+                        const char* msg = "not found (pc_sim: only /fs?op=list)";
+                        sendHttpResponse(clientSocket, "404 Not Found", "text/plain", (const uint8_t*)msg, strlen(msg), false);
+                        return;
+                    }
+                    std::string json = "[";
+                    for (const auto& e : fs::directory_iterator(dir, ec)) {
+                        if (json.size() > 1) json += ",";
+                        const bool isDir = e.is_directory(ec);
+                        json += "{\"name\":\"" + e.path().filename().string() + "\",\"dir\":" + (isDir ? "true" : "false");
+                        if (!isDir) json += ",\"size\":" + std::to_string((unsigned long long)e.file_size(ec));
+                        json += "}";
+                    }
+                    json += "]";
+                    sendHttpResponse(clientSocket, "200 OK", "application/json", (const uint8_t*)json.data(), json.size(), false);
+                    return;
+                }
+                // a file in LittleFS /api/ overrides the built in frontend, as on the devices (extensions: /api/ext/..)
+                std::ifstream f(fsRoot / fs::path("api" + path), std::ios::binary);
+                if (f) {
+                    std::string body((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                    sendHttpResponse(clientSocket, "200 OK", mimeOf(path), (const uint8_t*)body.data(), body.size(), false);
+                    return;
+                }
+            }
 
             // live mode: the file straight from the www directory on disk (edit + F5, no rebuild), also new files that
             // are not embedded yet; the embedded files below when it is not there (or --www=embedded)

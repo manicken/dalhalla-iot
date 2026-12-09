@@ -44,16 +44,21 @@
 #if defined(DALHAL_BACKEND_ESPIDF)
 
 #define DALHAL_DEVICE_UART_BRIDGE
+#define DALHAL_UART_BRIDGE_MAX_CLIENTS 8 // TCP + WebSocket together, the upper limit of maxClients
 
-#include <string>
-#include <vector>
+#include <cstddef>
+#include <cstdint>
 #include <DALHAL/Core/Types/DALHAL_Device.h>
 #include <DALHAL/Core/Types/DALHAL_Registry.h>
 #include <DALHAL/Drivers/UART/DALHAL_UART_Port.h>
 
 namespace DALHAL {
 
+    namespace JsonSchema { namespace UART_Bridge { struct Extractors; } } // forward declaration
+
     class UART_Bridge : public Device {
+        friend struct JsonSchema::UART_Bridge::Extractors; // the cfg extractor sets the private fields
+
     public:
         static const Registry::DefineBase RegistryDefine;
         static Device* Create(DeviceCreateContext& context);
@@ -66,28 +71,39 @@ namespace DALHAL {
         void PrintTo(StringBuilderStreamer& sbs) override;
 
         // ---- used by the WebSocket handler (httpd task), under the bridge lock (DALHAL_UART_Bridge.cpp) ----
+        UART_Bridge* next = nullptr; // the list of the bridges (DALHAL_UART_Bridge.cpp)
         Drivers::UART_Port* uart = nullptr;
-        std::string uidStr;
         bool wsEnabled = true;
         uint8_t maxClients = 4;
-        std::vector<int> wsClients;  // the socket fds of the WebSocket clients
-        std::vector<int> tcpClients; // the sockets of the TCP clients
+        uint8_t wsCount = 0;
+        uint8_t tcpCount = 0;
+        int wsFds[DALHAL_UART_BRIDGE_MAX_CLIENTS];  // the socket fds of the WebSocket clients (wsCount used)
+        int tcpFds[DALHAL_UART_BRIDGE_MAX_CLIENTS]; // the sockets of the TCP clients (tcpCount used)
         uint32_t toUart = 0;  // bytes from the clients to the UART
         uint32_t toNet = 0;   // bytes from the UART to the clients (counted once, not per client)
         uint32_t dropped = 0; // bytes a client could not take
         uint16_t tcpPort = 0;
-        size_t ClientCount() const { return wsClients.size() + tcpClients.size(); }
-        /** the answer of a text command (JSON) */
-        std::string Command(const std::string& cmd);
-        std::string StatusJson() const;
+        uint32_t ClientCount() const { return (uint32_t)wsCount + tcpCount; }
+        /** a text command (cmd is changed: trimmed), the answer (JSON) is written to out; returns its length */
+        size_t Command(char* cmd, size_t len, char* out, size_t outSize);
+        size_t StatusJson(char* out, size_t outSize) const;
+        /** the uid as a C string (out: at least HAL_UID::Size + 1) */
+        void UidCStr(char* out) const;
 
     private:
+        // from the cfg (DALHAL_UART_Bridge_JSON_Schema.cpp)
+        uint8_t uartPort = 0;
+        uint8_t rxPin = 0;
+        uint8_t txPin = 0;
         uint32_t cfgBaud = 115200;
+
         int listenSock = -1;
+        /** opens the UART port and the TCP port, registers the bridge (WebSocket route) */
+        void start();
         void tcpAccept();
         void tcpReceive();
         void uartToClients();
-        void closeTcp(size_t index);
+        void closeTcp(uint32_t index);
     };
 }
 

@@ -24,6 +24,8 @@ set(DALHAL_SRC_DIRS
     src/DALHAL/Drivers/REGO600
     src/DALHAL/Drivers/UART
     src/DALHAL/Devices/UART_Bridge
+    src/DALHAL/Devices/HAN
+    src/DALHAL/Drivers/HAN
     src/DALHAL/Devices/Sensors/OneWireTemp
     src/DALHAL/Drivers/OneWire
     src/DALHAL/Devices/Sensors/DHT

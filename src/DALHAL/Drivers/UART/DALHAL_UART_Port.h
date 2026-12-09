@@ -57,6 +57,9 @@ namespace Drivers { // global, as Drivers::REGO600
      */
     class UART_Port {
     public:
+        /** as txPin: a receive only port (no TX pin is routed or touched) */
+        static constexpr uint8_t NO_PIN = 0xFF;
+
         /** how many UART ports this chip/backend has (the console port included) */
         static int PortCount();
         /** is the port free (not opened, not the console) */
@@ -77,6 +80,9 @@ namespace Drivers { // global, as Drivers::REGO600
 
         /** changes the baud rate of the open port; false when the backend can not (Arduino) */
         bool SetBaud(uint32_t baud);
+        /** inverts the received signal (idle low, e.g. an open collector optocoupler straight to the pin);
+            false when the backend can not (Arduino ESP32/ESP8266), pc_sim: true (nothing to invert) */
+        bool SetRxInvert(bool invert);
 
         /** waits until all is sent, closes the port, gives it back, the pins become inputs */
         ~UART_Port();

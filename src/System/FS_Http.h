@@ -30,6 +30,8 @@
     /fs?op=get&fs=&path=/dir/name       download (also GET without op; a folder gives its listing)
     /fs?op=put&fs=&path=/dir/name       upload, PUT or POST only (also without op), the body is the file content
     /fs?op=delete&fs=&path=/dir/name    delete a file or an empty folder (also DELETE without op)
+    /fs?op=delete&path=/dir&recursive=1&confirm=A1B2C3   a folder with its content, POST/DELETE only,
+                                        confirm = the last 6 hex digits of the MAC (as op=format)
     /fs?op=mkdir&fs=&path=/dir          create a folder
     /fs?op=rename&fs=&from=..&to=..     rename/move within one filesystem
   Everything but the upload works from the address bar of a browser, e.g. to rename a broken /api/ override.

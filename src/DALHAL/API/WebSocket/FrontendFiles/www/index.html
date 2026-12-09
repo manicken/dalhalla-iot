@@ -29,6 +29,7 @@
       <a href="#transfer" data-tab="transfer">Import/Export</a>
       <a href="#info" data-tab="info" title="build (date/time, git), chip, partition, heap, uptime">System Info</a>
     </nav>
+    <button id="wifi-btn" class="tb-win-btn" onclick="WifiModal.open()" title="WiFi settings: scan, choose a network, send and restart">📶 WiFi</button>
     <button id="gpiolist-btn" class="tb-win-btn" onclick="PinoutWindow.toggleList()" title="the GPIOs of this chip: what each pin can do and who uses it (a window that stays open on every tab)">📋 GPIO</button>
     <button id="pinout-btn" class="tb-win-btn" onclick="PinoutWindow.toggleBoard()" title="the board drawn with the live state of every pin, or a pinout picture (a window that stays open on every tab)">📌 Pinout</button>
     <button id="theme-toggle" onclick="toggleTheme()">🌙 dark</button>
@@ -43,9 +44,6 @@
 
 <!-- ── Tab: Console ── -->
 <div id="tab-console" class="tab-page">
-  <div id="console-toolbar">
-    <div class="btn-row" id="extensions_toolbar"></div>
-  </div>
   <div id="btn-container"></div>
 
   <div id="main">
@@ -263,5 +261,6 @@
 <script src="pinout.js"></script>
 <script src="control-panel.js"></script>
 <script src="tabs.js"></script>
+<script src="ext-loader.js"></script>
 </body>
 </html>

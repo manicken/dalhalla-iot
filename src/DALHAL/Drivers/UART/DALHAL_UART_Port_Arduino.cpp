@@ -75,6 +75,12 @@ namespace Drivers { // global, as Drivers::REGO600
 
     bool UART_Port::SetBaud(uint32_t) { return false; }
 
+#if defined(DALHAL_BACKEND_PC)
+    bool UART_Port::SetRxInvert(bool) { return true; } // the stub has no signal levels
+#else
+    bool UART_Port::SetRxInvert(bool invert) { return !invert; }
+#endif
+
     UART_Port* UART_Port::Open(int port, uint8_t rxPin, uint8_t txPin, uint32_t baud) {
         if (port < 0 || port >= SERIAL_COUNT) {
             GlobalLogger.Error(F("UART port does not exist on this chip: "), std::to_string(port).c_str());
@@ -92,7 +98,7 @@ namespace Drivers { // global, as Drivers::REGO600
 #if defined(DALHAL_BACKEND_PC)
         s->begin((int)baud);
 #elif defined(ESP32)
-        s->begin(baud, SERIAL_8N1, rxPin, txPin);
+        s->begin(baud, SERIAL_8N1, rxPin, (txPin == NO_PIN) ? -1 : (int8_t)txPin);
 #elif defined(ESP8266)
         bool swapped = (rxPin == 13 && txPin == 15);
         if (!swapped && !(rxPin == 3 && txPin == 1)) {
@@ -113,7 +119,7 @@ namespace Drivers { // global, as Drivers::REGO600
         s->flush();
         s->end(); // frees the UART and its pins
         pinMode(rxPin, INPUT);
-        pinMode(txPin, INPUT);
+        if (txPin != NO_PIN) pinMode(txPin, INPUT);
         portUsed[port] = false;
     }
 

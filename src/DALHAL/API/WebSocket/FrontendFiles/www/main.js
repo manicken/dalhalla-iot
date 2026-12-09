@@ -11,7 +11,12 @@ let ws;
 const RECONNECT_MS = 2000;
 let chunks = [];
 const decoder = new TextDecoder('utf-8');
-const customParsers = [];
+const customParsers = []; // (tag, text) => true when it took a chunked json answer (wifi-config.js, extensions)
+// listeners of extensions (ext-loader.js): connect(), disconnect(), log(entry) of a device message
+const wsHooks = { connect: [], disconnect: [], log: [] };
+function wsRunHooks(name, arg) {
+  for (const fn of [...wsHooks[name]]) { try { fn(arg); } catch (e) { console.error(e); } } // a copy: a hook may remove itself
+}
 
 // ── wsRequest: a command whose answer is wanted by code (e.g. a tab), not shown in the console log ──
 // The device answers only the client that asked, every chunked answer has a tag (BlockStreamer),
@@ -59,6 +64,7 @@ function connect() {
     setWsStatus(true, `Connected to ws://${location_host}/ws`);
     logText('Connected\n');
     wsSend('help');
+    wsRunHooks('connect');
   };
 
   ws.onmessage = (evt) => {
@@ -96,6 +102,7 @@ function connect() {
           }
         } else if (jsonData.type === 'log') {
           logEvent(jsonData); // a device message (WebSocketEvent): level, source, msg
+          wsRunHooks('log', jsonData);
         } else {
           if (jsonData.error && jsonData.cmd &&
               wsDeliver((w) => w.cmd === jsonData.cmd, (w) => w.reject(new Error(`${jsonData.error}: ${jsonData.cmd}`)))) return;
@@ -112,6 +119,7 @@ function connect() {
   ws.onclose = () => {
     for (const w of wsWaiters.splice(0)) { clearTimeout(w.timer); w.reject(new Error('WebSocket closed')); }
     setWsStatus(false, `Disconnected — reconnecting in ${RECONNECT_MS/1000}s…`);
+    wsRunHooks('disconnect');
     logText('Disconnected, reconnecting…\n');
     setTimeout(connect, RECONNECT_MS);
   };
@@ -165,14 +173,6 @@ function renderAutoButtons(tree, container, wsSend) {
         onclick: () => wsSend(btn.path),
       }))));
   }
-}
-
-const ext_toolbar = el("extensions_toolbar");
-
-function registerToolbarButton(text, onclick, id = "") {
-    const btn = newEl('button', { text, id: id || null, onclick });
-    ext_toolbar.append(btn);
-    return btn;
 }
 
 document.addEventListener("DOMContentLoaded", () => {

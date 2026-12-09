@@ -14,14 +14,6 @@
 .tab-page { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; }
 .tab-page[hidden] { display: none; }
 
-#console-toolbar {
-  flex: 0 0 auto;
-  padding: 8px 12px;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border);
-}
-#console-toolbar .btn-row:empty { display: none; }
-#console-toolbar:has(.btn-row:empty) { display: none; }
 
 
 /* ── Files tab, FSBrowser style: fixed tree left, editor/preview right ── */

@@ -530,7 +530,7 @@ namespace DALHAL {
 
             sbs.write_json_object_end();
         }
-        sbs.write_json_object_end();
+        sbs.write_json_array_end(); // the items array (was object_end: invalid JSON in hal/config/list)
     }
 
     DeviceFindResult REGO600::findDevice(UIDPath& path, Device*& outDevice) {
