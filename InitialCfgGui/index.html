@@ -24,7 +24,7 @@
       </button>
     </div>
   </div>
-    <button id="send">Send Wi-Fi Config (and restart device)</button>
+    <button id="send">Send Wi-Fi config</button>
   </div>
 
   <pre id="log" style="flex:1 1 auto; overflow-y:auto; background:#f0f0f0; padding:1em; margin:0;"></pre>
@@ -97,46 +97,70 @@ async function connect() {
     readLoop();
 }
 
+// a log line of the device (ESP-IDF "I (123) tag: ..." or "[WiFiMgr] ..."), may come in the middle of an answer
+function isLogLine(line) {
+    return /^[EWIDV] \(\d+\) /.test(line) || /^\[[A-Za-z]/.test(line);
+}
+
+// the answer of wifi/scan: [{ssid (base64url), ch, freq, rssi, encryption}, ...]
+function showScan(list) {
+    ssidSelect.innerHTML = "";
+    list.sort((a, b) => b.rssi - a.rssi);
+    for (const ap of list) {
+        const option = document.createElement("option");
+        option.value = ap.ssid; // keep the base64 value for sending back
+        let name;
+        try { name = b64urlDecode(ap.ssid); } catch (e) { name = ap.ssid; }
+        option.textContent = `${name || "(hidden)"} (ch ${ap.ch}, ${ap.rssi} dBm, ${ap.encryption})`;
+        ssidSelect.appendChild(option);
+    }
+    log(`-- ${list.length} networks found`);
+}
+
+// Answers come as BlockStreamer blocks, one line each:
+//   {"type":"start_chunked"}  <data, one or more lines>  {"type":"end_chunked","tag":"wifi/scan","dataType":"json"}
+// The data lines are joined as they are (the device ends every chunk with \r\n, it is no part of the data).
 async function readLoop() {
-    let inScan = false;
-    let buffer = ""; // holds incomplete line chunks
+    let buffer = "";  // holds incomplete line chunks
+    let block = null; // the data lines of the running block
 
     while (true) {
         const { value, done } = await reader.read();
         if (done) break;
         if (!value) continue;
 
-        buffer += value; // append new chunk
+        buffer += value;
 
         let index;
         while ((index = buffer.indexOf('\n')) >= 0) {
-            let line = buffer.slice(0, index).trim();
-            buffer = buffer.slice(index + 1); // remove processed line
+            const line = buffer.slice(0, index).replace(/\r$/, "");
+            buffer = buffer.slice(index + 1);
+            if (!line.trim()) continue;
 
-            if (!line) continue;
-            log("<< " + line);
-
-            if (line === "wifi/scanstart") {
-                inScan = true;
-                ssidSelect.innerHTML = "";
+            // the markers anywhere in the line: a log line without its line end (e.g. cut by a restart) can come
+            // right before them, that text is only logged
+            const startAt = line.indexOf('{"type":"start_chunked"');
+            if (startAt >= 0) {
+                if (startAt > 0) log("<< " + line.slice(0, startAt));
+                block = [];
+                continue;
             }
-			else if (line === "wifi/scanend") {
-                inScan = false;
-            } 
-			else if (inScan && line.startsWith("wifi/ssid/")) {
-				const payload = line.substring("wifi/ssid/".length);
-				const parts = payload.split(':'); 
-				const ssidDecoded = b64urlDecode(parts[0]);
-				const ch = parts[1];
-				const freq = parts[2];
-				const rssi = parts[3];
-				const enc = parts[4];
-
-				const option = document.createElement("option");
-				option.value = parts[0]; // keep base64 value for sending back
-				option.textContent = `${ssidDecoded} (${ch}, ${freq}MHz, ${rssi}dBm, ${enc})`;
-				ssidSelect.appendChild(option);
-			}
+            const endAt = line.indexOf('{"type":"end_chunked"');
+            if (endAt >= 0) {
+                if (endAt > 0 && block) block.push(line.slice(0, endAt)); // the last data without its line end
+                let head = {};
+                try { head = JSON.parse(line.slice(endAt)); } catch (e) { /* not a footer */ }
+                const data = block ? block.join("") : "";
+                block = null;
+                if (head.tag === "wifi/scan") {
+                    try { showScan(JSON.parse(data)); } catch (e) { log("!! scan answer not readable: " + e.message); }
+                } else {
+                    log("<< [" + (head.tag || "?") + "] " + data);
+                }
+                continue;
+            }
+            if (block && !isLogLine(line)) { block.push(line); continue; }
+            log("<< " + line);
         }
     }
 }
@@ -145,7 +169,7 @@ async function readLoop() {
 async function scan() {
     ssidSelect.innerHTML = "";
     await writer.write("wifi/scan\n");
-    log(">> wifi/scan");
+    log(">> wifi/scan (takes a few seconds)");
 }
 
 async function sendWifi() {

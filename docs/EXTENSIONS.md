@@ -36,6 +36,10 @@ DalhalExt.register({
 
 An extension written for a newer API than the GUI has is refused with a message (update the firmware).
 
+`requires` is set by the extension itself, the loader only checks it. When it is not met, `init` is not called:
+the extension still gets its tab, greyed out, and the page says why (e.g. "the running cfg has no REGO600
+device. Add one in Config, then reload the page."). Leave `requires` out for an extension that always starts.
+
 ## ctx
 
 Use only `ctx` (and the shared GUI classes `ControlPanel`, `AppWindow`, `Modal`, `newEl`, `el`). The rest of the GUI
@@ -56,6 +60,8 @@ may change between firmware versions.
 | `loadCss(file)`, `loadScript(file)` | files of the extension (`loadScript` returns a Promise) |
 | `notify(msg, type)` | a pop-up message: info, success, warning, error |
 
+`onTag`, `onLog`, `onConnect` and `onDisconnect` return a function that removes the listener again.
+
 ## Security
 
 An extension runs with the same rights as the GUI: it can send every command and read and write every file of the
@@ -70,3 +76,10 @@ open `http://127.0.0.1:82/`. pc_sim answers `/fs?op=list` and serves `/api/` ove
 
 - `extensions/rego600`: the front panel of the REGO600 heat pump controller (buttons, encoder, LCD with
   CharLCDSim from the 80c552-sim project, no external library). Needs a `REGO600` device.
+- `extensions/script`: runtime JavaScript against the API, e.g. to test a `UART_BRIDGE` without an external
+  program. Scripts are kept in `/api/ext/script/scripts/` (select, new, save, save as). A script is the body of
+  an async function and gets `api` (cmd, send, request, read, write, devices, onTag, onLog, `ws(path)` for an
+  own WebSocket such as `/uart/<uid>`, fs read/write/list), `log`, `hex`, `text`, `bytes`, `sleep` and the
+  timer functions; see the top of its `main.js`. Run with Ctrl+Enter, save with Ctrl+S. A script with open
+  sockets, timers or listeners runs until Stop, which closes them all. Examples: `scripts/api-example.js`,
+  `scripts/uart-bridge.js`.

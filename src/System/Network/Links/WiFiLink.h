@@ -28,9 +28,11 @@
 #include <Arduino.h>
 #include <IPAddress.h>
 
+// The access points are named <prefix><last 6 hex digits of the MAC>, e.g. DALHAL-App-Failsafe-F0D474: the same
+// digits as the recovery's access point (DALHAL-Recovery-F0D474) and the confirm token of format/delete.
 // normal mode: credentials config portal AP, used when STA cannot connect (WiFiConnectionManager)
-#ifndef DALHAL_WIFI_PORTAL_AP_SSID
-#define DALHAL_WIFI_PORTAL_AP_SSID "DALHAL-Failsafe"
+#ifndef DALHAL_WIFI_PORTAL_AP_SSID_PREFIX
+#define DALHAL_WIFI_PORTAL_AP_SSID_PREFIX "DALHAL-App-Failsafe-"
 #endif
 #ifndef DALHAL_WIFI_PORTAL_AP_PASS
 #define DALHAL_WIFI_PORTAL_AP_PASS ""
@@ -46,8 +48,8 @@
 #endif
 
 // failsafe mode (after crash): AP is always started as a way in, in addition to STA
-#ifndef DALHAL_FAILSAFE_AP_SSID
-#define DALHAL_FAILSAFE_AP_SSID "Failsafe-Device"
+#ifndef DALHAL_FAILSAFE_AP_SSID_PREFIX
+#define DALHAL_FAILSAFE_AP_SSID_PREFIX "DALHAL-App-Crashed-"
 #endif
 #ifndef DALHAL_FAILSAFE_AP_PASS
 #define DALHAL_FAILSAFE_AP_PASS "12345678"

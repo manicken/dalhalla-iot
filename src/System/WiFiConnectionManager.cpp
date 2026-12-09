@@ -6,6 +6,20 @@
 #elif defined(ESP32)
 #include <WiFi.h>
 #endif
+#if defined(DALHAL_PLATFORM_ESP32)
+#include <System/RecoveryUpdater.h>
+#endif
+
+/** the access point: also a way in, so a new firmware is confirmed here as on network up (App.cpp). Without it a
+    device without WiFi settings (a new one) never confirms and every restart (power, saving the WiFi settings)
+    rolls back to the recovery updater. */
+static void StartSoftAP(const char* ssid, const char* password) {
+    WiFi.mode(WIFI_AP);
+    WiFi.softAP(ssid, password);
+#if defined(DALHAL_PLATFORM_ESP32)
+    RecoveryUpdater::ConfirmApp();
+#endif
+}
 // ============================================================================
 // STATIC MEMBER INITIALIZATION
 // ============================================================================
@@ -140,8 +154,7 @@ void WiFiConnectionManager::handleSTAConnecting() {
         emitEvent(Event::STA_CONNECT_FAILED, "Connection timeout");
         Serial.print(F("[WiFiMgr] STA connection failed after")); Serial.print(STA_TIMEOUT); Serial.println(F("ms → Starting AP"));
         
-        WiFi.mode(WIFI_AP);
-        WiFi.softAP(apSSID, apPassword);
+        StartSoftAP(apSSID, apPassword);
         
         transitionToState(State::AP_RUNNING);
         nextReconnectAttempt = millis() + AP_TIMEOUT; // Wait before first reconnect
@@ -372,8 +385,7 @@ void WiFiConnectionManager::forceAPMode() {
     if (currentState != State::AP_RUNNING) {
         Serial.println(F("[WiFiMgr] Force AP mode"));
         WiFi.disconnect(false);
-        WiFi.mode(WIFI_AP);
-        WiFi.softAP(apSSID, apPassword);
+        StartSoftAP(apSSID, apPassword);
         transitionToState(State::AP_RUNNING);
         nextReconnectAttempt = millis() + AP_TIMEOUT;
     }

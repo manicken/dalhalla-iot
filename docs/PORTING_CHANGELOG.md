@@ -34,10 +34,33 @@ This file lists what has been done, one chapter per day, newest first.
 | ESP8266 (Arduino) | `pio run -e esp12e` |
 | PC simulation | `pio run -e pc_sim`, for gdb `pio run -e pc_sim_debug`, or CMake in `pc_simulation/` |
 | ESP32 on plain ESP-IDF | `pio run -d targets/esp-idf` |
-| ESP32-C6 on plain ESP-IDF | `pio run -d targets/esp-idf -e waveshare_esp32c6_zero` |
+| ESP32-C6 on plain ESP-IDF | `pio run -d targets/esp-idf -e waveshare_esp32c6_zero_4mb` (or `_8mb`) |
 | ESP32-C3 on plain ESP-IDF | `pio run -d targets/esp-idf -e seeed_xiao_esp32c3` / `-e waveshare_esp32c3_zero` |
 
 ---
+
+## 2026-12-10
+
+### Added
+
+- Documentation of DALHAL as a whole: [GETTING_STARTED](GETTING_STARTED.md) (first flash, Wi-Fi, the GUI tab by tab,
+  first device and script), [ARCHITECTURE](ARCHITECTURE.md) (boot, device tree, registry and schema, reactive events,
+  script engine, command API, network, recovery, memory), [CONFIGURATION](CONFIGURATION.md) (`/hal/cfg.json`, device
+  types, Home Assistant, scheduler), [SCRIPTING](SCRIPTING.md), [API](API.md) (command tree, WebSocket/serial
+  frames, HTTP routes) and [COMPARISON](COMPARISON.md) (Tasmota, ESPEasy, ESPHome).
+
+### Changed
+
+- Scripts: a failed `hal/scripts/reload` keeps the scripts loaded before running, in their running state (before,
+  all scripts stopped until the error was fixed). A `hal/config/reload` that replaces the devices removes the old
+  scripts first (they point to the old devices), so they are not kept then. An empty `list.txt` now removes the
+  loaded scripts (before they kept running, also with replaced devices). Tested in pc_sim.
+- `hal/scripts/unload` implemented (was TODO): stops and removes all scripts.
+- `help/type/<TYPE>` implemented (was TODO): functions with help text, events and item types of one device type,
+  also types in sub registries (I2C devices, Home Assistant entities); `help/type` alone lists the types. `help/@`
+  removed: the help of a device is `?<path>` in the commands themselves (`hal/read/value/?hum`).
+- Root README rewritten: it described the old Arduino/WiFiManager/FSBrowser setup and the WebSocket on port 82.
+  Now an overview with features, boards, quick start (full image, InitialCfgGui, GUI) and a documentation index.
 
 ## 2026-12-09
 
@@ -70,6 +93,56 @@ This file lists what has been done, one chapter per day, newest first.
   characters); not tested on the heat pump yet.
 - WiFi button in the toolbar (left of GPIO), opens the WiFi window as before; the button row of the Console tab
   (only the WiFi button was there) and `registerToolbarButton` are gone.
+- Script extension (`extensions/script`): runtime JavaScript in the GUI against the API (commands, values,
+  device log, own WebSockets such as `/uart/<uid>`, files), scripts saved in `/api/ext/script/scripts/`, Stop
+  closes the sockets, timers and listeners of the script. The ctx listeners of an extension now return an
+  unsubscribe function, and `ext-loader.js` also starts when it is loaded after the page. Tested on esp32dev
+  (example script, Stop, save, syntax error) with the extension uploaded only; the new `ext-loader.js` is in
+  the firmware at the next build. UART_BRIDGE tested from a script against a USB serial adapter, the messages
+  get through (tests the extension and the bridge at the same time).
+- An extension whose `requires` is not met (e.g. rego600 without a REGO600 device) gets a greyed out tab with
+  the reason at the top of its page, before it got no tab at all and it was not clear why. Tested on esp32dev.
+- ESP32-C6-Zero 8 MB: the board is sold under one name with an ESP32-C6FH4 (4 MB) or an ESP32-C6FH8 (8 MB, a
+  unit from Electrokit had it, the shop pictures show FH4). New env `waveshare_esp32c6_zero_8mb` (DALHAL and
+  recovery, root `idf_`/`recovery_` envs, `sdkconfig.defaults.8mb`, the 8 MB recovery table); the 4 MB env is
+  renamed `waveshare_esp32c6_zero_4mb` (no unit runs the old name). The recovery updater and espota refuse an app image built for more
+  flash than the chip has (image header vs JEDEC size) at the first block. Pinout guesses the C6-Zero for both
+  envs. The 4 MB env is renamed `waveshare_esp32c6_zero_4mb`, no unit ran the old name.
+- Full image for the first flash: root envs `full_<board>` for all six boards (`tools/pio_full_image.py`). They
+  build recovery and DALHAL and merge bootloader + partition table + empty otadata + recovery + DALHAL into
+  `dist/dalhal-full-<board>.bin` (+ `.txt`: contents, flash size, git, the esptool line), offsets and flash settings
+  from the builds (`flasher_args.json`, the partition table, both tables must be equal). Upload writes it at 0x0
+  over serial (an IP is refused), no erase: WiFi and LittleFS stay; the empty otadata starts the recovery, which
+  starts DALHAL at once. Also for flashing without PlatformIO (esptool or a web flasher). The ELF store of
+  `pio_save_elf.py` moved to `tools/dalhal_save_elf.py` so the full upload saves both ELFs. `dist/` is in
+  .gitignore. Built for all boards and the image checked byte by byte against the builds.
+  The upload first stopped on `upload_speed` (PlatformIO type checks the default `""`): defaults are None now.
+- New firmware rolled back on a new device: DALHAL confirmed a new image only on network up (STA/Ethernet IP).
+  A device without WiFi settings runs its access point, never confirmed, and the next restart (power, saving the
+  WiFi settings) went back to the recovery (otadata state ABORTED, seen on the ESP32-C6). The access point start
+  (`WiFiConnectionManager`, both places) confirms too now. The recovery's access point: at once when it has no
+  WiFi settings and no Ethernet, else after 20 s without an address (was 60 s in every case).
+  The ESP32-C6-Zero in question: esptool says `ESP32-C6FH4` (eFuse) but the flash answers 8 MB (0x20/0x4017).
+- Access point names with the device: `DALHAL-App-Failsafe-<MAC6>` (no WiFi connection, was `DALHAL-Failsafe`),
+  `DALHAL-App-Crashed-<MAC6>` (failsafe mode after a crash, was `Failsafe-Device`), `DALHAL-Recovery-<MAC6>`.
+  MAC6 = the last 6 hex digits of the STA MAC in all three (the recovery used the softAP MAC, one higher), the
+  same as the format/delete confirm token. The defines are `..._AP_SSID_PREFIX` now.
+- InitialCfgGui (WiFi over the USB cable, the primary way for a new device): the scan answer is a BlockStreamer
+  block for a while (`start_chunked`, JSON, `end_chunked` tag `wifi/scan`), the page still waited for the old
+  `wifi/scanstart`/`wifi/ssid/...` lines and showed no networks. It reads the blocks now (data over several lines,
+  ESP-IDF log lines in between skipped), tested in Node with such a stream. ESP32-C3/C6: commands over the built in
+  USB port did not reach DALHAL (ESP-IDF reads stdin only from the primary console UART0, USB-Serial/JTAG is the
+  secondary one and output only): `Serial` of the ESP-IDF port also reads its receive FIFO (polled, no driver).
+  The `.txt` of a full image names InitialCfgGui as the next step. Not built yet.
+- Full image upload erased the WiFi settings: the merged file covers the gaps between the parts with 0xFF, and NVS
+  (0x9000) lies between the partition table and otadata. The upload writes the parts one by one now (NVS is not
+  touched); the one file in `dist/` still erases NVS (a new device), its `.txt` and the docs say so now.
+- Recovery: WiFi settings over the serial port (`rc_serial.cpp`), the same commands and answers as DALHAL
+  (`wifi/scan` as a BlockStreamer block, `wifi/set_b64/<ssid>:<pass>`), from UART0 and on the C3/C6 from the
+  USB-Serial/JTAG port: InitialCfgGui works with both, there is always a way in to set the WiFi. The scan runs
+  before the answer is printed (no WiFi log line inside it) and pauses the STA reconnect. base64url tested on the
+  PC (the same encoding as DALHAL's scan). InitialCfgGui finds the block markers anywhere in a line (a log line
+  cut by a restart came right before `start_chunked` on the C6). Not built yet.
 
 - Files tab: a change updates only the folder it happened in (upload, unzip, new file/folder, rename/move,
   delete) instead of the whole tree; the expanded folders below a renamed/deleted folder follow. Refresh and a new
@@ -77,7 +150,7 @@ This file lists what has been done, one chapter per day, newest first.
 - Deleting a folder with its content: `/fs?op=delete&path=/dir&recursive=1&confirm=<last 6 hex digits of the MAC>`,
   POST/DELETE only (as op=format), both backends (`FS_Json::RemoveRecursive`, `MacSuffix`, `ConfirmOk`, the format
   of ESP-IDF uses the same check now). The Files tab deletes an empty folder as before and asks for the MAC digits
-  (from system/info) for a folder with content. Not built for ESP-IDF/Arduino yet (only JS syntax checked).
+  (from system/info) for a folder with content. Built and tested on esp32dev (ESP-IDF); the Arduino variant is not built.
 
 ### Fixed
 - `REGO600::PrintTo` ended its `items` array with `}`: `hal/config/list` was invalid JSON with a REGO600.

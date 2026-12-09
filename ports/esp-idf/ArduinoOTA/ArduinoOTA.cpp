@@ -36,6 +36,8 @@
 #include "lwip/sockets.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
+#include "esp_flash.h"
+#include "esp_app_format.h"
 #include "esp_random.h"
 #include "esp_rom_md5.h"
 #include "esp_system.h"
@@ -213,6 +215,20 @@ void ArduinoOTAClass::runUpdate(uint32_t hostIp) {
         int r = client.read(buf, want);
         if (r <= 0) continue;
 
+        // an app built for more flash than the chip has (e.g. an 8 MB env on a 4 MB ESP32-C6FH4) would not boot:
+        // refused at the first block (flash size = high nibble of byte 3 of the image header)
+        if (cmd == U_FLASH && received == 0 && (size_t)r >= sizeof(esp_image_header_t) && buf[0] == ESP_IMAGE_HEADER_MAGIC &&
+            (buf[3] >> 4) < ESP_IMAGE_FLASH_SIZE_MAX) {
+            const uint32_t imageFlash = (1024u * 1024u) << (buf[3] >> 4);
+            uint32_t chipFlash = 0;
+            if (esp_flash_get_physical_size(nullptr, &chipFlash) == ESP_OK && chipFlash >= 1024u * 1024u && imageFlash > chipFlash) {
+                printf("OTA: the image is built for %lu MB flash, this chip has %lu MB (wrong env?)\r\n",
+                       (unsigned long)(imageFlash >> 20), (unsigned long)(chipFlash >> 20));
+                esp_ota_abort(ota);
+                error(OTA_BEGIN_ERROR, "Begin Failed (image built for more flash than the chip has)");
+                return;
+            }
+        }
         esp_err_t err = (cmd == U_FLASH) ? esp_ota_write(ota, buf, (size_t)r)
                                          : esp_partition_write(part, received, buf, (size_t)r);
         if (err != ESP_OK) {

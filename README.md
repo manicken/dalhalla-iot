@@ -1,212 +1,118 @@
-# Dalhalla-IoT – Modular IoT Framework
+# DALHAL (Dalhalla IoT)
+
+**DALHAL** is a firmware for ESP32 microcontrollers in home automation. The hardware a device has, and what it does,
+are described in a JSON file on the device and in small scripts, not in the firmware. So one firmware fits many
+devices. A device is changed from the browser while it runs: no compiler, no reflashing, often no restart.
+
+- **HAL** = Hardware Abstraction Layer (pins, buses, drivers)
+- **DAL** = Device Abstraction Layer (named devices that scripts, the GUI and Home Assistant use)
+
+```text
+ /hal/cfg.json  ──►  device tree  ◄──  scripts (/scripts/*.txt)
+ (what is there)     temps:a:b         (what happens: on temps:a:b@ValueChange then ... endon)
+                         ▲
+                         │  one command language: hal/read/value/temps:a:b
+        ┌────────────────┼──────────────────┬──────────────────┐
+     web GUI         serial port       Home Assistant       scheduler
+   (WebSocket)     (USB / UART)          (MQTT)           (/schedule)
+```
+
+## Features
+
+- **Runtime configuration.** `/hal/cfg.json` is a tree of devices: 1-Wire temperature groups, DHT, digital in/out,
+  buttons, ADC, PWM servos, latching relays, WS2812 LEDs, I2C (SSD1306, PCF8574), 433 MHz transmitters, REGO600 heat
+  pump interface, HAN port (electricity meter), UART bridge (TCP/WebSocket to serial), ThingSpeak, Home Assistant
+  (MQTT discovery). The config is validated before it is used (pins, conflicts, fields) and reloaded without a
+  restart.
+- **Script engine.** Event driven rules (`on <device>@<event> then … endon`) with expressions, `if/elseif/else`, and
+  device functions. Scripts are validated and pre-tokenised when they load, so a bad script never runs.
+- **Web GUI** built into the firmware: console, file manager, form based config editor with schema validation and a
+  GPIO/pinout view, script editor, system config, import/export, system info, Wi-Fi setup, and GUI extensions
+  (e.g. a REGO600 panel), all over one WebSocket.
+- **The same command API** over WebSocket, serial port, scheduler and scripts.
+- **Safe updates.** A small recovery updater sits in its own flash partition. A new firmware that does not come up
+  rolls back on its own, and a crash loop starts a failsafe mode with an access point and OTA.
+- **Ethernet** (W5500) as well as Wi-Fi, set in `/sys/cfg.json`.
+- **PC simulation.** The whole runtime builds for Windows/Linux (`pc_sim`), for debugging with gdb.
+
+## Supported hardware
+
+| Board | Flash | Build env |
+|---|---|---|
+| ESP32 DevKit (ESP32-WROOM) | 4 MB | `esp32dev` |
+| ESP32-WROVER-IE | 8 MB + PSRAM | `esp32wroverIE_F8R8` |
+| Seeed XIAO ESP32-C3 | 4 MB | `seeed_xiao_esp32c3` |
+| Waveshare ESP32-C3-Zero | 4 MB | `waveshare_esp32c3_zero` |
+| Waveshare ESP32-C6-Zero | 4 MB or 8 MB | `waveshare_esp32c6_zero_4mb` / `_8mb` |
+
+ESP32-C6-Zero boards are sold with either 4 MB or 8 MB flash. Read the marking on the chip: `FH4` = 4 MB,
+`FH8` = 8 MB, and pick the env that matches.
+
+ESP8266 (`esp01_1m`, `esp07`, `esp12e`) still builds, as a reduced feature set for existing small devices (smart
+plugs). New features target the ESP32 family.
+
+## Quick start
+
+1. **Flash once over USB.** Build `full_<board>` in PlatformIO (root `platformio.ini`) and run *Upload*. It writes
+   the bootloader, the recovery updater and DALHAL. A single file to give others is written to
+   `dist/dalhal-full-<board>.bin`, with a `.txt` that shows the esptool command. Details:
+   [targets/recovery/README.md](targets/recovery/README.md).
+2. **Set up Wi-Fi over the cable.** Open [InitialCfgGui](InitialCfgGui/README.md) in Chrome or Edge, connect to the
+   serial port, scan, and send the network name and password. No access point needed.
+   Without a cable: the device opens the access point `DALHAL-App-Failsafe-<MAC>` when it has no network.
+3. **Open the device in the browser:** `http://<device-ip>/`.
+4. **Add devices** in the *Config* tab, save, and they run. Write rules in the *Scripts* tab.
+
+Later updates go over the network: PlatformIO upload of `idf_<board>` with the device IP as upload port (espota), or
+the update button in the *System Info* tab, which restarts into the recovery updater and its upload page at
+`http://<device-ip>/`.
+
+## Documentation
+
+| Document | Content |
+|---|---|
+| [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) | first flash, Wi-Fi, the GUI tab by tab, first device and script |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | how DALHAL works as a whole: boot, device tree, events, script engine, API, network, recovery |
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | `/hal/cfg.json` format, device types, UIDs, Home Assistant, scheduler |
+| [docs/SCRIPTING.md](docs/SCRIPTING.md) | script language reference |
+| [docs/API.md](docs/API.md) | the command tree, WebSocket and serial protocol, BlockStreamer frames |
+| [docs/COMPARISON.md](docs/COMPARISON.md) | DALHAL compared with Tasmota, ESPEasy and ESPHome |
+| [docs/SYSTEM_CONFIG.md](docs/SYSTEM_CONFIG.md) | `/sys/cfg.json`: SD card, buses, W5500, boot display |
+| [docs/EXTENSIONS.md](docs/EXTENSIONS.md) | writing GUI extensions |
+| [docs/PLATFORM_CONTRACT.md](docs/PLATFORM_CONTRACT.md) | what a platform port must provide |
+| [targets/esp-idf/README.md](targets/esp-idf/README.md) | building on ESP-IDF, core dumps |
+| [targets/recovery/README.md](targets/recovery/README.md) | recovery updater, full images, OTA migration |
+| [InitialCfgGui/README.md](InitialCfgGui/README.md) | Wi-Fi setup over USB serial |
+| [docs/PORTING_CHANGELOG.md](docs/PORTING_CHANGELOG.md) | change log ([svenska](docs/PORTING_CHANGELOG.sv.md)) |
+
+## Repository layout
+
+| Path | Content |
+|---|---|
+| `src/DALHAL/` | the framework: core, devices, drivers, script engine, API, web frontend (`API/WebSocket/FrontendFiles/www`) |
+| `src/System/` | network (Wi-Fi, W5500), HTTP server, OTA, recovery link, platform layer |
+| `src/App/` | the application: boot order, network events, scheduler functions |
+| `src/Scheduler/` | time based jobs (`/schedule/list.json`) |
+| `ports/esp-idf/` | Arduino-like API on plain ESP-IDF (the ESP32 backend) |
+| `targets/esp-idf/`, `targets/recovery/` | ESP-IDF projects for DALHAL and the recovery updater |
+| `pc_simulation/` | PC build, example `hal/cfg.json` and scripts |
+| `extensions/` | GUI extensions (REGO600, script, …) |
+| `InitialCfgGui/` | browser tool for Wi-Fi setup over serial |
+| `tools/` | build scripts (full images, ELF archive, target checks) |
 
-## Updates
+## Building
 
+All builds are PlatformIO envs in the root `platformio.ini`:
 
+- `idf_<board>`: DALHAL on ESP-IDF
+- `recovery_<board>`: the recovery updater
+- `full_<board>`: both, plus the bootloader and partition table, as one image
+- `pc_sim`, `pc_sim_debug`: the PC simulation
 
-## Overview
+## License
 
-This is an **IoT framework** primarily targeting **ESP8266** and **ESP32** microcontrollers.  
-However, the framework itself is **not bound to any specific hardware** — most of the development was actually done on **Windows (MinGW)** and later **Linux**, to take advantage of advanced debugging tools that helped isolate a **Heisenbug**.
+GPLv3, see [LICENSE](LICENSE). The device registries (root and I2C) are MIT licensed, so third party devices can be
+added without the GPL applying to them.
 
-Future candidates for porting include **Raspberry Pi Pico** and **Teensy**.
-
-Currently, the project uses the **Arduino framework** as a base, 
-but there’s essentially nothing preventing it from running **fully standalone**, 
-apart from needing to provide custom drivers.
-
-The **WiFiManager library** is used to easily flash multiple devices with firmware and register them on a network.  
-This part may later evolve into something more like **Tasmota** or **ESPEasy**, simplifying device initialization.
-
----
-
-## Key Features
-
-- **Modular and lightweight architecture** 
-- **HAL/DAL configuration via JSON**, mapped to an internal tree structure.
-- Devices can be added/removed **without firmware rebuild** or even restarting the system.
-- Unified **device abstraction layer** — each device has a unique **UID** (8-character ASCII, mapped internally to `uint64_t` for fast access).
-- All devices derive from a common `Device` base class with virtual functions.
-- Optional **Device Capabilities interface** planned to auto-generate documentation for each device in the GUI.
-
----
-
-## JSON Configuration
-
-Configuration is hierarchical (tree-based), supporting both **physical** and **logical/virtual** devices.
-
-- Address paths use `:` (colon) as a separator — safe for HTTP URLs.
-- Example:  
-  `root:1wire:sensor1:temp`
-
-### Example: 1-Wire Bus Groups
-
-- Multiple 1-Wire buses can be grouped.
-- Supports synchronized measurements across sensors:
-  - Send `start measure` to all devices.
-  - Wait defined interval.
-  - Read all values simultaneously.
-- Supports `refreshTime` per group or per individual device.
-
----
-
-## Core Data Types
-
-### `HALValue`
-A generic type handling integers, unsigned integers, and floats consistently, simplifying read/write/compare logic.
-
-### `ZeroCopyString`
-A custom lightweight string type (similar to `std::string_view`) with additional utility:
-- `SplitOffHead(char delimiter)` – substring extraction without copying.
-- Direct numeric conversion (`int32`, `uint32`, `float`).
-- Hex values (`0x` prefix) auto-detected.
-- Used extensively to minimize heap fragmentation.
-
----
-
-## Script Engine
-
-Inspired by **ESPEasy Rules**, with plans for **event-driven execution** (not yet fully implemented, it's in a beta stage).
-
-Scripts interact with devices via their UIDs, as defined in the JSON configuration.
-
-**Syntax Highlights:**
-- Conditionals (`if`, `then`, `elseif`, `else`, `endif`)
-- Event blocks (`on`, `endon`) — planned.
-- Newlines normalized to `\n`
-- Supports `//` and `/* ... */` comments.
-- Identifiers may include letters, digits, `_ : #`
-- Numbers recognized automatically (`int`, `float`, hex).
-
-**Example reserved keywords:**  
-`if, then, do, elseif, else, endif, on, endon`
-
-**Virtual devices** act as internal variables for flexible data handling.
-
----
-
-## File Handling & Configuration Reload
-
-- **Web-based file management** via FSBrowser for editing config and scripts.
-- `CommandExecutor` (`DALHAL_CommandExecutor.cpp`) handles:
-  - Config/script reload
-  - Device commands
-  - External access via Serial/WebSocket
-
-### Websocket (port 82)/Serial(UART) API
-Please note that the old REST API has been deprecated because its synchronous structure is incompatible with AsyncWebServer. In the future, it might be possible to make it work using the standard synchronous WebServer.
-
-However the new Websocket API is accessed on <deviceIP>:82/ws but <deviceIP>:82 provides a simple built in GUI for basic needs
-
-| Endpoint | Description |
-|-----------|-------------|
-| `hal/reloadcfg` | Reload HAL configuration |
-| `hal/scripts/reload` | Reload scripts |
-| `hal/scripts/start` | Start script execution |
-| `hal/scripts/stop` | Stop scripts |
-| `hal/getAvailableGPIOs` | List GPIOs |
-| `hal/printDevices` | Print all devices |
-| `hal/printLog` | Show system log |
-| `hal/exec/<device_uid>` | Execute command on device |
-| `hal/read/<type>/<device_uid>/<cmd>` | Read from device |
-| `hal/write/<type>/<device_uid>/<value>` | Write to device |
-| `system/info` | Get System Info |
-| `system/reset` or `system/restart` | Execute a system restart |
-| `ver` | gets build version, is not currently not updated regulary as the software is still in major development |
-| `help` | Show the whole command tree |
-
-**Types:** `bool`, `uint`, `float`, `string`, `json`  
-**Device-specific commands:** e.g. read `temp` from DHT sensor.
-
-### Windows Environment
-Uses a **command loop thread** to dispatch commands to the `CommandExecutor`.
-
----
-
-## Architecture Details
-
-### Timers
-
-Uses a modified version of **TimeAlarms**, supporting:
-- Individual parameter sets per alarm.
-- Safe parameter casting using `OnTickExtParameters` base class.
-
-> https://github.com/manicken/TimeAlarms
-
----
-
-## Memory Optimization and Heap Management
-
-### JSON Loading Process
-1. File read into `const char*` buffer (for zero-copy parsing via ArduinoJSON).
-2. JSON document created with 1.5× file size buffer.
-3. Validation ensures all mandatory fields exist.
-4. Valid entries counted, marked, and loaded into an internal device array.
-5. Deallocation of buffer and JSON document.
-
-Although pointer arrays help reduce fragmentation, complete deallocation leaves large gaps (“holes”).  
-A potential future solution is to convert configuration into **BSON** to allow direct loading without reallocation.
-
-### Script Loading
-- All active scripts validated sequentially.
-- Only valid scripts loaded into memory for execution.
-- Comments stripped before memory allocation.
-- Validated scripts compiled into optimized, pre-tokenized structures for fast runtime execution.
-
----
-
-## Example Files
-
-- **HAL config example:**  
-  [hal_cfg.json](https://github.com/manicken/dalhalla-io/blob/main/hal_cfg.json)
-- **TimerAlarms config example:**  
-  [template.json](https://github.com/manicken/dalhalla-io/blob/main/template.json)
-- **Script example:**  
-  [script1.txt](https://github.com/manicken/dalhalla-io/blob/main/script1.txt)
-
----
-
-## Webbased WiFi configurator
-
-[Available here](https://github.com/manicken/dalhalla-iot/tree/main/InitialCfgGui)
-
-- Introduces a HTML + JavaScript tool as an alternative to the AP-based web portal.
-- Works in Chromium-based browsers (Edge, Opera, Chrome, etc.).
-- Enables configuration of Wi-Fi settings and credentials via USB-serial connection, without needing to connect to the device's AP.
-- **Log output:** displays messages printed by the device in real-time.
-- **Command input:** allows sending commands directly to the device.
-
-
-
-This provides a more flexible option for local setup and testing.
-
-## Licensing
-
-The project currently uses **GPLv3**, to ensure it remains **fully open-source**.  
-However, device registries for `root` and `i2c` are under **MIT license**, allowing third-party device extensions without forced disclosure.
-
-Open for discussion whether the entire project should remain GPLv3 or switch fully to MIT.
-
----
-
-## Future Plans
-
-- Full event-driven script execution (beta state)
-- MQTT and WebSocket(implemented) command sources.
-- More advanced web UI for configuration and file management.
-- Optional BSON configuration storage to eliminate heap fragmentation.
-- Extended device capability introspection and GUI auto-documentation (is in a beta stage).
-
----
-
-## Purpose
-
-> The main goal is to provide a **flexible architecture for IoT devices**,  
-> where configuration and logic can be changed **without recompilation**.
-
-**dependencies**<br>
-special version of TimeAlarms<br>
-that can have any amount of alarms (up to 255)<br>
-and also can use parameters when calling handler functions<br>
-note. this dependency is included in platformio.ini and is automatically installed<br>
-https://github.com/manicken/TimeAlarms <br>
+Uses a modified [TimeAlarms](https://github.com/manicken/TimeAlarms) (any number of alarms, parameters to the
+handlers), installed by PlatformIO.

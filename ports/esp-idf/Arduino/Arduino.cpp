@@ -25,6 +25,10 @@
 
 #include <cstdio>
 #include "driver/gpio.h"
+#include "sdkconfig.h"
+#if CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG
+#include "hal/usb_serial_jtag_ll.h"
+#endif
 
 // ---------------- GPIO ----------------
 
@@ -68,7 +72,19 @@ void ConsoleSerial::flush() {
 int ConsoleSerial::peek() {
     if (peeked < 0) {
         int c = fgetc(stdin); // the console VFS is non blocking, EOF when nothing is received
-        if (c == EOF) { clearerr(stdin); return -1; }
+        if (c == EOF) {
+            clearerr(stdin);
+            c = -1;
+#if CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG
+            // C3/C6: stdin is only the primary console (UART0), the USB-Serial/JTAG secondary console is output only
+            // in ESP-IDF. Its receive FIFO is read here, so commands also work over the built in USB port (e.g.
+            // InitialCfgGui with Web Serial). Polled, no driver: the console output keeps its own path. A full
+            // FIFO is no loss, USB holds the host back until there is room.
+            uint8_t b;
+            if (usb_serial_jtag_ll_rxfifo_data_available() && usb_serial_jtag_ll_read_rxfifo(&b, 1) == 1) c = b;
+#endif
+        }
+        if (c < 0) return -1;
         peeked = c;
     }
     return peeked;

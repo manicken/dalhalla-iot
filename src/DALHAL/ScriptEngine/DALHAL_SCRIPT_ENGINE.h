@@ -32,9 +32,15 @@ namespace DALHAL {
         /** should be run before using LoadAllActiveScripts */
         bool ValidateAllActiveScripts(ScriptsToLoad& scriptsToLoad);
         /** begins with validating all scripts
-         * and if all pass then it begins to load in the structures
+         * and if all pass then it begins to load in the structures;
+         * if any fails, the scripts loaded before are kept and keep their running state
+         * (the caller must call UnloadAllScripts first when the devices they use are gone, see hal/config/reload)
          */
         bool ValidateAndLoadAllActiveScripts();
+        /** stops and deletes all loaded scripts; needed when the devices they use are replaced (the scripts hold
+         * pointers to them), before the scripts can run again. The destructors do not touch the devices, so it
+         * can be done after the devices are deleted */
+        void UnloadAllScripts();
         /** only parses one script file of the scripts folder (fileName without folder, e.g. "script1.txt"),
          * the errors go to the log; the loaded scripts and their running state are not touched,
          * so it can be used to check a script before it is activated (e.g. by the frontend script editor) */

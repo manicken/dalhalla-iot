@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <cstring>
 #include "esp_app_desc.h"
+#include "esp_flash.h"
 #include "esp_ota_ops.h"
 #include "esp_partition.h"
 #include "esp_system.h"
@@ -81,9 +82,28 @@ namespace Update {
         return true;
     }
 
+    /** an app image built for more flash than the chip has (e.g. an 8 MB env on a 4 MB ESP32-C6FH4) would not
+     *  boot: refused at its first block. The size is the high nibble of byte 3 of the image header. */
+    static bool ImageFitsChip(const uint8_t* data, size_t len) {
+        if (len < sizeof(esp_image_header_t) || data[0] != ESP_IMAGE_HEADER_MAGIC) return true; // End() checks the image
+        const uint32_t spiSize = data[3] >> 4;
+        if (spiSize >= ESP_IMAGE_FLASH_SIZE_MAX) return true;
+        const uint32_t imageFlash = (1024u * 1024u) << spiSize;
+        uint32_t chipFlash = 0;
+        if (esp_flash_get_physical_size(nullptr, &chipFlash) != ESP_OK || chipFlash < 1024u * 1024u) return true; // unknown
+        if (imageFlash <= chipFlash) return true;
+        printf("recovery: the image is built for %lu MB flash, this chip has %lu MB (wrong env?)\r\n",
+               (unsigned long)(imageFlash >> 20), (unsigned long)(chipFlash >> 20));
+        return false;
+    }
+
     bool Write(const uint8_t* data, size_t len) {
         if (!busy) return Fail("not started");
         Touch();
+        if (target == Target::App && written == 0 && !ImageFitsChip(data, len)) {
+            Abort();
+            return Fail("the image is built for more flash than this chip has (wrong env, check the chip marking)");
+        }
         if (written + len > part->size) { Abort(); return Fail("image larger than the partition"); }
         // the filesystem target is erased in Begin, the app 64 KB ahead (block erase, the partition is 64 KB aligned)
         while (target == Target::App && written + len > erasedTo) {

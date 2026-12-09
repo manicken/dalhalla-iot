@@ -22,10 +22,12 @@
 */
 
 // The network of the recovery: WiFi STA with the credentials esp_wifi stored, W5500 Ethernet when configured,
-// and an access point "DALHAL-Recovery-xxxxxx" (WPA2, 12345678) when no link has an address after 60 s.
+// and an access point "DALHAL-Recovery-xxxxxx" (WPA2, 12345678): at once without WiFi settings and Ethernet,
+// else when no link has an address after 20 s.
 #pragma once
 
 #include <cstdint>
+#include "esp_wifi_types.h"
 
 namespace Recovery {
 namespace Net {
@@ -36,5 +38,7 @@ namespace Net {
     bool HasIP();
     /** saves new STA settings (in the NVS place DALHAL reads them from) and connects with them */
     bool SetWiFi(const char* ssid, const char* pass);
+    /** scans for networks (blocking, a few seconds), at most max records into out; the count, -1 on an error */
+    int Scan(wifi_ap_record_t* out, uint16_t max);
 }
 }

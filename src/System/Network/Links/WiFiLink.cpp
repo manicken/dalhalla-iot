@@ -32,9 +32,24 @@
 #endif
 
 #include <System/WiFiConnectionManager.h>
+#include <System/Platform/Platform.h> // DALHAL_PLATFORM_*
+#include <cstdio>
+#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266)
+#include <Support/FS_Json.h> // MacSuffix
+#endif
 
 namespace Network {
 namespace WiFiLink {
+
+    /** <prefix><last 6 hex digits of the MAC> into buf (kept: WiFiConnectionManager keeps the pointer) */
+    static const char* ApSsid(const char* prefix, char (&buf)[33]) {
+        char suffix[7] = "PCSIM0";
+#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266)
+        FS_Json::MacSuffix(suffix);
+#endif
+        snprintf(buf, sizeof(buf), "%s%s", prefix, suffix);
+        return buf;
+    }
 
     void PreInit() {
         WiFi.setAutoReconnect(true);
@@ -43,8 +58,9 @@ namespace WiFiLink {
     }
 
     void Begin(bool (*stopEarly)()) {
+        static char ssid[33];
         WiFiConnectionManager::init(
-            DALHAL_WIFI_PORTAL_AP_SSID,
+            ApSsid(DALHAL_WIFI_PORTAL_AP_SSID_PREFIX, ssid),
             DALHAL_WIFI_PORTAL_AP_PASS,          // AP Password (min 8 chars)
             DALHAL_WIFI_STA_TIMEOUT_MS,          // STA connection timeout
             DALHAL_WIFI_PORTAL_AP_TIMEOUT_MS,    // AP timeout before reconnect attempts
@@ -65,11 +81,13 @@ namespace WiFiLink {
         WiFi.mode(WIFI_AP_STA);
 
         // Setup AP (failsafe access point)
-        if (!WiFi.softAP(DALHAL_FAILSAFE_AP_SSID, DALHAL_FAILSAFE_AP_PASS)) {
+        static char ssid[33];
+        ApSsid(DALHAL_FAILSAFE_AP_SSID_PREFIX, ssid);
+        if (!WiFi.softAP(ssid, DALHAL_FAILSAFE_AP_PASS)) {
             Serial.println(F("ERROR: Failed to start AP!"));
         } else {
-            WiFi.softAP(DALHAL_FAILSAFE_AP_SSID, DALHAL_FAILSAFE_AP_PASS);
-            Serial.print(F("AP credentials: SSID=" DALHAL_FAILSAFE_AP_SSID ", PASS=" DALHAL_FAILSAFE_AP_PASS));
+            Serial.print(F("AP credentials: SSID=")); Serial.print(ssid);
+            Serial.print(F(", PASS=" DALHAL_FAILSAFE_AP_PASS " "));
             Serial.print(F("AP IP: "));
             Serial.println(WiFi.softAPIP());
         }

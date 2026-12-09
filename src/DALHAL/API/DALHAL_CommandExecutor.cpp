@@ -171,8 +171,6 @@ namespace DALHAL {
 
     HALOperationResult Exec_Help_Cmd_All(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_Help_Cmd_Type(ZeroCopyString& zcStr, CommandCallback cb);
-    HALOperationResult Exec_Help_Cmd_DeviceInstance(ZeroCopyString& zcStr, CommandCallback cb);
-    HALOperationResult Exec_Help_Cmd_By_Path(ZeroCopyString& zcStr, CommandCallback cb);
     
 
     HALOperationResult Exec_System_Info(ZeroCopyString& zcStr, CommandCallback cb);
@@ -306,8 +304,7 @@ namespace DALHAL {
 
     static constexpr CommandNode HelpItems[] = {
         DALHAL_CMD_EXEC_ENTRY("all", Exec_Help_Cmd_All, "Returns the whole cmd tree"),
-        DALHAL_CMD_EXEC_ENTRY("type", Exec_Help_Cmd_Type, "Show help by a device type"),
-        DALHAL_CMD_EXEC_ENTRY("@", Exec_Help_Cmd_By_Path, "Show help for a given cmd path"),
+        DALHAL_CMD_EXEC_ENTRY("type", Exec_Help_Cmd_Type, "help/type/<type>: functions and events of a device type (help/type alone lists the types); a configured device: ?<path>, e.g. hal/read/value/?hum"),
     };
 
     static constexpr CommandNode RootItems[] = {
@@ -494,6 +491,11 @@ namespace DALHAL {
         BlockStreamer bs(cb, "reloadJSON", BlockStreamer::DataType::Json);
         StringBuilderStreamer& sbs = bs.writer();
         if (DeviceManager::ReadJSON(filePath.c_str())) {
+#if !defined(DALHAL_MINIMAL)
+            // the devices were replaced: the loaded scripts point to the old ones, so they can not be kept
+            // (an invalid cfg keeps the old devices, and with them the running scripts)
+            ScriptEngine::UnloadAllScripts();
+#endif
             sbs.write(F("{\"info\":\"OK\"}"));
             DeviceManager::begin();
             
@@ -538,14 +540,39 @@ namespace DALHAL {
 
         return HALOperationResult::Success; 
     }
+    /** help/type/<type>: the functions (with help) and events of a device type, e.g. help/type/DHT;
+     * help/type alone lists the types (as hal/meta/reg/types). The help of a configured device: ?<path>, e.g.
+     * hal/read/value/?hum */
     HALOperationResult Exec_Help_Cmd_Type(ZeroCopyString& zcStr, CommandCallback cb) {
-        return HALOperationResult::TODO_UnsupportedCommand;
-    }
-    HALOperationResult Exec_Help_Cmd_DeviceInstance(ZeroCopyString& zcStr, CommandCallback cb) {
-        return HALOperationResult::TODO_UnsupportedCommand;
-    }
-    HALOperationResult Exec_Help_Cmd_By_Path(ZeroCopyString& zcStr, CommandCallback cb) {
-        return HALOperationResult::TODO_UnsupportedCommand;
+        ZeroCopyString zcType = zcStr.SplitOffHead('/');
+        zcType.Trim();
+        if (zcType.IsEmpty()) {
+            return Exec_Hal_PrintRegistry_Types(zcStr, cb);
+        }
+        char type[32];
+        const size_t len = zcType.Length();
+        BlockStreamer bs(cb, "help/type", BlockStreamer::DataType::Json);
+        StringBuilderStreamer& sbs = bs.writer();
+        sbs.write_json_object_begin();
+        if (len >= sizeof(type)) {
+            sbs.write_jsonString(F("error"), F("type name too long"));
+            sbs.write_json_object_end();
+            return HALOperationResult::InvalidArgument;
+        }
+        memcpy(type, zcType.start, len);
+        type[len] = '\0';
+
+        sbs.write_jsonMemberStart(F("types"));
+        sbs.write_json_array_begin();
+        bool first = true;
+        uint32_t matches = Registry::PrintTypeHelpTo(RootDevicesRegistry, type, sbs, first);
+        sbs.write_json_array_end();
+        if (matches == 0) {
+            sbs.write_json_value_separator();
+            sbs.write_jsonString(F("error"), F("unknown device type, help/type lists the types"));
+        }
+        sbs.write_json_object_end();
+        return (matches > 0) ? HALOperationResult::Success : HALOperationResult::InvalidArgument;
     }
     HALOperationResult Exec_System_Info(ZeroCopyString& zcStr, CommandCallback cb) {
         BlockStreamer bs(cb, "info", BlockStreamer::DataType::Json);
@@ -1050,7 +1077,10 @@ namespace DALHAL {
     }
 
     HALOperationResult Exec_Hal_Scripts_Unload(ZeroCopyString& zcStr, CommandCallback cb) {
-        return HALOperationResult::TODO_UnsupportedCommand;
+        BlockStreamer bs(cb, "hal/scripts/unload", BlockStreamer::DataType::Json);
+        ScriptEngine::UnloadAllScripts();
+        bs.writer().write_jsonString(F("info"), F("unloaded"));
+        return HALOperationResult::Success;
     }
     
     HALOperationResult Exec_Hal_Scripts_Stop(ZeroCopyString& zcStr, CommandCallback cb) {

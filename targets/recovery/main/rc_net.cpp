@@ -45,6 +45,8 @@ namespace Net {
     static esp_netif_t* ethNetif = nullptr;
     static bool staConfigured = false;
     static bool apStarted = false;
+    static std::atomic<bool> scanning{false}; // no reconnect while a scan runs (a connect attempt fails the scan)
+    static constexpr uint32_t AP_AFTER_MS = 20000;
     static std::atomic<bool> staIP{false}, ethIP{false}, ethLink{false};
     static uint32_t ethLinkSinceMs = 0;
     static bool ethWasUp = false, ethStaticApplied = false;
@@ -52,7 +54,7 @@ namespace Net {
     static void OnEvent(void*, esp_event_base_t base, int32_t id, void* data) {
         if (base == WIFI_EVENT) {
             if (id == WIFI_EVENT_STA_START && staConfigured) esp_wifi_connect();
-            else if (id == WIFI_EVENT_STA_DISCONNECTED) { staIP = false; if (staConfigured) esp_wifi_connect(); }
+            else if (id == WIFI_EVENT_STA_DISCONNECTED) { staIP = false; if (staConfigured && !scanning) esp_wifi_connect(); }
         } else if (base == IP_EVENT) {
             const ip_event_got_ip_t* ev = static_cast<const ip_event_got_ip_t*>(data);
             if (id == IP_EVENT_STA_GOT_IP) { staIP = true; printf("recovery: WiFi IP " IPSTR "\r\n", IP2STR(&ev->ip_info.ip)); }
@@ -159,7 +161,8 @@ namespace Net {
         apStarted = true;
         esp_netif_create_default_wifi_ap();
         uint8_t mac[6] = {};
-        esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
+        // the STA (base) MAC: the same digits as DALHAL's access points and its format/delete confirm token
+        esp_read_mac(mac, ESP_MAC_WIFI_STA);
         wifi_config_t ap = {};
         int n = snprintf((char*)ap.ap.ssid, sizeof(ap.ap.ssid), "DALHAL-Recovery-%02X%02X%02X", mac[3], mac[4], mac[5]);
         ap.ap.ssid_len = (uint8_t)n;
@@ -169,7 +172,7 @@ namespace Net {
         ap.ap.channel = 1;
         esp_wifi_set_mode(WIFI_MODE_APSTA); // the STA keeps trying
         esp_wifi_set_config(WIFI_IF_AP, &ap);
-        printf("recovery: no network after 60 s, access point \"%s\" (12345678), http://192.168.4.1\r\n", (const char*)ap.ap.ssid);
+        printf("recovery: no network, access point \"%s\" (12345678), http://192.168.4.1\r\n", (const char*)ap.ap.ssid);
     }
 
     void Loop(uint32_t nowMs) {
@@ -179,7 +182,10 @@ namespace Net {
             ethWasUp = up;
             if (up && !ethIP && (nowMs - ethLinkSinceMs) > 10000) { ethStaticApplied = true; ApplyEthStatic(); }
         }
-        if (!apStarted && !HasIP() && nowMs > 60000) StartAccessPoint();
+        // the access point: at once when there is no way in at all (no WiFi settings, no Ethernet: a new device),
+        // else after AP_AFTER_MS without an IP (the STA keeps trying next to it)
+        const uint32_t apAfterMs = (!staConfigured && ethNetif == nullptr) ? 0 : AP_AFTER_MS;
+        if (!apStarted && !HasIP() && nowMs >= apAfterMs) StartAccessPoint();
     }
 
     bool HasIP() { return staIP || ethIP; }
@@ -201,6 +207,22 @@ namespace Net {
         esp_wifi_disconnect(); // OnEvent reconnects with the new settings
         esp_wifi_connect();
         return true;
+    }
+
+    int Scan(wifi_ap_record_t* out, uint16_t max) {
+        if (sta == nullptr) return -1;
+        scanning = true;
+        const bool reconnect = staConfigured && !staIP;
+        if (reconnect) esp_wifi_disconnect(); // a running connect attempt makes the scan fail (ESP_ERR_WIFI_STATE)
+        wifi_scan_config_t sc = {};
+        sc.show_hidden = true;
+        esp_err_t err = esp_wifi_scan_start(&sc, true);
+        uint16_t n = max;
+        if (err == ESP_OK) err = esp_wifi_scan_get_ap_records(&n, out); // the strongest max of them, frees the list
+        scanning = false;
+        if (reconnect) esp_wifi_connect();
+        if (err != ESP_OK) { printf("recovery: WiFi scan failed (%d)\r\n", (int)err); return -1; }
+        return n;
     }
 }
 }

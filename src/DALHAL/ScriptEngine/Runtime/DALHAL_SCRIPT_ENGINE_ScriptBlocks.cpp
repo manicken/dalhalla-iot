@@ -83,11 +83,17 @@ namespace DALHAL {
         }
 
 
-        bool ScriptBlocks::LoadAllActiveScripts(ScriptsToLoad& scriptsToLoad)
+        void ScriptBlocks::UnloadAll()
         {
+            running = false;
             delete[] scriptBlocks;
             scriptBlocks = nullptr;
             scriptBlocksCount = 0;
+        }
+
+        bool ScriptBlocks::LoadAllActiveScripts(ScriptsToLoad& scriptsToLoad)
+        {
+            UnloadAll();
             int count = scriptsToLoad.scriptFileCount;
             ZeroCopyString* files = scriptsToLoad.scriptFileList;
 

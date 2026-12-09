@@ -95,6 +95,59 @@ namespace DALHAL {
             sbs.write_json_object_end();
         }
 
+        uint32_t PrintTypeHelpTo(const Registry::DeviceRegistry& reg, const char* type, StringBuilderStreamer& sbs, bool& first) {
+            uint32_t matches = 0;
+            for (size_t i=0; i<reg.count; i++) {
+                const Registry::Item& regItem = reg.items[i];
+                if (regItem.typeName == nullptr || regItem.def == nullptr) continue;
+
+                if (strcasecmp(regItem.typeName, type) == 0) {
+                    matches++;
+                    if (first == false) { sbs.write_json_value_separator(); }
+                    first = false;
+                    sbs.write_json_object_begin();
+                    sbs.write_jsonString(F("type"), regItem.typeName);
+                    sbs.write_json_value_separator();
+                    sbs.write_jsonString(F("registry"), reg.path); // where it can be used: ROOT, ROOT.I2C_MASTER, ...
+
+                    sbs.write(F(",\"functions\":{"));
+                    if (regItem.def->functionTable != nullptr) {
+                        regItem.def->functionTable->PrintTo(sbs);
+                    }
+                    sbs.write_json_object_end();
+
+                    sbs.write(F(",\"events\":["));
+                    if (regItem.def->reactiveTable != nullptr) {
+                        bool firstEvent = true;
+                        for (const EventDescriptor* entry = regItem.def->reactiveTable; entry->name; entry++) {
+                            if (firstEvent == false) { sbs.write_json_value_separator(); }
+                            firstEvent = false;
+                            sbs.write_doublequote(); sbs.write_P(entry->name); sbs.write_doublequote();
+                        }
+                    }
+                    sbs.write_json_array_end();
+
+                    if (regItem.def->subRegistry != nullptr) { // the types it can hold in its items
+                        sbs.write(F(",\"itemTypes\":["));
+                        const Registry::DeviceRegistry& sub = *(regItem.def->subRegistry);
+                        bool firstSub = true;
+                        for (size_t s=0; s<sub.count; s++) {
+                            if (sub.items[s].typeName == nullptr) continue;
+                            if (firstSub == false) { sbs.write_json_value_separator(); }
+                            firstSub = false;
+                            sbs.write_jsonQuoted(sub.items[s].typeName);
+                        }
+                        sbs.write_json_array_end();
+                    }
+                    sbs.write_json_object_end();
+                }
+                if (regItem.def->subRegistry != nullptr) {
+                    matches += PrintTypeHelpTo(*(regItem.def->subRegistry), type, sbs, first);
+                }
+            }
+            return matches;
+        }
+
     }
 
 }

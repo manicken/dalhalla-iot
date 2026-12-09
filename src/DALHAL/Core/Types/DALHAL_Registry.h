@@ -194,6 +194,11 @@ namespace DALHAL {
             Events
         };
         void PrintTo(const Registry::DeviceRegistry& reg, PrintMode mode, StringBuilderStreamer& sbs);
+        /** help of one device type (help/type/<type>): its functions (with help text and value types) and events,
+         * searched in reg and its sub registries (e.g. SSD1306 under I2C, the entity types under HOMEASSISTANT).
+         * Writes one JSON object per match, separated by commas (a type name can exist in more than one registry),
+         * first is false after the first written object. Returns the number of matches. */
+        uint32_t PrintTypeHelpTo(const Registry::DeviceRegistry& reg, const char* type, StringBuilderStreamer& sbs, bool& first);
     }
 
 }

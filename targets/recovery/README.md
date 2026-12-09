@@ -19,6 +19,22 @@ LittleFS data survive the change. 8 MB: the filesystem moved, back up its data b
 Sizes of the updater (ESP-IDF 5.5, `-Os`): ESP32 595 KB, ESP32-C3 613 KB, ESP32-C6 695 KB. Most of it is the
 WiFi stack (net80211, pp, phy, wpa: about 300 KB on the ESP32), lwIP and mbedcrypto.
 
+## First flash: one image (full_<board>)
+
+A new device gets the recovery and DALHAL in one go: the root env `full_<board>` (e.g. `full_esp32dev`,
+`full_waveshare_esp32c6_zero_8mb`) builds both (`tools/pio_full_image.py`) and merges bootloader, partition table,
+an empty otadata, the recovery and DALHAL into `dist/dalhal-full-<board>.bin`, with a `.txt` next to it (contents,
+flash size, git commit, how to flash it). Build makes the file, Upload writes it at 0x0 over serial (COM port of the
+status bar, of the env, or of the targets/esp-idf env; an IP is refused, OTA stays with idf_/recovery_). Upload
+writes the parts one by one, so NVS (the WiFi settings, 0x9000 between the partition table and otadata) and LittleFS
+stay.
+
+Without PlatformIO: `esptool.py --chip <chip> --port <port> write_flash 0x0 dalhal-full-<board>.bin`, or a web
+flasher at address 0x0. That one file covers the gaps between the parts with 0xFF, so it also erases NVS (the WiFi
+settings): fine for a new device, then set the WiFi with InitialCfgGui. LittleFS (cfg) stays; `esptool.py
+erase_flash` first for a completely clean device. The empty otadata starts the recovery, which sees a valid app and starts DALHAL at once.
+The upload saves both ELFs in `secrets/flashed/<port>/` as the other uploads (`tools/dalhal_save_elf.py`).
+
 ## When it runs
 
 - DALHAL asked for it (`src/System/RecoveryUpdater.cpp`): NVS `recovery`/`req` = 1 and boot partition = factory,
@@ -38,7 +54,11 @@ Without an update for `idle` seconds (default 600) it boots the app again, when 
 
 - WiFi STA with the credentials esp_wifi stored for DALHAL (NVS `nvs.net80211`), nothing is written back.
 - W5500 Ethernet when NVS `recovery`/`eth` = 1 (pins and static fallback address there, see `main/rc_config.h`).
-- No address after 60 s: access point `DALHAL-Recovery-xxxxxx`, password `12345678`, http://192.168.4.1
+- WiFi settings over the serial port, as DALHAL: `wifi/scan` and `wifi/set_b64/<ssid>:<password>` (base64url),
+  the same answers, so InitialCfgGui works with the recovery too (UART0, and the USB-Serial/JTAG port on the
+  C3/C6; `rc_serial.cpp`). Saved where DALHAL reads them.
+- No WiFi settings and no Ethernet (a new device): at once, else no address after 20 s: access point `DALHAL-Recovery-xxxxxx` (xxxxxx = the last 6 hex digits of the MAC, as DALHAL's
+  `DALHAL-App-Failsafe-xxxxxx` and the format/delete confirm token), password `12345678`, http://192.168.4.1
 
 ## Updating
 

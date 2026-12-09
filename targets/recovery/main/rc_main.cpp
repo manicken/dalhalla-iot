@@ -42,6 +42,7 @@
 #include "rc_http.h"
 #include "rc_espota.h"
 #include "rc_migrate.h"
+#include "rc_serial.h"
 
 using namespace Recovery;
 
@@ -65,6 +66,7 @@ extern "C" void app_main(void) {
     while (true) {
         Net::Loop((uint32_t)(esp_timer_get_time() / 1000));
         EspOta::Loop(); // an espota transfer runs here (blocking)
+        SerialCmd::Loop(); // WiFi settings over the serial port (InitialCfgGui)
         // the time after the transfer, and signed: HTTP uploads (httpd task) touch the activity at any moment,
         // an activity newer than "now" must not look like a very old one
         const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);

@@ -34,10 +34,34 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 | ESP8266 (Arduino) | `pio run -e esp12e` |
 | PC-simulering | `pio run -e pc_sim`, för gdb `pio run -e pc_sim_debug`, eller CMake i `pc_simulation/` |
 | ESP32 på ren ESP-IDF | `pio run -d targets/esp-idf` |
-| ESP32-C6 på ren ESP-IDF | `pio run -d targets/esp-idf -e waveshare_esp32c6_zero` |
+| ESP32-C6 på ren ESP-IDF | `pio run -d targets/esp-idf -e waveshare_esp32c6_zero_4mb` (eller `_8mb`) |
 | ESP32-C3 på ren ESP-IDF | `pio run -d targets/esp-idf -e seeed_xiao_esp32c3` / `-e waveshare_esp32c3_zero` |
 
 ---
+
+## 2026-12-10
+
+### Tillagt
+
+- Dokumentation av DALHAL i sin helhet (på engelska): [GETTING_STARTED](GETTING_STARTED.md) (första flashning,
+  Wi-Fi, GUI:t flik för flik, första enhet och skript), [ARCHITECTURE](ARCHITECTURE.md) (uppstart, enhetsträd,
+  register och schema, reaktiva händelser, skriptmotor, kommando-API, nätverk, recovery, minne),
+  [CONFIGURATION](CONFIGURATION.md) (`/hal/cfg.json`, enhetstyper, Home Assistant, schemaläggare),
+  [SCRIPTING](SCRIPTING.md), [API](API.md) (kommandoträd, WebSocket/seriella ramar, HTTP-rutter) och
+  [COMPARISON](COMPARISON.md) (Tasmota, ESPEasy, ESPHome).
+
+### Ändrat
+
+- Skript: en misslyckad `hal/scripts/reload` låter de tidigare laddade skripten fortsätta köra, i sitt körläge
+  (förut stoppades alla skript tills felet var rättat). En `hal/config/reload` som byter enheterna tar bort de gamla
+  skripten först (de pekar på de gamla enheterna), så de behålls inte då. En tom `list.txt` tar nu bort de laddade
+  skripten (förut fortsatte de köra, även med utbytta enheter). Testat i pc_sim.
+- `hal/scripts/unload` implementerat (var TODO): stoppar och tar bort alla skript.
+- `help/type/<TYP>` implementerat (var TODO): funktioner med hjälptext, händelser och item-typer för en enhetstyp,
+  även typer i underregister (I2C-enheter, Home Assistant-entiteter); `help/type` ensamt listar typerna. `help/@`
+  borttaget: hjälpen för en enhet är `?<path>` i kommandona själva (`hal/read/value/?hum`).
+- Rot-README omskriven: den beskrev den gamla Arduino/WiFiManager/FSBrowser-uppsättningen och WebSocket på port 82.
+  Nu en översikt med funktioner, kort, snabbstart (full image, InitialCfgGui, GUI) och ett dokumentationsindex.
 
 ## 2026-12-09
 
@@ -70,6 +94,59 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   på värmepumpen än.
 - WiFi-knapp i verktygsraden (till vänster om GPIO), öppnar WiFi-fönstret som förut; knappraden i Console-fliken
   (bara WiFi-knappen låg där) och `registerToolbarButton` är borta.
+- Script-extension (`extensions/script`): JavaScript i GUI:t under körning mot API:t (kommandon, värden,
+  enhetsloggen, egna WebSockets som `/uart/<uid>`, filer), script sparas i `/api/ext/script/scripts/`, Stop
+  stänger scriptets sockets, timers och lyssnare. ctx-lyssnarna i en extension returnerar nu en funktion som
+  avregistrerar, och `ext-loader.js` startar även när den laddas efter sidan. Testat på esp32dev
+  (exempelscript, Stop, spara, syntaxfel) med bara extensionen uppladdad; nya `ext-loader.js` kommer med i
+  firmware vid nästa bygge. UART_BRIDGE testad från ett script mot en USB-serieadapter, meddelandena kommer
+  fram (testar extensionen och bryggan på samma gång).
+- En extension vars `requires` inte är uppfyllt (t.ex. rego600 utan REGO600-enhet) får en gråad flik med
+  orsaken överst på sidan, tidigare fick den ingen flik alls och det var oklart varför. Testat på esp32dev.
+- ESP32-C6-Zero 8 MB: kortet säljs under samma namn med en ESP32-C6FH4 (4 MB) eller en ESP32-C6FH8 (8 MB, ett
+  exemplar från Electrokit hade den, butiksbilderna visar FH4). Nytt env `waveshare_esp32c6_zero_8mb` (DALHAL och
+  recovery, rotens `idf_`/`recovery_`-envs, `sdkconfig.defaults.8mb`, 8 MB-recoverytabellen); 4 MB-envet heter
+  nu `waveshare_esp32c6_zero_4mb` (ingen enhet kör det gamla namnet). Recovery-updatern och espota vägrar en app-image byggd för mer flash
+  än kretsen har (imageheadern mot JEDEC-storleken) redan vid första blocket. Pinout gissar C6-Zero för båda
+  envsen. 4 MB-envet heter nu `waveshare_esp32c6_zero_4mb`, ingen enhet körde det gamla namnet.
+- Full image för första flashningen: rot-envs `full_<kort>` för alla sex korten (`tools/pio_full_image.py`). De
+  bygger recovery och DALHAL och slår ihop bootloader + partitionstabell + tom otadata + recovery + DALHAL till
+  `dist/dalhal-full-<kort>.bin` (+ `.txt`: innehåll, flashstorlek, git, esptool-raden), adresser och
+  flashinställningar från byggena (`flasher_args.json`, partitionstabellen, båda tabellerna måste vara lika).
+  Upload skriver den på 0x0 via serieport (en IP vägras), ingen radering: WiFi och LittleFS finns kvar; tom
+  otadata startar recovery, som startar DALHAL direkt. Fungerar också utan PlatformIO (esptool eller en
+  webbflashare). ELF-arkivet i `pio_save_elf.py` flyttat till `tools/dalhal_save_elf.py` så att full-uppladdningen
+  sparar båda ELF-filerna. `dist/` ligger i .gitignore. Byggt för alla kort och imagen kontrollerad byte för byte
+  mot byggena.
+  Uppladdningen stoppade först på `upload_speed` (PlatformIO typkontrollerar standardvärdet `""`): standardvärdena
+  är None nu.
+- Ny firmware rullades tillbaka på en ny enhet: DALHAL bekräftade en ny image bara när nätet var uppe (STA/Ethernet
+  med IP). En enhet utan WiFi-inställningar kör sin accesspunkt, bekräftades aldrig, och nästa omstart (ström,
+  spara WiFi-inställningarna) gick tillbaka till recovery (otadata-tillstånd ABORTED, sett på ESP32-C6). Starten av
+  accesspunkten (`WiFiConnectionManager`, båda ställena) bekräftar nu också. Recoveryns accesspunkt: direkt när den
+  saknar WiFi-inställningar och Ethernet, annars efter 20 s utan adress (var 60 s i alla lägen).
+  ESP32-C6-Zero-kortet det gällde: esptool säger `ESP32-C6FH4` (eFuse) men flashet svarar 8 MB (0x20/0x4017).
+- Accesspunkternas namn visar enheten: `DALHAL-App-Failsafe-<MAC6>` (ingen WiFi-anslutning, var `DALHAL-Failsafe`),
+  `DALHAL-App-Crashed-<MAC6>` (failsafe-läget efter en krasch, var `Failsafe-Device`), `DALHAL-Recovery-<MAC6>`.
+  MAC6 = de sista 6 hex-siffrorna i STA-MAC:en i alla tre (recovery använde softAP-MAC:en, en högre), samma som
+  bekräftelsekoden för format/radering. Defines heter nu `..._AP_SSID_PREFIX`.
+- InitialCfgGui (WiFi via USB-kabeln, huvudvägen för en ny enhet): skanningssvaret är sedan en tid ett
+  BlockStreamer-block (`start_chunked`, JSON, `end_chunked` med tag `wifi/scan`), sidan väntade fortfarande på de
+  gamla raderna `wifi/scanstart`/`wifi/ssid/...` och visade inga nät. Den läser blocken nu (data över flera rader,
+  ESP-IDF-loggrader emellan hoppas över), testat i Node med en sådan ström. ESP32-C3/C6: kommandon via den inbyggda
+  USB-porten nådde inte DALHAL (ESP-IDF läser stdin bara från primärkonsolen UART0, USB-Serial/JTAG är sekundär
+  och bara för utskrift): `Serial` i ESP-IDF-porten läser nu även dess mottagnings-FIFO (pollat, ingen drivrutin).
+  `.txt`-filen till en full image nämner InitialCfgGui som nästa steg. Inte byggt än.
+- Full image-uppladdningen raderade WiFi-inställningarna: den sammanslagna filen fyller luckorna mellan delarna med
+  0xFF, och NVS (0x9000) ligger mellan partitionstabellen och otadata. Uppladdningen skriver nu delarna var för sig
+  (NVS rörs inte); den enda filen i `dist/` raderar fortfarande NVS (ny enhet), dess `.txt` och dokumentationen
+  säger det nu.
+- Recovery: WiFi-inställning via serieporten (`rc_serial.cpp`), samma kommandon och svar som DALHAL (`wifi/scan`
+  som BlockStreamer-block, `wifi/set_b64/<ssid>:<lösen>`), från UART0 och på C3/C6 från USB-Serial/JTAG-porten:
+  InitialCfgGui fungerar med båda, det finns alltid en väg in för att sätta WiFi. Skanningen körs innan svaret
+  skrivs ut (ingen WiFi-loggrad mitt i) och pausar STA-återanslutningen. base64url testat på PC:n (samma kodning
+  som DALHAL:s skanning). InitialCfgGui hittar blockmarkörerna var som helst på raden (en loggrad avbruten av en
+  omstart kom precis före `start_chunked` på C6:an). Inte byggt än.
 
 - Files-fliken: en ändring uppdaterar bara katalogen den skedde i (uppladdning, uppackning, ny fil/katalog,
   byt namn/flytta, radera) i stället för hela trädet; expanderade kataloger under en omdöpt/raderad katalog följer
@@ -77,8 +154,8 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 - Radera en katalog med innehåll: `/fs?op=delete&path=/dir&recursive=1&confirm=<sista 6 hexsiffrorna i MAC>`,
   bara POST/DELETE (som op=format), båda backends (`FS_Json::RemoveRecursive`, `MacSuffix`, `ConfirmOk`, formateringen
   på ESP-IDF använder samma kontroll nu). Files-fliken raderar en tom katalog som förut och frågar efter
-  MAC-siffrorna (från system/info) för en katalog med innehåll. Inte byggt för ESP-IDF/Arduino än (bara JS-syntax
-  kontrollerad).
+  MAC-siffrorna (från system/info) för en katalog med innehåll. Byggt och testat på esp32dev (ESP-IDF); Arduino-varianten
+  är inte byggd.
 
 ### Rättat
 - `REGO600::PrintTo` avslutade sin `items`-array med `}`: `hal/config/list` var ogiltig JSON med en REGO600.

@@ -11,13 +11,19 @@ PlatformIO is only used to get ESP-IDF and the toolchain, the build is the norma
 pio run -d targets/esp-idf              # build (esp32dev)
 pio run -d targets/esp-idf -t upload    # flash
 pio device monitor -b 115200
-pio run -d targets/esp-idf -e waveshare_esp32c6_zero   # ESP32-C6
+pio run -d targets/esp-idf -e waveshare_esp32c6_zero_4mb  # ESP32-C6-Zero, chip marking FH4... (4 MB)
+pio run -d targets/esp-idf -e waveshare_esp32c6_zero_8mb  # ESP32-C6-Zero, chip marking FH8... (8 MB)
 pio run -d targets/esp-idf -e seeed_xiao_esp32c3       # ESP32-C3
 pio run -d targets/esp-idf -e waveshare_esp32c3_zero   # ESP32-C3 (upload over OTA, 192.168.50.26)
 ```
 
 The builds use `-Os` (`sdkconfig.defaults`). `sdkconfig.<env>` is generated from `sdkconfig.defaults` the first time
 and then keeps its values: delete it after changing `sdkconfig.defaults`.
+
+The Waveshare ESP32-C6-Zero is sold under one name with two chips: ESP32-C6FH4 (4 MB flash) or ESP32-C6FH8 (8 MB).
+Read the second line of the chip marking (`FH4...` or `FH8...`; system/info `flash_size` shows it too). The 4 MB env
+also runs on an FH8 (4 MB unused). An app built for more flash than the chip has is refused at its first block by
+the recovery updater and by espota, so a wrong env can not be uploaded.
 
 With a standalone ESP-IDF (>= 5.1) the same folder builds with `idf.py build` from `targets/esp-idf`.
 

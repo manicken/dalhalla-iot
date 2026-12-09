@@ -1,0 +1,20 @@
+/* Script extension (main.js) */
+
+.sc-page { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; padding: 8px 12px; gap: 6px; }
+.sc-bar { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sc-bar select { min-width: 180px; }
+.sc-name { font-family: monospace; opacity: .8; }
+.sc-status { font-weight: bold; }
+.sc-status.on { color: var(--c-green, #2a2); }
+.sc-run { font-weight: bold; }
+
+/* the editor takes 60 %, the output the rest */
+.sc-editor { flex: 3 1 0; min-height: 120px; border: 1px solid var(--border); }
+.sc-editor textarea { width: 100%; height: 100%; box-sizing: border-box; font-family: monospace; }
+.sc-out {
+  flex: 2 1 0; min-height: 80px; overflow: auto; border: 1px solid var(--border);
+  background: var(--bg-panel); font-family: monospace; font-size: 12px; padding: 4px 6px;
+}
+.sc-line { white-space: pre-wrap; word-break: break-all; }
+.sc-info { opacity: .7; }
+.sc-err { color: #d33; }

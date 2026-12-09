@@ -50,7 +50,7 @@ public:
 
     /**
      * @brief Initialize WiFi manager and attempt connection
-     * @param apSSID SSID for fallback AP mode (e.g., "Failsafe-Device")
+     * @param apSSID SSID for fallback AP mode (e.g. "DALHAL-App-Failsafe-F0D474", kept as a pointer)
      * @param apPassword Password for AP mode (min 8 chars)
      * @param staTimeout_ms Timeout for initial STA connection attempt (default 8000ms)
      * @param apTimeout_ms Time to wait in AP before starting reconnection attempts (default 60000ms)

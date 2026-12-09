@@ -104,7 +104,7 @@
       left: ['5V', 'GND', '3V3', 'GP0:0', 'GP1:1', 'GP2:2', 'GP3:3', 'GP4:4', 'GP5:5'],
       right: ['GP21:21', 'GP20:20', 'GP19:19', 'GP18:18', 'GP10:10', 'GP9:9', 'GP8:8', 'GP7:7', 'GP6:6'],
       notes: { 9: 'BOOT button', 10: 'WS2812 RGB LED (DIN)', 18: 'USB D-', 19: 'USB D+', 20: 'UART0 RX', 21: 'UART0 TX' } },
-    { id: 'waveshare-c6-zero-drawn', name: 'Waveshare ESP32-C6-Zero', envs: ['waveshare_esp32c6_zero'],
+    { id: 'waveshare-c6-zero-drawn', name: 'Waveshare ESP32-C6-Zero', envs: ['waveshare_esp32c6_zero_4mb', 'waveshare_esp32c6_zero_8mb'],
       chip: 'ESP32-C6', topText: 'USB-C', bottomText: 'RST · BOOT (GPIO9)',
       left: ['5V', 'GND', '3V3', 'GP0:0', 'GP1:1', 'GP2:2', 'GP3:3', 'GP4:4', 'GP5:5'],
       right: ['TX:16', 'RX:17', 'GP14:14', 'GP15:15', 'GP18:18', 'GP19:19', 'GP20:20', 'GP21:21', 'GP22:22'],

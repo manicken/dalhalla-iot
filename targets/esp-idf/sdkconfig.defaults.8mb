@@ -1,0 +1,3 @@
+# 8 MB flash without PSRAM (e.g. ESP32-C6FH8 on a Waveshare ESP32-C6-Zero), on top of sdkconfig.defaults
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../partitions_recovery_64mbit.csv"

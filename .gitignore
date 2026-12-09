@@ -16,3 +16,6 @@ src/BUILD_INFO_Generated.h
 
 # linker map written by the build
 output.map
+
+# full images for the first flash (tools/pio_full_image.py)
+dist

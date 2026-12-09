@@ -10,7 +10,8 @@
 //     id: 'rego600',              // [a-z0-9_-], its tab is #ext-<id>
 //     title: 'REGO600',           // the tab text
 //     api: 1,                     // the version of this API it is written for (refused when newer than EXT_API)
-//     requires: { deviceType: 'REGO600' }, // optional: only when the running cfg has such a device
+//     requires: { deviceType: 'REGO600' }, // optional: init only when the running cfg has such a device,
+//                                          // else its tab is greyed out and its page says why
 //     init(ctx) { ... },
 //   });
 //
@@ -24,6 +25,7 @@
 //   onTag(tag, fn(json, text))          every chunked json answer with that tag (that no request took)
 //   onLog(fn(entry))                    every device message ({level, source, msg})
 //   onConnect(fn), onDisconnect(fn)     the WebSocket (onConnect is also called at once when connected)
+//                                       onTag/onLog/onConnect/onDisconnect return a function that removes the listener
 //   devices(type)                       Promise of the running devices [{uid, type, ...}], of one type or all
 //   loadCss(file), loadScript(file)     files of the extension (loadScript: Promise)
 //   notify(msg, type)                   a pop-up message (info | success | warning | error)
@@ -61,6 +63,12 @@ const DalhalExt = (() => {
     }));
   }
 
+  /** adds fn to list, returns the function that removes it again */
+  function listen(list, fn) {
+    list.push(fn);
+    return () => { const i = list.indexOf(fn); if (i >= 0) list.splice(i, 1); };
+  }
+
   function makeCtx(folder, def) {
     const base = `ext/${folder}/`;
     return {
@@ -71,24 +79,33 @@ const DalhalExt = (() => {
       modal: (opts = {}) => new Modal(opts),
       send: (cmd) => wsSend(cmd),
       request: (cmd, tag, timeoutMs) => wsRequest(cmd, tag, timeoutMs),
-      onTag: (tag, fn) => customParsers.push((t, text) => {
+      onTag: (tag, fn) => listen(customParsers, (t, text) => {
         if (t !== tag) return false;
         let json;
         try { json = JSON.parse(text); } catch (e) { return false; }
         try { fn(json, text); } catch (e) { report(def.id, e); }
         return true;
       }),
-      onLog: (fn) => wsHooks.log.push(fn),
+      onLog: (fn) => listen(wsHooks.log, fn),
       onConnect: (fn) => {
-        wsHooks.connect.push(fn);
+        const off = listen(wsHooks.connect, fn);
         if (ws && ws.readyState === WebSocket.OPEN) fn();
+        return off;
       },
-      onDisconnect: (fn) => wsHooks.disconnect.push(fn),
+      onDisconnect: (fn) => listen(wsHooks.disconnect, fn),
       devices,
       loadCss: (file) => document.head.append(newEl('link', { rel: 'stylesheet', href: base + file })),
       loadScript: (file) => loadScript(base + file),
       notify: (msg, type = 'info') => notify(`${def.title || def.id}: ${msg}`, type),
     };
+  }
+
+  /** an extension that was not started: its tab is greyed out, the page says why (instead of no tab at all) */
+  function showSkipped(folder, def, why) {
+    const page = makeCtx(folder, def).addTab({ tooltip: 'not started: ' + why });
+    const link = document.querySelector(`#tabs a[data-tab="ext-${def.id}"]`);
+    if (link) link.classList.add('ext-off');
+    page.append(newEl('div', { cls: 'ext-off-msg', text: `${def.title || def.id} is not started: ${why}` }));
   }
 
   function report(id, e) {
@@ -116,6 +133,8 @@ const DalhalExt = (() => {
       await connected();
       if ((await devices(def.requires.deviceType)).length === 0) {
         x.skipped = `no ${def.requires.deviceType} in the running cfg`;
+        showSkipped(x.folder, def, `the running cfg has no ${def.requires.deviceType} device. `
+          + `Add one in Config, then reload the page.`);
         return;
       }
     }
@@ -152,6 +171,7 @@ const DalhalExt = (() => {
     ];
   }
 
-  document.addEventListener('DOMContentLoaded', loadAll);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', loadAll);
+  else loadAll(); // loaded later (a test, or the page was already parsed)
   return { register, list, API: EXT_API };
 })();

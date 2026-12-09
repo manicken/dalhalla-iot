@@ -37,9 +37,10 @@ namespace DALHAL {
         struct ScriptBlocks
         {
             /** set this to true to make the script run,
-             * set to false to make the script not run 
-             * this is set to false if any of the script validate
-             * fails
+             * set to false to make the script not run
+             * (hal/scripts/stop, and while scripts are validated/loaded);
+             * a failed validation gives back the state from before,
+             * so the scripts loaded before keep running
              * */
             static bool running;
             static ScriptBlock* scriptBlocks;
@@ -51,7 +52,10 @@ namespace DALHAL {
             
             /** ValidateAllActiveScripts should be run before using this function */
             static bool LoadAllActiveScripts(ScriptsToLoad& scriptsToLoad);
-            
+
+            /** stops and deletes all loaded scripts */
+            static void UnloadAll();
+
             /** entry point of one script loop iteraction */
             static void Exec();
         };

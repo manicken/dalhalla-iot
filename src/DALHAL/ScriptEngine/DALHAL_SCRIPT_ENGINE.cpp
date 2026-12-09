@@ -99,15 +99,23 @@ namespace DALHAL {
         {
             ScriptsToLoad scriptsToLoad; // Automatically loads the scripts list file (or defaults to script.txt) on construction
             if (scriptsToLoad.scriptFileCount == 0) {
+                UnloadAllScripts(); // an empty list: no scripts, also none from before
                 GlobalLogger.Info(F("No scripts to load."));
                 return true;
             }
 
+            const bool wasRunning = ScriptBlocks::running;
             ScriptBlocks::running = false;
+            // validation only raises the stack size counters, the stacks of the loaded scripts are not touched
             ScriptEngine::Expressions::CalcStackSizesInit();
-            if (ValidateAllActiveScripts(scriptsToLoad) == false) { 
-                GlobalLogger.Error(F("ValidateAllActiveScripts fail!"));
-                //GlobalLogger.printAllLogs(Serial, false);
+            if (ValidateAllActiveScripts(scriptsToLoad) == false) {
+                // the scripts loaded before are still whole: they keep running (or stay stopped)
+                ScriptBlocks::running = wasRunning;
+                if (ScriptBlocks::scriptBlocksCount > 0) {
+                    GlobalLogger.Error(F("ValidateAllActiveScripts fail! the scripts loaded before are kept"));
+                } else {
+                    GlobalLogger.Error(F("ValidateAllActiveScripts fail!"));
+                }
                 return false;
             }
             
@@ -118,6 +126,11 @@ namespace DALHAL {
             }
             ScriptBlocks::running = true;
             return true;
+        }
+
+        void UnloadAllScripts()
+        {
+            ScriptBlocks::UnloadAll();
         }
     }
 }

@@ -280,6 +280,11 @@ button.cmd-btn.danger { color: var(--c-red); border-color: var(--c-red); }
 /* a tab whose file has unsaved changes (config.js: Config / System) */
 #tabs a.unsaved::after { content: ' \2022'; color: var(--c-red); }
 
+/* an extension that was not started (ext-loader.js: requires not met), its page says why */
+#tabs a.ext-off { opacity: 0.45; font-style: italic; }
+.ext-off-msg { margin: 12px; padding: 10px 14px; border: 1px solid var(--border); border-left: 4px solid var(--c-blue);
+  background: var(--bg-input); color: var(--fg-muted); }
+
 /* typed device messages in the Console log (WebSocketEvent: [info]/[warn]/[error] source: msg) */
 .log-event { white-space: pre-wrap; }
 .log-event .log-level { font-weight: bold; }
