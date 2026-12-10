@@ -61,6 +61,26 @@ This file lists what has been done, one chapter per day, newest first.
   removed: the help of a device is `?<path>` in the commands themselves (`hal/read/value/?hum`).
 - Root README rewritten: it described the old Arduino/WiFiManager/FSBrowser setup and the WebSocket on port 82.
   Now an overview with features, boards, quick start (full image, InitialCfgGui, GUI) and a documentation index.
+- Documentation corrected after review:
+  - No "rollback": there is one app partition, so no older DALHAL to go back to. A new image that crashes or hangs
+    before its network is up is marked invalid by the bootloader and the recovery updater starts in its place
+    (README, ARCHITECTURE, COMPARISON, GETTING_STARTED, recovery README "When it runs").
+  - Crash handling: failsafe mode starts after any crash (panic or watchdog reset), not after repeated crashes, and it
+    is part of DALHAL (it uses the WebSocket API, the file routes and the GUI), not of the updater. It saves the core
+    dump, runs 10 minutes, then restarts normally. The updater protects against a firmware broken from the start,
+    failsafe mode against a working firmware that crashed on what it was given to run.
+  - One command language only for the outside (web GUI, serial port, the scheduler for now with `halcmd`). Scripts,
+    Home Assistant entities, ThingSpeak, display fields and buttons reach devices directly through
+    `CachedDeviceAccess`/`CachedDeviceRead`, resolved once at load (a direct `HALValue` pointer when the device offers
+    one); the scheduler moves to that later. README diagram redrawn, new ARCHITECTURE section "Direct device access".
+- New documentation sections:
+  - ARCHITECTURE "How an OTA update runs": espota invitation -> DALHAL restarts into the updater -> the updater
+    answers the next try, checks, writes `ota_0`, boots it -> pending until network up; the browser/curl way; the old
+    two app layout. The updater does mostly updates, and it is what makes OTA possible at all (DALHAL can not
+    overwrite the partition it runs from); also in the recovery README introduction.
+  - ARCHITECTURE and recovery README "A firmware for the wrong board": the four checks (build target check, flash
+    size, `esp_image_verify` with the chip id, pending until network up) and why a wrong image ends in the updater,
+    not in a crash loop.
 
 ## 2026-12-09
 

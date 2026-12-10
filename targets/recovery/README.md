@@ -4,6 +4,10 @@ A minimal ESP-IDF app in the `factory` partition. It only receives a new DALHAL 
 single app partition (`ota_0`). DALHAL itself has no second app copy any more: the space of the old `app1` goes to
 the app (4 MB flash: 2.125 MB instead of 1.44 MB).
 
+Despite the name, updating is its everyday job: every OTA update of DALHAL goes through it (DALHAL restarts into
+it), and recovering a broken app is the exception. As DALHAL can not overwrite the partition it runs from, the updater
+is also what makes OTA possible at all: a device can only be updated over the network when this safety net is on it.
+
 Layouts (every ESP32 env of `targets/esp-idf`):
 
 | Partition | 4 MB `partitions_recovery_32mbit.csv` | 8 MB `partitions_recovery_64mbit.csv` |
@@ -41,7 +45,8 @@ The upload saves both ELFs in `secrets/flashed/<port>/` as the other uploads (`t
   then restart. From `system/update` (also the button "start the updater" in the System Info tab) and from an
   espota invitation to the app (the app does not answer and restarts, the updater answers the next try of
   espota.py, which tries 10 times every 10 s: `pio run -t upload` with the IP works as before, ~37 s in all).
-- The app is not valid: no image, an interrupted update, or a rollback: a new app is confirmed
+- The app is not valid: no image, an interrupted update, or a new app that was never confirmed (there is only one
+  app partition, so this is not a rollback to an older DALHAL, the updater takes its place): a new app is confirmed
   (`esp_ota_mark_app_valid_cancel_rollback`) when its network is up; restarted before that (crash, hang + watchdog,
   power loss) the bootloader marks it invalid and starts the updater (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` in
   both projects).
@@ -49,6 +54,11 @@ The upload saves both ELFs in `secrets/flashed/<port>/` as the other uploads (`t
   the app at once, before the network is started.
 
 Without an update for `idle` seconds (default 600) it boots the app again, when the app is valid.
+
+A crash of a confirmed DALHAL does not start the updater: DALHAL itself then starts its failsafe mode for 10 minutes
+(network, GUI, files, OTA, no devices or scripts, see [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md)). The
+updater is for a firmware that is broken from the start, failsafe mode for a working firmware that crashed because of
+what it was given to run.
 
 ## Network
 
@@ -70,6 +80,28 @@ Without an update for `idle` seconds (default 600) it boots the app again, when 
 - `POST /wifi` (also "Save WiFi" on the page) saves new WiFi settings and connects. The body is
   `<ssid b64url>:<pass b64url>` (as DALHAL's `wifi/set_b64`), header `X-OTA-Password` when a password is set.
   They are written to the NVS place DALHAL reads them from. This is the only time the recovery writes WiFi settings.
+
+## A firmware for the wrong board
+
+Four checks stand between a wrong image and a device that can not be reached. The last two are part of ESP-IDF and
+the bootloader, so they hold even if the first ones fail:
+
+1. **Before the upload**: the build compares its env with the device (`tools/dalhal_target_check.py`, it asks the
+   device by `system/info` when the upload port is an IP) and stops on a mismatch.
+2. **Flash size**: the updater (`ImageFitsChip` in `main/rc_update.cpp`, and DALHAL's own OTA in
+   `ports/esp-idf/ArduinoOTA`) refuses an image whose header asks for more flash than the chip has, on the first block.
+3. **Chip**: before the new image is made the boot partition, `esp_image_verify` checks it (header, checksum,
+   SHA-256, and the chip id against the chip it runs on). An ESP32 image on an ESP32-C3/C6, or the other way, is
+   "not valid": it is never booted, and the app already there stays the boot partition. The bootloader checks the
+   chip id again before it starts an app.
+4. **Pending until the network is up**: should a wrong image get through anyway, it crashes long before its network
+   is up (an image for another CPU architecture, Xtensa vs RISC-V, at its first instruction). It is still pending,
+   so at the next boot the bootloader marks it invalid and starts the updater, where the right image can be uploaded.
+   It is not started again, so there is no crash loop.
+
+The only repeated cycle left is a firmware that confirms itself (its network came up) and crashes later: crash,
+failsafe mode for 10 minutes, normal start, crash. That is intended: the device is reachable most of the time, and
+failsafe mode takes an OTA update (it hands it to the updater, as the normal app does).
 
 ## Build and flash
 

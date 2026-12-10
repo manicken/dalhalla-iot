@@ -60,10 +60,67 @@ ESP-IDF (no Arduino core). On the PC it is provided by `pc_simulation`. What a p
   (`RecoveryUpdater::ConfirmApp`). If it crashes or hangs before that, the bootloader marks it invalid and starts the
   recovery updater, which stays reachable on the network (and over serial for Wi-Fi setup) until a working image is
   uploaded. The device is never left without a way to update it.
-- **Failsafe mode**: if DALHAL crashes repeatedly, the next boot skips the configuration and starts only the network
-  (access point `DALHAL-App-Crashed-<MAC>` plus the known Wi-Fi), OTA, HTTP and the file routes, for 10 minutes. So a
-  bad `/hal/cfg.json` or script can always be fixed or removed over the network.
+- **Failsafe mode** (in DALHAL itself, not in the updater): after a crash (panic or watchdog reset) the next boot
+  does not start DALHAL's devices and scripts, as they may be what crashed. It saves the core dump to
+  `/last_core.dump` and starts only the ways in: the network (access point `DALHAL-App-Crashed-<MAC>` plus the known
+  Wi-Fi), OTA, the HTTP server with the built in GUI and the WebSocket API in failsafe mode, and the file routes. After
+  10 minutes it restarts normally. So whatever made the device crash (a config, a script, a file) can always be fixed
+  or removed over the network.
+  The failsafe code has to be in DALHAL, as it uses parts of the API (WebSocket, file routes, GUI).
+
 - One image per board (`full_<board>`) holds all of it for the first flash over USB.
+
+The two protect against different things: the updater against a firmware that is broken from the start, failsafe
+mode against a working firmware that crashed because of what it was given to run.
+
+### How an OTA update runs
+
+DALHAL never writes a new firmware itself (when the recovery updater is there): it hands the update over to the
+updater by restarting into it. Despite its name, updating is what the updater does most of the time; recovering a
+broken app is the exception. With only one app partition DALHAL can not overwrite itself, so the updater is also what
+makes OTA possible at all: a device can only be updated over the network when this safety net is on it.
+
+With PlatformIO / espota (`upload_port = <device-ip>`):
+
+1. espota.py sends its UDP invitation to DALHAL, which runs as usual (also in failsafe mode).
+2. DALHAL's ArduinoOTA calls `onInvitation` (`src/App/App.cpp`): `RecoveryUpdater::Request()` writes
+   `recovery`/`req` = 1 to NVS, makes the factory partition the boot partition and restarts. DALHAL does not answer
+   the invitation.
+3. espota.py tries again every 10 s (up to 10 times); now the recovery updater answers and receives the image.
+4. The updater checks it (flash size on the first block, then `esp_image_verify` with checksum, SHA-256 and chip id),
+   writes `ota_0`, makes it the boot partition and restarts. About 37 s in all.
+5. The new DALHAL is pending and confirms itself when its network is up (see above).
+
+From the browser or curl:
+
+1. The "start the updater" button in the System Info tab, or the command `system/update`, does the same restart.
+2. Upload on the updater's page `http://<device-ip>/`, or `curl --data-binary @firmware.bin http://<device-ip>/update`
+   (`?target=fs` for a LittleFS image).
+3. Without an upload for 10 minutes the updater starts DALHAL again (when it is valid).
+
+Without a recovery updater (the old layout with two app partitions, only while a device is migrated) DALHAL's own
+ArduinoOTA writes the other app partition directly. Details: [targets/recovery/README.md](../targets/recovery/README.md).
+
+### A firmware for the wrong board over OTA
+
+Four checks stand between a wrong image and a device that can not be reached, and the last two are part of ESP-IDF
+and the bootloader, not of DALHAL:
+
+1. **Before the upload**: the build compares its env with the device (`tools/dalhal_target_check.py`, it asks the
+   device by `system/info` when the upload port is an IP) and stops on a mismatch.
+2. **Flash size**: the recovery updater (and DALHAL's own OTA) refuses an image whose header asks for more flash than
+   the chip has (`ImageFitsChip`), on the first block.
+3. **Chip**: before the new image is made the boot partition, `esp_image_verify` checks it, also its chip id against
+   the chip it runs on. An ESP32 image on an ESP32-C3/C6 (or the other way) is "not valid", is never booted, and
+   the DALHAL already there keeps running. The bootloader checks the chip id again before it starts an app.
+4. **Pending until the network is up**: should a wrong image get through anyway, it crashes long before its network
+   is up (an image for another CPU architecture, Xtensa vs RISC-V, at its first instruction). It is still pending, so
+   at the next boot the bootloader marks it invalid and starts the recovery updater, where the right image can be
+   uploaded. It is not started again, so there is no crash loop.
+
+The only repeated cycle left is a firmware that confirms itself (its network came up) and crashes later: crash,
+failsafe mode for 10 minutes, normal start, crash. That is intended: the device is reachable most of the time, and
+failsafe mode takes an OTA update.
 
 See [targets/recovery/README.md](../targets/recovery/README.md).
 
@@ -73,7 +130,7 @@ See [targets/recovery/README.md](../targets/recovery/README.md).
 
 1. `Network::PreInit`; all usable GPIOs are set to inputs (tri-state), so nothing drives a pin before its device
    owns it.
-2. Crash check. After repeated crashes: failsafe mode (see above) and stop here.
+2. Crash check: was the last reset a panic or a watchdog? Then failsafe mode (see above) and stop here.
 3. Mount LittleFS. Load `/sys/cfg.json` (`SystemConfig`): SPI buses, SD card, W5500, boot display. Their pins are
    reserved for the rest of the run. A missing or broken system config is logged and the board defaults are used.
 4. `Network::Begin`: Wi-Fi and/or W5500. Every time the network comes up (`onNetworkEvent(Up)`): WebSocket API, NTP,
@@ -156,7 +213,7 @@ the same validation (`hal/scripts/check`) before saving.
 
 ## Command API
 
-All control goes through one command tree (`src/DALHAL/API/DALHAL_CommandExecutor.cpp`):
+Control from outside the device goes through one command tree (`src/DALHAL/API/DALHAL_CommandExecutor.cpp`):
 
 ```text
 hal/read/value/temps:a:b          system/info          wifi/scan
@@ -167,12 +224,31 @@ It is used by:
 
 - the WebSocket at `ws://<ip>/ws` (the GUI)
 - the serial port (USB-UART or USB-Serial/JTAG)
-- the scheduler (`halcmd`)
-- Home Assistant entities (`target` of a switch/number/button)
+- the scheduler, for now (`halcmd`); it will move to direct access (below)
+
+The command tree parses text on every call. It is for people and outside programs, not for the device's own parts.
 
 Answers that are larger than one line are sent as **BlockStreamer** frames (`start_chunked` … `end_chunked`, with a
 tag and a data type), written straight from the device to the output in small pieces, so a large JSON answer needs no
 large buffer. See [API.md](API.md).
+
+## Direct device access inside the device (CDA / CDR)
+
+Everything inside the device that uses another device holds a `CachedDeviceAccess` (read and write) or a
+`CachedDeviceRead` (read only), `src/DALHAL/Core/Types`. It is set once from a path (`temps:a:b`, `hum#humidity`,
+`arr[3]`) when the config or the script is loaded, and keeps what is needed to reach the value: a pointer to the
+device's value itself (a `HALValue`) when the device offers one, else the device and the function pointer. A read or write then costs one
+call, with no parsing and no search. An unknown path or function is an error at load time.
+
+Used by:
+
+- scripts (every device reference in an expression or assignment)
+- Home Assistant entities (`source` of a sensor, `target` of a switch/number/button)
+- ThingSpeak fields, SSD1306 display fields (`source`), buttons
+- the scheduler, planned (today it sends commands)
+
+Because the objects hold pointers to devices, they are rebuilt whenever the devices are: a config reload recreates
+the devices together with the services that use them, and removes the loaded scripts before they are loaded again.
 
 ## Web GUI
 

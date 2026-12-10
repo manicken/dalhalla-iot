@@ -79,10 +79,11 @@ Listeners (scripts, Home Assistant entities, ThingSpeak) compare it with the las
 and safe from interrupts, nothing is allocated, no event is lost between two checks, and devices need no list of
 listeners. Which events a type supports is chosen at compile time, so unused events cost nothing.
 
-### 7. One command language everywhere
+### 7. One command language outside, direct access inside
 
-The web GUI, the serial port, the scheduler and Home Assistant targets all use the same command tree
-(`hal/write/value/led/1`, `system/info`, `wifi/scan`). Answers are streamed in frames, so a large answer (the schema
+The web GUI and the serial port use the same command tree (`hal/write/value/led/1`, `system/info`, `wifi/scan`).
+Inside the device, scripts and services (Home Assistant, ThingSpeak, displays) use the same device paths, but they are
+resolved once at load time into direct pointers, so a read or write does no text parsing. Answers are streamed in frames, so a large answer (the schema
 of all device types) needs no large buffer. The GUI console builds its buttons from `help`.
 
 ### 8. Built for devices that are hard to reach
@@ -92,8 +93,8 @@ DALHAL grew out of devices in a greenhouse, a henhouse and at a heat pump. So:
 - a **recovery updater** in its own partition (similar to Tasmota's safeboot on ESP32): updates, a fallback to the updater
   when a new firmware does not get its network up (one app partition: there is no older version to go back to, but
   the device stays updatable), and Wi-Fi setup over serial even when DALHAL itself is broken
-- a **failsafe mode** after repeated crashes (similar to ESPHome's safe mode): no config and no scripts are loaded,
-  only network, OTA and file access, so a bad config can be fixed remotely
+- a **failsafe mode** after any crash (similar to ESPHome's safe mode): for 10 minutes no config and no scripts are
+  loaded, only network, the GUI, OTA and file access, so whatever made the device crash can be fixed remotely
 - **Wi-Fi setup over the USB cable** from the browser ([InitialCfgGui](../InitialCfgGui/README.md)) as the normal
   path, the access point only as fallback
 - Wi-Fi settings in NVS, untouched by updates and by the first-flash upload

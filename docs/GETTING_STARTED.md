@@ -112,9 +112,12 @@ See [CONFIGURATION.md](CONFIGURATION.md#home-assistant).
 
 A new firmware that crashes or hangs before its network is up is not started again: the device starts the recovery
 updater instead, so upload a working firmware there (there is only one app partition, so no older version to go back
-to). A device whose firmware crashes repeatedly
-starts in failsafe mode (access point `DALHAL-App-Crashed-<MAC>`, OTA and the Files routes) for 10 minutes, so it can
-be fixed over the network. See [targets/recovery/README.md](../targets/recovery/README.md).
+to).
+
+After a crash (panic or watchdog), DALHAL starts in failsafe mode for 10 minutes: no devices and no scripts, only
+the network (also the access point `DALHAL-App-Crashed-<MAC>`, password `12345678`), the GUI, OTA and the Files
+tab, so a config or script that makes the device crash can be fixed or removed. The core dump of the crash is saved
+as `/last_core.dump`. See [targets/recovery/README.md](../targets/recovery/README.md).
 
 ## Trying it on the PC
 

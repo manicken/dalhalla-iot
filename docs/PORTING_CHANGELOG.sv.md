@@ -62,6 +62,28 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   borttaget: hjälpen för en enhet är `?<path>` i kommandona själva (`hal/read/value/?hum`).
 - Rot-README omskriven: den beskrev den gamla Arduino/WiFiManager/FSBrowser-uppsättningen och WebSocket på port 82.
   Nu en översikt med funktioner, kort, snabbstart (full image, InitialCfgGui, GUI) och ett dokumentationsindex.
+- Dokumentationen rättad efter genomläsning:
+  - Ingen "rollback": det finns en app-partition, alltså ingen äldre DALHAL att gå tillbaka till. En ny image som
+    kraschar eller hänger innan nätverket är uppe markeras ogiltig av bootloadern och recovery-uppdateraren startar i
+    stället (README, ARCHITECTURE, COMPARISON, GETTING_STARTED, recovery-README "When it runs").
+  - Kraschhantering: failsafe startar efter varje krasch (panic eller watchdog), inte efter upprepade krascher, och
+    ligger i DALHAL (den använder WebSocket-API:t, filrouterna och GUI:t), inte i uppdateraren. Den sparar core
+    dumpen, kör 10 minuter och startar sedan om som vanligt. Uppdateraren skyddar mot en firmware som är trasig från
+    början, failsafe mot en fungerande firmware som kraschar på det den fått att köra.
+  - Ett kommandospråk bara utåt (webb-GUI, serieport, schemaläggaren tills vidare med `halcmd`). Skript, Home
+    Assistant-entiteter, ThingSpeak, displayfält och knappar når enheterna direkt via
+    `CachedDeviceAccess`/`CachedDeviceRead`, uppslaget en gång vid laddning (en direkt `HALValue`-pekare när enheten
+    erbjuder det); schemaläggaren flyttas dit senare. README-diagrammet omritat, nytt ARCHITECTURE-avsnitt
+    "Direct device access".
+- Nya dokumentationsavsnitt:
+  - ARCHITECTURE "How an OTA update runs": espota-inbjudan -> DALHAL startar om till uppdateraren -> uppdateraren
+    svarar på nästa försök, kontrollerar, skriver `ota_0`, startar den -> pending tills nätverket är uppe; vägen via
+    webbläsare/curl; den gamla layouten med två app-partitioner. Uppdateraren gör mest uppdateringar och är det som
+    gör OTA möjlig överhuvudtaget (DALHAL kan inte skriva över partitionen den kör från); även i recovery-README:s
+    inledning.
+  - ARCHITECTURE och recovery-README "A firmware for the wrong board": de fyra kontrollerna (byggets target-kontroll,
+    flash-storlek, `esp_image_verify` med chip-id, pending tills nätverket är uppe) och varför en fel image hamnar i
+    uppdateraren och inte i en crash loop.
 
 ## 2026-12-09
 

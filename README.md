@@ -8,14 +8,22 @@ devices. A device is changed from the browser while it runs: no compiler, no ref
 - **DAL** = Device Abstraction Layer (named devices that scripts, the GUI and Home Assistant use)
 
 ```text
- /hal/cfg.json  ──►  device tree  ◄──  scripts (/scripts/*.txt)
- (what is there)     temps:a:b         (what happens: on temps:a:b@ValueChange then ... endon)
-                         ▲
-                         │  one command language: hal/read/value/temps:a:b
-        ┌────────────────┼──────────────────┬──────────────────┐
-     web GUI         serial port       Home Assistant       scheduler
-   (WebSocket)     (USB / UART)          (MQTT)           (/schedule)
+ /hal/cfg.json ──► device tree ◄── inside the device: direct access, resolved once when loaded
+ (what is there)    temps:a:b       (CachedDeviceAccess / CachedDeviceRead)
+                        ▲             ├─ scripts      on temps:a:b@ValueChange then ... endon
+                        │             ├─ Home Assistant entities (MQTT)   "source":"temps:a:b"
+                        │             ├─ ThingSpeak, display fields, buttons
+                        │             └─ scheduler (planned; today it sends commands)
+                        │
+                        │ from outside: the command language, parsed per command
+                 hal/read/value/temps:a:b
+               ┌────────┴─────────┐
+            web GUI           serial port
+          (WebSocket)        (USB / UART)
 ```
+
+Both use the same paths (`temps:a:b`, `hum#humidity`). Inside the device a path is looked up once when the config or
+script is loaded, and then read or written through a pointer, without parsing text.
 
 ## Features
 
@@ -29,10 +37,14 @@ devices. A device is changed from the browser while it runs: no compiler, no ref
 - **Web GUI** built into the firmware: console, file manager, form based config editor with schema validation and a
   GPIO/pinout view, script editor, system config, import/export, system info, Wi-Fi setup, and GUI extensions
   (e.g. a REGO600 panel), all over one WebSocket.
-- **The same command API** over WebSocket, serial port, scheduler and scripts.
-- **Safe updates.** A small recovery updater sits in its own flash partition. A new firmware that does not come up
-  (crash or hang before its network is up) is not started again: the device boots the updater instead, which waits
-  for a new upload. A crash loop later on starts a failsafe mode with an access point and OTA.
+- **One command API** for the outside (WebSocket GUI, serial port), and direct cached access for everything inside
+  the device (scripts, Home Assistant, ThingSpeak, displays), with the same device paths.
+- **Always reachable after a crash.** After any crash (panic or watchdog) DALHAL boots into a failsafe mode for
+  10 minutes: no config, no scripts, only the network (with its own access point), the GUI, file access and OTA, so
+  whatever made it crash can be fixed or removed over the network.
+- **Safe updates.** A small recovery updater sits in its own flash partition. It only steps in when a new firmware is
+  broken (crashes or hangs before its network is up): then the device boots the updater instead, which waits for a
+  new upload.
 - **Ethernet** (W5500) as well as Wi-Fi, set in `/sys/cfg.json`.
 - **PC simulation.** The whole runtime builds for Windows/Linux (`pc_sim`), for debugging with gdb.
 

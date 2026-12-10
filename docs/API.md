@@ -1,7 +1,9 @@
 # Command API
 
-DALHAL has one command language. The same command does the same thing whether it comes from the web GUI
-(WebSocket), the serial port, the scheduler or a Home Assistant entity. `help` returns the whole tree with a help text
+DALHAL has one command language for control from outside the device. The same command does the same thing whether
+it comes from the web GUI (WebSocket) or the serial port. The scheduler also sends commands for now (`halcmd`).
+Scripts and services inside the device (Home Assistant, ThingSpeak, displays) do not use it: they reach devices
+directly, see "Direct device access" in [ARCHITECTURE.md](ARCHITECTURE.md). `help` returns the whole tree with a help text
 for every command; the GUI console turns it into buttons and autocomplete.
 
 ## Transports
