@@ -110,7 +110,9 @@ See [CONFIGURATION.md](CONFIGURATION.md#home-assistant).
 - GUI: the update button in *System Info* restarts into the recovery updater; upload the new `firmware.bin` on its
   page `http://<device-ip>/`.
 
-A new firmware that does not get its network up is rolled back by itself. A device whose firmware crashes repeatedly
+A new firmware that crashes or hangs before its network is up is not started again: the device starts the recovery
+updater instead, so upload a working firmware there (there is only one app partition, so no older version to go back
+to). A device whose firmware crashes repeatedly
 starts in failsafe mode (access point `DALHAL-App-Crashed-<MAC>`, OTA and the Files routes) for 10 minutes, so it can
 be fixed over the network. See [targets/recovery/README.md](../targets/recovery/README.md).
 

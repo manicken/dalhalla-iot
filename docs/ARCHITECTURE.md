@@ -55,8 +55,11 @@ ESP-IDF (no Arduino core). On the PC it is provided by `pc_simulation`. What a p
 - **Recovery updater** (`targets/recovery`): a small ESP-IDF app with Wi-Fi/W5500, an upload web page, espota
   support and Wi-Fi setup over serial. DALHAL restarts into it for an update (`system/update`, or the espota
   invitation). It writes the new DALHAL into `ota_0` and boots it.
-- **Rollback**: a new DALHAL image is "pending" until its network is up, then it confirms itself
-  (`RecoveryUpdater::ConfirmApp`). If it crashes or hangs before that, the bootloader returns to the recovery updater.
+- **No rollback, a fallback to the updater**: there is only one app partition, so there is no older DALHAL to go
+  back to. A new DALHAL image is "pending" until its network is up, then it confirms itself
+  (`RecoveryUpdater::ConfirmApp`). If it crashes or hangs before that, the bootloader marks it invalid and starts the
+  recovery updater, which stays reachable on the network (and over serial for Wi-Fi setup) until a working image is
+  uploaded. The device is never left without a way to update it.
 - **Failsafe mode**: if DALHAL crashes repeatedly, the next boot skips the configuration and starts only the network
   (access point `DALHAL-App-Crashed-<MAC>` plus the known Wi-Fi), OTA, HTTP and the file routes, for 10 minutes. So a
   bad `/hal/cfg.json` or script can always be fixed or removed over the network.

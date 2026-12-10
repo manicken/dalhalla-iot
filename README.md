@@ -31,7 +31,8 @@ devices. A device is changed from the browser while it runs: no compiler, no ref
   (e.g. a REGO600 panel), all over one WebSocket.
 - **The same command API** over WebSocket, serial port, scheduler and scripts.
 - **Safe updates.** A small recovery updater sits in its own flash partition. A new firmware that does not come up
-  rolls back on its own, and a crash loop starts a failsafe mode with an access point and OTA.
+  (crash or hang before its network is up) is not started again: the device boots the updater instead, which waits
+  for a new upload. A crash loop later on starts a failsafe mode with an access point and OTA.
 - **Ethernet** (W5500) as well as Wi-Fi, set in `/sys/cfg.json`.
 - **PC simulation.** The whole runtime builds for Windows/Linux (`pc_sim`), for debugging with gdb.
 

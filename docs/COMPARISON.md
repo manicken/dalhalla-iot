@@ -89,8 +89,9 @@ of all device types) needs no large buffer. The GUI console builds its buttons f
 
 DALHAL grew out of devices in a greenhouse, a henhouse and at a heat pump. So:
 
-- a **recovery updater** in its own partition (similar to Tasmota's safeboot on ESP32): updates, rollback of a new
-  firmware that does not get its network up, and Wi-Fi setup over serial even when DALHAL itself is broken
+- a **recovery updater** in its own partition (similar to Tasmota's safeboot on ESP32): updates, a fallback to the updater
+  when a new firmware does not get its network up (one app partition: there is no older version to go back to, but
+  the device stays updatable), and Wi-Fi setup over serial even when DALHAL itself is broken
 - a **failsafe mode** after repeated crashes (similar to ESPHome's safe mode): no config and no scripts are loaded,
   only network, OTA and file access, so a bad config can be fixed remotely
 - **Wi-Fi setup over the USB cable** from the browser ([InitialCfgGui](../InitialCfgGui/README.md)) as the normal
