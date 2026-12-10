@@ -61,7 +61,7 @@ namespace DALHAL {
         // (DeviceReports: "set reached after 85 ms", "already at set ...", "motion timeout ...").
 
         /** in begin() (all devices exist): the target and its StateChange event (none = no state feedback) */
-        void FeedbackSetup(CachedDeviceAccess* target);
+        void FeedbackSetup(Device* target);
         /** before the write/exec: remembers the report seq of the target (a report posted during the write counts) */
         void FeedbackBegin(const char* command);
         /** after the write/exec: a failed write, or no state feedback: answered at once (the state is published by

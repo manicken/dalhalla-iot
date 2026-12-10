@@ -129,6 +129,9 @@
 // RF433
 #define DALHAL_REACTIVE_CFG_TX433                 (DALHAL_REACTIVE_FEATURE_WRITE) /* implemented */
 #define DALHAL_REACTIVE_CFG_TX433_UNIT            (DALHAL_REACTIVE_FEATURE_WRITE) /* implemented */
+// Scheduler (only Trigger (custom) and StateChange exist, also in development mode)
+#define DALHAL_REACTIVE_CFG_SCHEDULER             (DALHAL_REACTIVE_FEATURE_CUSTOM) /* implemented */
+#define DALHAL_REACTIVE_CFG_SCHEDULER_ITEM        (DALHAL_REACTIVE_FEATURE_STATE_CHANGE | DALHAL_REACTIVE_FEATURE_CUSTOM) /* implemented */
 // Script
 #define DALHAL_REACTIVE_CFG_SCRIPT_VARIABLE         (DALHAL_REACTIVE_FEATURE_VALUE_CHANGE) /* implemented */
 #define DALHAL_REACTIVE_CFG_SCRIPT_CONSTVAR         (DALHAL_REACTIVE_FEATURE_NONE) /* nothing to implement, cannot either as read events from value ref is hard to implement */
@@ -179,7 +182,10 @@
 #define DALHAL_REACTIVE_CFG_REGO600_REGISTRY_ITEM (DALHAL_REACTIVE_FEATURE_ALL) /* implemented */
 // RF433
 #define DALHAL_REACTIVE_CFG_TX433                 (DALHAL_REACTIVE_FEATURE_ALL) /* implemented */
-#define DALHAL_REACTIVE_CFG_TX433_UNIT            (DALHAL_REACTIVE_FEATURE_ALL) /* implemented */
+#define DALHAL_REACTIVE_CFG_TX433_UNIT            (DALHAL_REACTIVE_FEATURE_WRITE) /* implemented */
+// Scheduler (only Trigger (custom) and StateChange exist, also in development mode)
+#define DALHAL_REACTIVE_CFG_SCHEDULER             (DALHAL_REACTIVE_FEATURE_CUSTOM) /* implemented */
+#define DALHAL_REACTIVE_CFG_SCHEDULER_ITEM        (DALHAL_REACTIVE_FEATURE_STATE_CHANGE | DALHAL_REACTIVE_FEATURE_CUSTOM) /* implemented */
 // Script
 #define DALHAL_REACTIVE_CFG_SCRIPT_VARIABLE       (DALHAL_REACTIVE_FEATURE_ALL) /* implemented */
 #define DALHAL_REACTIVE_CFG_SCRIPT_CONSTVAR       (DALHAL_REACTIVE_FEATURE_ALL) /* nothing to implement, cannot either as read events from value ref is hard to implement */

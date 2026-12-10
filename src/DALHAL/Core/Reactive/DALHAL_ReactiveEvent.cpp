@@ -26,7 +26,9 @@
 #include <DALHAL/Support/DALHAL_Logger.h>
 
 namespace DALHAL {
-    ReactiveEvent::SimpleContext::SimpleContext(uint32_t& current) : current(current) { }
+    // lastSeen starts at the current count: only events after the subscription fire (it was not initialized,
+    // so a script event could fire once at load, depending on what the heap held)
+    ReactiveEvent::SimpleContext::SimpleContext(uint32_t& current) : lastSeen(current), current(current) { }
 
     bool ReactiveEventDefault(void* context) {
         GlobalLogger.Error(F("ReactiveEventDefault triggered"));

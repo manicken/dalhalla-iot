@@ -23,49 +23,37 @@
 
 #pragma once
 
-
-//#include <Arduino.h>
-
-//#include <ArduinoJson.h>
-//#include <stdlib.h>
-
 #include <DALHAL/Core/Types/DALHAL_Device.h>
 #include <DALHAL/Core/Types/DALHAL_Value.h>
 #include <DALHAL/Core/Types/DALHAL_ZeroCopyString.h>
+#include <DALHAL/Core/Types/DALHAL_CachedDeviceRead.h>
+#include <DALHAL/Core/Types/DALHAL_CachedDeviceWrite.h>
 
 namespace DALHAL {
 
+    /**
+     * Read and write direct access to a device value: a CachedDeviceRead and a CachedDeviceWrite set from the same
+     * path (each with direct function pointers, one call per access). For read only use CachedDeviceRead, for
+     * write only CachedDeviceWrite, for exec functions CachedDeviceExec.
+     * Set succeeds when the path can be read or written (or both); the other side then returns an error.
+     */
     class CachedDeviceAccess {
     private:
-        Device* device;
-        /** 
-         * some devices can give direct access to the internal value
-         * so in those cases this will allow that
-         */
-        HALValue* valueDirectAccessPtr;
-        /** 
-         * allows direct access to functions by name, 
-         * or actually sub values defined by using # in uidPath#subItem
-         */
-        FunctionTypes::ReadToHALValue readToHalValueFunc;
-        FunctionTypes::WriteHALValue writeFromHalValueFunc;
-        FunctionTypes::Exec execFunc;
-        
-        FunctionTypes::BracketOpRead bracketReadFunc;
-        FunctionTypes::BracketOpWrite bracketWriteFunc;
-        CachedDeviceAccess* bracketAccessSubscriptOperand;
-        
+        CachedDeviceRead read;
+        CachedDeviceWrite write;
+        Device* device = nullptr;
     public:
-        CachedDeviceAccess();
-        ~CachedDeviceAccess();
-        bool Set(const char* uidPathAndFuncName);
-        bool Set(ZeroCopyString zcStrUidPathAndFuncName);
-        //CachedDeviceAccess(const char* uidPathAndFuncName);
-        //CachedDeviceAccess(ZeroCopyString zcStrUidPathAndFuncName);
+        CachedDeviceAccess() = default;
+        CachedDeviceAccess(const CachedDeviceAccess&) = delete;
+        CachedDeviceAccess& operator=(const CachedDeviceAccess&) = delete;
 
-        HALOperationResult Exec();
-        HALOperationResult WriteSimple(const HALValue& val);
-        HALOperationResult ReadSimple(HALValue& val);
+        bool Set(const char* uidPathAndFuncName) { return Set(ZeroCopyString(uidPathAndFuncName)); }
+        bool Set(ZeroCopyString zcStrUidPathAndFuncName);
+
+        HALOperationResult WriteSimple(const HALValue& val) { return write.WriteSimple(val); }
+        HALOperationResult ReadSimple(HALValue& val) { return read.ReadSimple(val); }
+        bool CanRead() const { return read.IsValid(); }
+        bool CanWrite() const { return write.IsValid(); }
         /** the device found by Set (nullptr = not found), e.g. to subscribe to its events or read its reports */
         Device* GetDevice() const { return device; }
     };

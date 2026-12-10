@@ -39,7 +39,6 @@ No porting needed.
 - C/C++ standard library: `string`, `vector`, `functional`, `chrono`, `mutex`, `queue`, `stack`, `memory`, C headers
 - ArduinoJson 6
 - PubSubClient (own fork in `lib/PubSubClient`, only needs a `Client`)
-- TimeLib, TimeAlarms
 - fmt
 
 ## B. Arduino core subset

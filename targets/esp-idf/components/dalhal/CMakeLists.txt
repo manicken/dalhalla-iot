@@ -37,10 +37,10 @@ set(DALHAL_SRC_DIRS
     src/DALHAL/Devices/System
     src/DALHAL/Devices/Display
     src/DALHAL/Devices/DataStorageServices/ThingSpeak
+    src/DALHAL/Devices/Scheduler
     src/App
     src/DALHAL/Devices/_Registry
     src/DALHAL/Devices/Template
-    src/Scheduler
     src/System/Network
     src/System/Platform
     ports/common
@@ -64,15 +64,12 @@ list(APPEND DALHAL_SRCS
     "${REPO_ROOT}/src/Support/FS_Json.cpp"
     "${REPO_ROOT}/src/Support/NTP.cpp"
     "${REPO_ROOT}/src/Support/mimetable.cpp"
-    "${REPO_ROOT}/src/Support/Time_ext.cpp"
     "${REPO_ROOT}/src/System/WiFiConnectionManager.cpp"
     "${REPO_ROOT}/src/System/DeviceUID.cpp"
     "${REPO_ROOT}/src/System/Info.cpp"
     "${REPO_ROOT}/src/System/RecoveryUpdater.cpp"
     "${REPO_ROOT}/lib/PubSubClient/src/PubSubClient.cpp"
     "${REPO_ROOT}/lib/PubSubClient/src/PubSubClient_ErrorStrings.cpp"
-    "${LIBDEPS}/Time/Time.cpp"
-    "${LIBDEPS}/TimeAlarms/TimeAlarms.cpp"
     # WS2812FX with its effects, on Adafruit_NeoPixel; the pixel output (espShow) is Drivers/WS2812 on the
     # ESP-IDF RMT driver, the library's esp.c (Arduino RMT HAL) is not built
     "${LIBDEPS}/Adafruit NeoPixel/Adafruit_NeoPixel.cpp"
@@ -93,8 +90,6 @@ idf_component_register(
         "${REPO_ROOT}/src"
         ${PORT_DIRS}
         "${LIBDEPS}/ArduinoJson/src"
-        "${LIBDEPS}/Time"
-        "${LIBDEPS}/TimeAlarms"
         "${LIBDEPS}/Adafruit NeoPixel"
         "${LIBDEPS}/WS2812FX/src"
         "${LIBDEPS}/Adafruit GFX Library"

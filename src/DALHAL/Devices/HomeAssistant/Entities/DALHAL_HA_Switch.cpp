@@ -98,6 +98,7 @@ namespace DALHAL {
     
     HA_Switch::~HA_Switch() {
         delete cda;
+        delete cde;
     }
 
     void HA_Switch::PrintTo(StringBuilderStreamer& sbs) {
@@ -138,7 +139,7 @@ namespace DALHAL {
     };
 
     void HA_Switch::begin() {
-        FeedbackSetup(cda); // follows the StateChange of the target when it has one (LatchingRelay, Actuator, ...)
+        FeedbackSetup(cda != nullptr ? cda->GetDevice() : (cde != nullptr ? cde->GetDevice() : nullptr)); // follows the StateChange of the target when it has one (LatchingRelay, Actuator, ...)
     }
 
     void HA_Switch::loop() {
@@ -172,14 +173,14 @@ namespace DALHAL {
         const std::string command = zcVal.ToString();
         FeedbackBegin(command.c_str());
         // the target was not found when the cfg was loaded (unknown uid, or a device later in the cfg)
-        if (cda == nullptr) {
+        if (momentary ? (cde == nullptr) : (cda == nullptr)) {
             GlobalLogger.Error(F("HA_Switch: no target device, command ignored: "), hass_uid.c_str());
             SendAttributes("error", "no target device (not found when the cfg was loaded)");
             return HALOperationResult::DeviceNotFound;
         }
         if (momentary) {
             sendSwitchState(mqttClient, hass_uid.c_str(), false);
-            const HALOperationResult res = cda->Exec();
+            const HALOperationResult res = cde->Exec();
             FeedbackAfter(res);
             return res;
         }

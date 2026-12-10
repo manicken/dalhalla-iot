@@ -1,7 +1,7 @@
 # Command API
 
 DALHAL has one command language for control from outside the device. The same command does the same thing whether
-it comes from the web GUI (WebSocket) or the serial port. The scheduler also sends commands for now (`halcmd`).
+it comes from the web GUI (WebSocket) or the serial port.
 Scripts and services inside the device (Home Assistant, ThingSpeak, displays) do not use it: they reach devices
 directly, see "Direct device access" in [ARCHITECTURE.md](ARCHITECTURE.md). `help` returns the whole tree with a help text
 for every command; the GUI console turns it into buttons and autocomplete.
@@ -12,7 +12,6 @@ for every command; the GUI console turns it into buttons and autocomplete.
 |---|---|---|---|
 | WebSocket | `ws://<device-ip>/ws` (port 80) | one text message per command | text messages (control) and binary messages (data), see below |
 | Serial | USB-UART, or USB-Serial/JTAG on ESP32-C3/C6, 115200 baud | one line per command | lines, each ending with `\r\n` |
-| Scheduler | `/schedule/list.json`, `"func":"halcmd"` | `params` | to the log |
 
 The serial port also carries the log output; a client finds the answers by their frames.
 

@@ -27,7 +27,7 @@
 
 #include <Arduino.h>
 #include <ArduinoOTA.h>
-#include <TimeLib.h>
+#include <time.h>
 
 #include <DALHAL/DALHAL.h>
 #include <DALHAL/API/DALHAL_CommandExecutor.h>
@@ -39,10 +39,9 @@
 #if defined(DALHAL_PLATFORM_ESP32)
 #include <DALHAL/Drivers/SD/DALHAL_SD_Card.h>
 #include <DALHAL/Devices/System/DALHAL_SystemConfig.h>
-#include <Support/Time_ext.h>
 #include <System/RecoveryUpdater.h>
 #endif
-#include <Scheduler/Scheduler.h>
+#include <DALHAL/Support/DALHAL_Time.h>
 #include <System/Network/Network.h>
 #include <System/Info.h>
 #include <Support/NTP.h>
@@ -50,32 +49,6 @@
 namespace App {
 
     static Hooks hooks;
-
-    // ---------------- scheduler functions (the "function" of a schedule in the cfg) ----------------
-
-    static void Timer_SyncTime() {
-        Serial.println(F("Timer_SyncTime"));
-        NTP::NTPConnect();
-        tmElements_t now2;
-        breakTime(time(nullptr), now2);
-        int year = (int)now2.Year + 1970;
-        setTime(now2.Hour + 1, now2.Minute, now2.Second, now2.Day, now2.Month, year);
-    }
-
-    static void Alarm_SendToHalCmdExec(const OnTickExtParameters* param) {
-        Serial.println(F("Alarm_SendToHalCmdExec"));
-        const AsStringParameter* casted_param = static_cast<const AsStringParameter*>(param);
-        if (casted_param != nullptr) {
-            DALHAL::ZeroCopyString zcCmd(casted_param->str.c_str());
-            DALHAL::CommandExecutor::execute(zcCmd, nullptr);
-        }
-    }
-
-    static Scheduler::NameToFunction nameToFunctionList[] = {
-    //   name         , onTick            , onTickExt
-        {"ntp_sync"   , &Timer_SyncTime   , nullptr                  },
-        {"halcmd"     , nullptr           , &Alarm_SendToHalCmdExec },
-    };
 
     // ---------------- network ----------------
 
@@ -93,18 +66,22 @@ namespace App {
             DALHAL::BootDisplay::Print(text);
         }
         DALHAL::WebSocketAPI::setup(); // keeps a running server
-        NTP::NTPConnect();
+        NTP::NTPConnect();             // SNTP syncs again by itself (refreshtimesec of the NTP sys item)
         ArduinoOTA.begin();            // espota, "pio run -t upload" with the IP as upload_port
 #if defined(DALHAL_PLATFORM_ESP32)
         RecoveryUpdater::ConfirmApp(); // a new firmware is reachable: no rollback to the updater any more
 #endif
-        Scheduler::setup(nameToFunctionList, sizeof(nameToFunctionList) / sizeof(nameToFunctionList[0]));
-        Info::startTime = now();
+        // the start time once (a network that comes back is not a new start)
+        if (Info::startTime == 0 && time(nullptr) >= (time_t)DALHAL::Time::ValidEpochMin) {
+            Info::startTime = time(nullptr) - (time_t)DALHAL::Time::Uptime();
+        }
 #if defined(DALHAL_PLATFORM_ESP32)
         // the start times of the device on the SD card (when one was found at boot), the time is from NTP now
         if (FS_Json::FsType* sd = Drivers::SD_Card::Fs()) {
             File log = sd->open("/StartTimes.log", "a");
-            if (log) { log.println(Time_ext::GetTimeAsString(now()).c_str()); log.close(); }
+            char text[20];
+            DALHAL::Time::FormatLocal((uint32_t)time(nullptr), text);
+            if (log) { log.println(text); log.close(); }
         }
 #endif
         Backend::OnNetworkUp();
@@ -164,7 +141,6 @@ namespace App {
     void Loop() {
         ArduinoOTA.handle();
         HeartbeatLed::task();
-        Scheduler::HandleAlarms();
         DALHAL::loop(); // command queue, devices, script engine, SerialAPI
         Network::Loop();
     }

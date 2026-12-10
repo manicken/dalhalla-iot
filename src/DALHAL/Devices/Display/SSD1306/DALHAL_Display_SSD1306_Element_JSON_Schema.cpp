@@ -77,14 +77,14 @@ namespace DALHAL {
 
                 const char* sourceStr = JsonSchema::CommonConsumer::sourceField.ExtractFrom(*(context.jsonObjItem));
                 if (sourceStr != nullptr) {
-                    out->cdaSource = new CachedDeviceAccess();
-                    if (out->cdaSource->Set(sourceStr) == false) {
-                        delete out->cdaSource;
-                        out->cdaSource = nullptr;
+                    out->cdrSource = new CachedDeviceRead();
+                    if (out->cdrSource->Set(sourceStr) == false) {
+                        delete out->cdrSource;
+                        out->cdrSource = nullptr;
                     }
                 }
                 else
-                    out->cdaSource = nullptr;
+                    out->cdrSource = nullptr;
             }
 
         }

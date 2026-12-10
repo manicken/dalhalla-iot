@@ -27,6 +27,8 @@
 
 #include <DALHAL/Core/Types/DALHAL_OperationResult.h>
 #include <DALHAL/Core/Types/DALHAL_CachedDeviceAccess.h>
+#include <DALHAL/Core/Types/DALHAL_CachedDeviceWrite.h>
+#include <DALHAL/Core/Types/DALHAL_CachedDeviceExec.h>
 
 #include <DALHAL/ScriptEngine/Runtime/DALHAL_SCRIPT_ENGINE_CalcRPN.h>
 #include <DALHAL/ScriptEngine/Parser/DALHAL_SCRIPT_ENGINE_Script_Token.h>
@@ -43,7 +45,10 @@ namespace DALHAL {
         {
             DALHAL_NOCOPY_NOMOVE(ActionStatement);
 
+            // one of the three, by the operator: = writes, += etc. read and write, () executes
             CachedDeviceAccess* target;
+            CachedDeviceWrite* writeTarget;
+            CachedDeviceExec* execTarget;
             CalcRPN* calcRpn;
 
             ActionStatement();

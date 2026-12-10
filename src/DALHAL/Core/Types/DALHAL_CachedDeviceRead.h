@@ -43,7 +43,7 @@ namespace DALHAL {
         void* context;                  // context for handler (device, HALValue*, or subread)
         ReadHandler handler;            // function to call for reading
         void (*deleter)(void* context); // optional deleter for owned context
-        bool SetBracketAccess(const char* bracketPos, ZeroCopyString zcStrUidPathAndFuncName);
+        bool SetBracketAccess(const char* bracketPos, ZeroCopyString zcStrUidPathAndFuncName, bool reportErrors);
     public:
         // Construct from UID/path string
         //CachedDeviceRead(const char* uidPathAndFuncName);
@@ -51,6 +51,11 @@ namespace DALHAL {
         //CachedDeviceRead(ZeroCopyString zcStrUidPathAndFuncName); prevent usage that could lead to uncertain states
         /** emit errors inside so no reporting is needed here unless one need to specific */
         bool Set(ZeroCopyString zcStrUidPathAndFuncName);
+        bool Set(const char* uidPathAndFuncName) { return Set(ZeroCopyString(uidPathAndFuncName)); }
+        /** reportErrors false: no log entries (CachedDeviceAccess tries read and write, one of them may not exist) */
+        bool Set(ZeroCopyString zcStrUidPathAndFuncName, bool reportErrors);
+        /** a read is set up */
+        bool IsValid() const { return handler != &CachedDeviceRead::Handler_Invalid; }
 
         // Execute the read
         HALOperationResult ReadSimple(HALValue& val);

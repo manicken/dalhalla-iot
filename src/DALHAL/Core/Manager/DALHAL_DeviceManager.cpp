@@ -29,6 +29,7 @@
 #include <DALHAL/Devices/_Registry/DALHAL_DevicesRegistry.h>
 
 #include <DALHAL/Support/DALHAL_Logger.h>
+#include <DALHAL/Support/DALHAL_Time.h>
 #include <DALHAL/Core/JsonConfig/DALHAL_ArduinoJSON_ext.h>
 #include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h>
 
@@ -50,9 +51,11 @@ namespace DALHAL {
     bool DeviceManager::init() {
         if (DeviceManager::ReadJSON() == false) {
             //GlobalLogger.printAllLogs(Serial, false);
+            Time::MarkBootConfigLoaded(); // a later load is a reload (the scheduler starts its window from then)
             return false;
         }
         DeviceManager::begin(); // call the begin function on all loaded hal devices
+        Time::MarkBootConfigLoaded();
         return true;
     }
 
@@ -275,6 +278,7 @@ namespace DALHAL {
     }
 
     void DeviceManager::loop() {
+        Time::loop(); // before the devices: the scheduler reads the time state
         if ((devices == nullptr) || (deviceCount == 0)) return;
 
         for (int i=0;i<deviceCount;i++) {

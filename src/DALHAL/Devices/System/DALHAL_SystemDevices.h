@@ -72,6 +72,17 @@ namespace DALHAL {
     };
 #endif
 
+    /** NTP: the time zone (POSIX TZ, with DST), the servers and how often the clock is synced again */
+    class Sys_NTP : public Device {
+    public:
+        static const Registry::DefineBase RegistryDefine;
+        static Device* Create(DeviceCreateContext& context);
+        const Registry::DefineBase* GetRegistryDefine() override { return &RegistryDefine; }
+        void PrintTo(StringBuilderStreamer& sbs) override;
+
+        explicit Sys_NTP(DeviceCreateContext& context);
+    };
+
     class Sys_I2C : public Device {
     public:
         static const Registry::DefineBase RegistryDefine;

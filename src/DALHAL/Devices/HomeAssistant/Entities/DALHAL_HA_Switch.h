@@ -32,6 +32,7 @@
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>
 #include <DALHAL/Core/Types/DALHAL_CachedDeviceAccess.h>
+#include <DALHAL/Core/Types/DALHAL_CachedDeviceExec.h>
 
 #include <DALHAL/Core/Types/DALHAL_DeviceFunctionTable.h>
 
@@ -63,7 +64,8 @@ namespace DALHAL {
         static const char* PAYLOAD_OFF;
         static void SendDeviceDiscovery(PubSubClient& mqtt, const HA_DD_Context& ctx);
 
-        CachedDeviceAccess* cda;
+        CachedDeviceAccess* cda = nullptr;  // on/off: the state is read and written
+        CachedDeviceExec* cde = nullptr;    // momentary: the target is executed
         bool momentary;
 
     public:

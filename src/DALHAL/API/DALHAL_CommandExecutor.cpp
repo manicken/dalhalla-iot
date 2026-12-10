@@ -51,7 +51,6 @@
 #include <System/Info.h> // system/info
 
 #include <DALHAL/Drivers/HearbeatLed.h>
-#include <Scheduler/Scheduler.h>
 
 //#include <DALHAL/Core/JsonConfig/DALHAL_JSON_Schema_ToJsonString.h>
 #include <DALHAL/Core/JsonConfig/DALHAL_JSON_Schema_ToJsonString.h>
@@ -167,7 +166,6 @@ namespace DALHAL {
     bool ConnectToNewWiFi(const char* ssid, const char* pass);
     bool reloadJSON(ZeroCopyString& zcStr, CommandCallback cb);
 
-    HALOperationResult Exec_Scheduler_Cmd(ZeroCopyString& zcStr, CommandCallback cb); // TODO to be implemented as a device
 
     HALOperationResult Exec_Help_Cmd_All(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_Help_Cmd_Type(ZeroCopyString& zcStr, CommandCallback cb);
@@ -316,7 +314,6 @@ namespace DALHAL {
 #endif
         DALHAL_CMD_EXEC_ENTRY_WFLAG("printLog", Exec_PrintLog, CommandNode::Flags::AUTOGEN_BUTTON, "print log"),
         DALHAL_CMD_EXEC_ENTRY_WFLAG("clearLog", Exec_ClearLog, (CommandNode::Flags::AUTOGEN_BUTTON | CommandNode::Flags::DANGER), "clear log"),
-        DALHAL_CMD_EXEC_ENTRY("schedule", Exec_Scheduler_Cmd, "Schedule commands"), // to be removed in the future as it would be implemented as a device
         DALHAL_CMD_EXEC_AND_GROUP_ENTRY("help", Exec_Help_Cmd_All, HelpItems, "Show help"),
     };
 
@@ -518,14 +515,6 @@ namespace DALHAL {
     }
 #endif
 
-    HALOperationResult Exec_Scheduler_Cmd(ZeroCopyString& zcStr, CommandCallback cb) { // TODO to be implemented as a device
-        std::string resStr;
-        Scheduler::parseCmd(zcStr, resStr);
-
-        const ZeroCopyString zcMsg = resStr.c_str();
-        cb(zcMsg, CmdCbType::Control);
-        return HALOperationResult::Success;
-    }
     HALOperationResult Exec_Help_Cmd_All(ZeroCopyString& zcStr, CommandCallback cb) {
 
         BlockStreamer bs(cb, "help", BlockStreamer::DataType::Json);

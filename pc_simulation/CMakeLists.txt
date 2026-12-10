@@ -64,8 +64,6 @@ set(INCLUDE_DIRS
     ${PORTS_PC_DIRS}
     ${PORTS_PC_STUB_DIRS}
     ${REPO_ROOT}/.pio/libdeps/esp32dev/ArduinoJson/src
-    ${REPO_ROOT}/.pio/libdeps/esp32dev/Time
-    ${REPO_ROOT}/.pio/libdeps/esp32dev/TimeAlarms
     ${REPO_ROOT}/lib/PubSubClient/src
 )
 
@@ -81,8 +79,6 @@ file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS
     ${REPO_ROOT}/ports/pc/*.cpp
     ${REPO_ROOT}/lib/PubSubClient/src/PubSubClient.cpp
     ${REPO_ROOT}/lib/PubSubClient/src/PubSubClient_ErrorStrings.cpp
-    ${REPO_ROOT}/.pio/libdeps/esp32dev/Time/Time.cpp
-    ${REPO_ROOT}/.pio/libdeps/esp32dev/TimeAlarms/TimeAlarms.cpp
 )
 
 # Remove CMake-generated files

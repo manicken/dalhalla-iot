@@ -73,6 +73,7 @@
 #include <DALHAL/Devices/Actuators/Actuator/DALHAL_Actuator.h>
 #include <DALHAL/Devices/Actuators/PWM_Servo/DALHAL_PWM_Servo.h>
 #include <DALHAL/Devices/Actuators/LatchingRelay/DALHAL_LatchingRelay.h>
+#include <DALHAL/Devices/Scheduler/DALHAL_SchedulerRoot.h> // SCHEDULER with its schedule items
 
 #if defined(DALHAL_REGISTRY_ARDUINO_ONLY_DEVICES)
 #include <DALHAL/Devices/API/REST_Value/DALHAL_REST_Value.h>
@@ -153,6 +154,8 @@ namespace DALHAL {
 
         /** ---------------- Device Containers ---------------- */
         {"CONTAINER", &DeviceContainer::RegistryDefine},
+        /** ---------------- Scheduler ---------------- */
+        {"SCHEDULER", &SchedulerRoot::RegistryDefine}, // the items have no type, the kind follows from their fields
 #endif // !DALHAL_MINIMAL
         /** ---------------- External / Cloud / API Devices ---------------- */
 #if !defined(DALHAL_MINIMAL)

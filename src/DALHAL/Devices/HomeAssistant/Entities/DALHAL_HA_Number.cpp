@@ -120,7 +120,7 @@ namespace DALHAL {
     };
 
     void HA_Number::begin() {
-        FeedbackSetup(cda); // follows the StateChange of the target when it has one
+        FeedbackSetup(cda != nullptr ? cda->GetDevice() : nullptr); // follows the StateChange of the target when it has one
     }
 
     void HA_Number::loop() {

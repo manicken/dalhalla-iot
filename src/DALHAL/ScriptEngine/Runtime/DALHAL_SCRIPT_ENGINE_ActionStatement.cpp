@@ -33,7 +33,7 @@
 namespace DALHAL {
     namespace ScriptEngine {
 
-        ActionStatement::ActionStatement() : target(nullptr), calcRpn(nullptr) { }
+        ActionStatement::ActionStatement() : target(nullptr), writeTarget(nullptr), execTarget(nullptr), calcRpn(nullptr) { }
 
         bool ActionStatement::Set(ScriptTokens& tokens, ActionHandler& handlerOut) {
             // ExtractAssignmentParts "consumes" the tokens until the next action or whatever coming after
@@ -42,8 +42,19 @@ namespace DALHAL {
             ReportInfo("\n**************** Action ************* lefthand side:" + Parser::Actions::AssignmentParts::lhs.ToString() + "\n");
             ReportInfo("**************** Action ******** assigment operator:" + std::string(1, Parser::Actions::AssignmentParts::op) + "\n");
             
-            target = new CachedDeviceAccess();
-            if (target->Set(Parser::Actions::AssignmentParts::lhs) == false) { // should allready be valid at this stage
+            const char op = Parser::Actions::AssignmentParts::op;
+            bool targetOk;
+            if (op == '=') {
+                writeTarget = new CachedDeviceWrite();
+                targetOk = writeTarget->Set(Parser::Actions::AssignmentParts::lhs);
+            } else if (op == '(') {
+                execTarget = new CachedDeviceExec();
+                targetOk = execTarget->Set(Parser::Actions::AssignmentParts::lhs);
+            } else {
+                target = new CachedDeviceAccess();
+                targetOk = target->Set(Parser::Actions::AssignmentParts::lhs);
+            }
+            if (targetOk == false) { // should allready be valid at this stage
                 GlobalLogger.Error(F("(SERIOUS ERROR) (SERIOUS ERROR) (SERIOUS ERROR) (SERIOUS ERROR) (SERIOUS ERROR) (SERIOUS ERROR) - target->Set() == false"));
                 return false; // absolute failsafe
             }
@@ -79,6 +90,8 @@ namespace DALHAL {
         ActionStatement::~ActionStatement()
         {
             delete target;
+            delete writeTarget;
+            delete execTarget;
             delete calcRpn;
         }
         
@@ -88,11 +101,11 @@ namespace DALHAL {
             if (res != HALOperationResult::Success) return res;
             HALValue val2write;
             if (halValueStack.GetFinalResult(val2write) == false) return HALOperationResult::ResultGetFail;
-            return actionItem->target->WriteSimple(val2write);
+            return actionItem->writeTarget->WriteSimple(val2write);
         }
         HALOperationResult ActionStatement::Exec_Handler(void* context) {
             ActionStatement* actionItem = static_cast<ActionStatement*>(context);
-            return actionItem->target->Exec();
+            return actionItem->execTarget->Exec();
         }
         
         ActionHandler ActionStatement::GetFunctionHandler(const char c) {

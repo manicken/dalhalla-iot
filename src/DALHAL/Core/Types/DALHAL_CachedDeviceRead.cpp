@@ -83,21 +83,25 @@ namespace DALHAL {
     CachedDeviceRead::~CachedDeviceRead() { if (deleter) deleter(context); }
     CachedDeviceRead::CachedDeviceRead() {
         context = nullptr;
-        handler = nullptr;
+        handler = &CachedDeviceRead::Handler_Invalid; // a read before (or after a failed) Set is an error, not a crash
         deleter = nullptr;
     }
 
     bool CachedDeviceRead::Set(ZeroCopyString zcStrUidPathAndFuncName) {
+        return Set(zcStrUidPathAndFuncName, true);
+    }
+
+    bool CachedDeviceRead::Set(ZeroCopyString zcStrUidPathAndFuncName, bool reportErrors) {
         if (deleter) { 
             deleter(context);
         }
         context = nullptr;
-        handler = nullptr;
+        handler = &CachedDeviceRead::Handler_Invalid;
         deleter = nullptr;
 
         const char* bracketPos = zcStrUidPathAndFuncName.FindChar('[');
         if (bracketPos) {
-            return SetBracketAccess(bracketPos, zcStrUidPathAndFuncName);
+            return SetBracketAccess(bracketPos, zcStrUidPathAndFuncName, reportErrors);
         }
 
         // Funcname or plain read
@@ -107,8 +111,8 @@ namespace DALHAL {
         Device* outDevice = nullptr;
         DeviceFindResult res =  DeviceManager::findDevice(uid, outDevice);
         if (res != DeviceFindResult::Success) {
-            GlobalLogger.Error(F("CachedDeviceRead - could not find source device: "), operandName.ToString().c_str());
-            GlobalLogger.setLastEntrySource(DeviceFindResultToString(res));
+            if (reportErrors) GlobalLogger.Error(F("CachedDeviceRead - could not find source device: "), operandName.ToString().c_str());
+            if (reportErrors) GlobalLogger.setLastEntrySource(DeviceFindResultToString(res));
             handler = &CachedDeviceRead::Handler_Invalid;
             return false; 
         }
@@ -118,9 +122,9 @@ namespace DALHAL {
         if (readFunc_GetRes.result != HALOperationResult::Success && funcName.NotEmpty()) {
 
             if (readFunc_GetRes.result == HALOperationResult::UnsupportedCommand) {
-                GlobalLogger.Error(F("CachedDeviceRead - could not find source device function: "), funcName);
+                if (reportErrors) GlobalLogger.Error(F("CachedDeviceRead - could not find source device function: "), funcName);
             } else {
-                GlobalLogger.Error(F("CachedDeviceRead - bracket get function, other error: "), ZeroCopyString(HALOperationResultToString(readFunc_GetRes.result)));
+                if (reportErrors) GlobalLogger.Error(F("CachedDeviceRead - bracket get function, other error: "), ZeroCopyString(HALOperationResultToString(readFunc_GetRes.result)));
             }
             // this mean we requested to use a function name 
             // that did not exist thus the default is no op
@@ -146,7 +150,7 @@ namespace DALHAL {
         return false;
     }
 
-    bool CachedDeviceRead::SetBracketAccess(const char* bracketPos, ZeroCopyString zcStrUidPathAndFuncName) {
+    bool CachedDeviceRead::SetBracketAccess(const char* bracketPos, ZeroCopyString zcStrUidPathAndFuncName, bool reportErrors) {
         // Bracket read
         ZeroCopyString inner(bracketPos + 1, zcStrUidPathAndFuncName.end - 1);
         zcStrUidPathAndFuncName.end = bracketPos;
@@ -155,8 +159,8 @@ namespace DALHAL {
         Device* outDevice = nullptr;
         DeviceFindResult res = DeviceManager::findDevice(uid, outDevice);
         if (res != DeviceFindResult::Success) {
-            GlobalLogger.Error(F("CachedDeviceRead - bracket could not find source device: "), zcUid);
-            GlobalLogger.setLastEntrySource(DeviceFindResultToString(res));
+            if (reportErrors) GlobalLogger.Error(F("CachedDeviceRead - bracket could not find source device: "), zcUid);
+            if (reportErrors) GlobalLogger.setLastEntrySource(DeviceFindResultToString(res));
             handler = &CachedDeviceRead::Handler_Invalid;
             return false;
         }
@@ -165,9 +169,9 @@ namespace DALHAL {
         
         if (bracketFunc_GetRes.result != HALOperationResult::Success && zcStrUidPathAndFuncName.NotEmpty()) {
             if (bracketFunc_GetRes.result == HALOperationResult::UnsupportedCommand) {
-                GlobalLogger.Error(F("CachedDeviceRead - bracket could not find source device function: "), zcStrUidPathAndFuncName);
+                if (reportErrors) GlobalLogger.Error(F("CachedDeviceRead - bracket could not find source device function: "), zcStrUidPathAndFuncName);
             } else {
-                GlobalLogger.Error(F("CachedDeviceRead - bracket get function, other error: "), ZeroCopyString(HALOperationResultToString(bracketFunc_GetRes.result)));
+                if (reportErrors) GlobalLogger.Error(F("CachedDeviceRead - bracket get function, other error: "), ZeroCopyString(HALOperationResultToString(bracketFunc_GetRes.result)));
             }
 
             
@@ -176,7 +180,7 @@ namespace DALHAL {
         }
 
         CachedDeviceRead* subOperand = new CachedDeviceRead();
-        if (subOperand->Set(inner) == false) {
+        if (subOperand->Set(inner, reportErrors) == false) {
             // error is reported in the set above
             delete subOperand;
             handler = &CachedDeviceRead::Handler_Invalid;

@@ -27,7 +27,7 @@
 #include <string>
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>
-#include <DALHAL/Core/Types/DALHAL_CachedDeviceAccess.h>
+#include <DALHAL/Core/Types/DALHAL_CachedDeviceRead.h>
 #include <DALHAL/Core/Types/DALHAL_Registry.h>
 
 #include <DALHAL/Core/Types/DALHAL_DeviceFunctionTable.h>
@@ -51,7 +51,7 @@ namespace DALHAL {
         static HALOperationResult HALValue_primary_write(Device* device, const HALValue& val);
 
     public:
-        CachedDeviceAccess* cdaSource;
+        CachedDeviceRead* cdrSource;
         HALValue val;
         std::string label;
         uint8_t xPos;

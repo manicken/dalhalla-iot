@@ -39,6 +39,48 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-11
+
+### Tillagt
+
+- [SCHEDULER](SCHEDULER.md): spec för schemaläggaren som DALHAL-enheter (root `SCHEDULER`, items vars typ följer av
+  fälten via schema-modes: timer, daily, weekly, monthly, yearly, explicit; `once`, tillstånds-enum, `target` via
+  CachedDeviceAccess, `@Trigger`, en virtuell `Next()` i `SchedulerItem`).
+- Schemaläggaren fas 1 implementerad (`src/DALHAL/Devices/Scheduler`): root `SCHEDULER` + de sex item-typerna,
+  fönstret för missade tider (`lastRun` i RTC-minne på ESP32, uppstartstiden efter strömavbrott, från skapandet
+  efter en reload), `maxLate`, `once`/enable-tillstånd, `target` + `value`, händelserna `Trigger`/`StateChange`,
+  read/write/exec-funktioner. Testad i pc_sim (timers, alla kalendertyper, ogiltiga fältkombinationer, reload,
+  skripthändelser). Gamla `src/Scheduler` och TimeAlarms finns kvar (fas 2).
+- Tidstjänsten `src/DALHAL/Support/DALHAL_Time` (uptime, giltig klocka, lokal tid med TZ, bakåthopp), anropas från
+  `DeviceManager::loop`.
+- `NTP`-objekt i `/sys/cfg.json` (ESP32): `tz` (POSIX TZ med sommartid), `servers`, `refreshtimesec` (standard
+  86400, SNTP-synkintervallet). Ännu inte byggt för firmware.
+
+- `CachedDeviceWrite` (CDW) och `CachedDeviceExec` (CDE) bredvid `CachedDeviceRead` (CDR): en handler med direkta
+  funktionspekare (CDW som CDR: `HALValue`, skrivfunktion eller bracket-skrivning med CDR-index; CDE: enhet +
+  exec-funktion, ingen allokering). `CachedDeviceAccess` (CDA) är nu en CDR + en CDW (läs och skriv, ingen `Exec`).
+  Användarna tar den minsta: skript CDW för `=`, CDA för `+=` m.fl., CDE för `x#f()`; SSD1306-fält CDR; HA-knapp och
+  momentary-switch CDE; `SCHEDULER`-targets CDW/CDE. `Set` i CDR/CDW/CDE kan köras utan loggposter (CDA provar båda
+  sidorna). En CDR-läsning före eller efter en misslyckad `Set` ger fel i stället för att anropa en null-handler.
+- Timer-intervall i `SCHEDULER` i valfri enhet: `everysec`, `everymin` eller `everyhour` (en OneOf-grupp, ingen
+  övre gräns per enhet, t.ex. `"everyhour":72` för tre dagar), lagras som sekunder. Ersätter `every`;
+  körtidsfunktionen `every` är kvar i sekunder. Ett jättestort intervall mättas till "aldrig" i stället för att slå runt.
+
+### Borttaget
+
+- Gamla schemaläggaren (fas 2): `src/Scheduler`, `/schedule/list.json`, kommandot `schedule`, funktionerna
+  `ntp_sync`/`halcmd` i `src/App`, biblioteken TimeAlarms och Time (TimeLib) (`platformio.ini`, pc_sim och ESP-IDF
+  CMake), `Support/Time_ext`. `NTP_TIME_ZONE` (fast +1 h, utan sommartid) ersatt av `NTP_DEFAULT_TZ` (POSIX TZ,
+  standard centraleuropeisk tid med sommartid), används när `/sys/cfg.json` saknar `NTP`-objekt; även på ESP8266
+  (`configTime(tz, ...)`).
+
+### Fixat
+
+- Skripthändelser (`on x@Event`) kunde trigga en gång vid laddning: `ReactiveEvent::SimpleContext` initierade inte
+  `lastSeen`. Den startar nu på aktuellt värde.
+- Firmware-bygget (`-Werror=format-truncation`): `Time::FormatLocal` formaterar med unsigned-värden så att GCC kan
+  bevisa att bufferten på 20 byte räcker; felkodsbufferten i schemaläggarens logg är 12 byte.
+
 ## 2026-12-10
 
 ### Tillagt

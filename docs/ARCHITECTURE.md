@@ -14,14 +14,14 @@ compiled in and set up in forms (ESPEasy). DALHAL moves the description into dat
 | firmware: drivers, device types, script engine, API, GUI | flash, app partition | OTA, rarely |
 | system config: SD card, buses, W5500, boot display | `/sys/cfg.json` | GUI *System* tab, needs a restart |
 | device config: which devices exist, pins, names, services | `/hal/cfg.json` | GUI *Config* tab, reload without restart |
-| logic: what happens when | `/scripts/*.txt`, `/schedule/list.json` | GUI *Scripts* / *Files* tab, reload without restart |
+| logic: what happens when | `/scripts/*.txt`, `SCHEDULER` devices in `/hal/cfg.json` | GUI *Scripts* / *Files* tab, reload without restart |
 
 So the same firmware runs on a henhouse controller, a heat pump interface and a test board. Only the files differ.
 
 ## Layers in the source
 
 ```text
-src/App            boot order, network event handling, scheduler functions
+src/App            boot order, network event handling
 src/DALHAL         the framework
   Core             Device base class, DeviceManager, UID, HALValue, JSON schema/validation, GPIO manager, reactive events
   Devices          one folder per device family, each type registered in Devices/_Registry
@@ -29,7 +29,6 @@ src/DALHAL         the framework
   ScriptEngine     tokenizer, parser, validator, runtime
   API              CommandExecutor (command tree), BlockStreamer, SerialAPI, WebSocket API + web frontend
 src/System         network (WiFiLink, EthW5500Link), HTTP server, OTA, recovery updater link, platform layer
-src/Scheduler      time based jobs (TimeAlarms)
 ports/esp-idf      Arduino-like API (Serial, WiFi, LittleFS, ...) written on plain ESP-IDF
 targets/           ESP-IDF projects: esp-idf (DALHAL), recovery (the updater)
 pc_simulation      the same runtime on Windows/Linux
@@ -49,7 +48,7 @@ ESP-IDF (no Arduino core). On the PC it is provided by `pc_simulation`. What a p
 0x10000     factory    recovery updater (~700 KB)
 0xD0000     ota_0      DALHAL
             coredump   last crash
-            spiffs     LittleFS: /hal, /sys, /scripts, /schedule, /api/ext (GUI extensions)
+            spiffs     LittleFS: /hal, /sys, /scripts, /api/ext (GUI extensions)
 ```
 
 - **Recovery updater** (`targets/recovery`): a small ESP-IDF app with Wi-Fi/W5500, an upload web page, espota
@@ -134,11 +133,12 @@ See [targets/recovery/README.md](../targets/recovery/README.md).
 3. Mount LittleFS. Load `/sys/cfg.json` (`SystemConfig`): SPI buses, SD card, W5500, boot display. Their pins are
    reserved for the rest of the run. A missing or broken system config is logged and the board defaults are used.
 4. `Network::Begin`: Wi-Fi and/or W5500. Every time the network comes up (`onNetworkEvent(Up)`): WebSocket API, NTP,
-   ArduinoOTA, `ConfirmApp`, scheduler, HTTP file routes.
+   ArduinoOTA, `ConfirmApp`, HTTP file routes.
 5. Heartbeat LED, web routes.
 6. `DALHAL::begin()`: `DeviceManager::init` reads and validates `/hal/cfg.json` and creates the device tree, then
    the script engine validates and loads the active scripts.
-7. Main loop: OTA, heartbeat LED, scheduler, `DALHAL::loop` (command queue, every device's `loop`, script engine,
+7. Main loop: OTA, heartbeat LED, `DALHAL::loop` (command queue, the time service, every device's `loop` (the
+   `SCHEDULER` devices among them), script engine,
    serial API), network.
 
 Nothing in DALHAL blocks: devices are state machines that do a small step in `loop()` (e.g. a 1-Wire group starts a
@@ -224,7 +224,6 @@ It is used by:
 
 - the WebSocket at `ws://<ip>/ws` (the GUI)
 - the serial port (USB-UART or USB-Serial/JTAG)
-- the scheduler, for now (`halcmd`); it will move to direct access (below)
 
 The command tree parses text on every call. It is for people and outside programs, not for the device's own parts.
 
@@ -232,20 +231,30 @@ Answers that are larger than one line are sent as **BlockStreamer** frames (`sta
 tag and a data type), written straight from the device to the output in small pieces, so a large JSON answer needs no
 large buffer. See [API.md](API.md).
 
-## Direct device access inside the device (CDA / CDR)
+## Direct device access inside the device (CDR / CDW / CDE / CDA)
 
-Everything inside the device that uses another device holds a `CachedDeviceAccess` (read and write) or a
-`CachedDeviceRead` (read only), `src/DALHAL/Core/Types`. It is set once from a path (`temps:a:b`, `hum#humidity`,
-`arr[3]`) when the config or the script is loaded, and keeps what is needed to reach the value: a pointer to the
-device's value itself (a `HALValue`) when the device offers one, else the device and the function pointer. A read or write then costs one
-call, with no parsing and no search. An unknown path or function is an error at load time.
+Everything inside the device that uses another device holds one of these (`src/DALHAL/Core/Types`), the smallest
+that does the job:
+
+| Class | Does | Holds |
+|---|---|---|
+| `CachedDeviceRead` (CDR) | read | a handler + its context: the device's `HALValue`, or the device + read function, or a bracket read with a CDR for the index |
+| `CachedDeviceWrite` (CDW) | write | the same for writing (write function, `HALValue`, bracket write) |
+| `CachedDeviceExec` (CDE) | exec | the device + the exec function (no allocation) |
+| `CachedDeviceAccess` (CDA) | read and write | a CDR + a CDW from the same path, and the device |
+
+It is set once from a path (`temps:a:b`, `hum#humidity`, `arr[3]`) when the config or the script is loaded. A read,
+write or exec then costs one call through a function pointer, with no parsing, no search and no checks of which way
+to go. An unknown path or function is an error at load time.
 
 Used by:
 
-- scripts (every device reference in an expression or assignment)
-- Home Assistant entities (`source` of a sensor, `target` of a switch/number/button)
-- ThingSpeak fields, SSD1306 display fields (`source`), buttons
-- the scheduler, planned (today it sends commands)
+- scripts: CDR for every device reference in an expression, CDW for `x = ...`, CDA for `x += ...` (and the other
+  compound assignments), CDE for `x#func()`
+- Home Assistant entities: CDR for `source` (sensor, binary sensor), CDA for switch/number, CDE for button and
+  momentary switch
+- ThingSpeak fields and SSD1306 display fields (`source`): CDR; buttons (`on_press` toggle): CDA
+- `SCHEDULER` items (`target`): CDW with `value`, CDE without
 
 Because the objects hold pointers to devices, they are rebuilt whenever the devices are: a config reload recreates
 the devices together with the services that use them, and removes the loaded scripts before they are loaded again.

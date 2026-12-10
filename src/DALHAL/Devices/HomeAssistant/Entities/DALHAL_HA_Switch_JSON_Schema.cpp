@@ -76,13 +76,20 @@ namespace DALHAL {
                 const char* target_cStr = JsonSchema::HA_Switch::targetField.ExtractFrom(*(context.jsonObjItem));
                 
                 ZeroCopyString zcSrcDeviceUidStr = target_cStr; // target_cStr cannot be nullptr as that is a required field
-                out->cda = new CachedDeviceAccess();
-                if (out->cda->Set(zcSrcDeviceUidStr) == false) {
-                    delete out->cda;
-                    out->cda = nullptr;
-                }
-
                 out->momentary = JsonSchema::HA_Switch::momentaryField.ExtractFrom(*context.jsonObjItem);
+                if (out->momentary) {
+                    out->cde = new CachedDeviceExec();
+                    if (out->cde->Set(zcSrcDeviceUidStr) == false) {
+                        delete out->cde;
+                        out->cde = nullptr;
+                    }
+                } else {
+                    out->cda = new CachedDeviceAccess();
+                    if (out->cda->Set(zcSrcDeviceUidStr) == false) {
+                        delete out->cda;
+                        out->cda = nullptr;
+                    }
+                }
 
                 const char* deviceName_cStr = JsonSchema::HomeAssistant::nameField.ExtractFrom(*context.jsonObjItem);
                 const char* hass_uid_cStr = JsonSchema::HomeAssistant::hass_uidField.ExtractFrom(*context.jsonObjItem);

@@ -191,8 +191,8 @@ namespace DALHAL {
             display->setCursor(el.xPos, el.yPos);
             display->print(el.label.c_str());
 
-            if (el.cdaSource != nullptr) {
-                el.cdaSource->ReadSimple(el.val);
+            if (el.cdrSource != nullptr) {
+                el.cdrSource->ReadSimple(el.val);
             }
             // as we do actually check the halvalue type explicit
             // we can use the raw getters

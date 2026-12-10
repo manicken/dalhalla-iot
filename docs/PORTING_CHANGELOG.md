@@ -39,6 +39,47 @@ This file lists what has been done, one chapter per day, newest first.
 
 ---
 
+## 2026-12-11
+
+### Added
+
+- [SCHEDULER](SCHEDULER.md): spec for the scheduler as DALHAL devices (root `SCHEDULER`, items whose kind follows
+  from their fields via schema modes: timer, daily, weekly, monthly, yearly, explicit; `once`, state enum, `target`
+  via CachedDeviceAccess, `@Trigger`, one virtual `Next()` in `SchedulerItem`).
+- Scheduler phase 1 implemented (`src/DALHAL/Devices/Scheduler`): `SCHEDULER` root + the six item kinds, the window
+  of missed due times (`lastRun` in RTC memory on ESP32, the boot time after a power loss, from the creation after a
+  reload), `maxLate`, `once`/enable state, `target` + `value`, events `Trigger`/`StateChange`, read/write/exec
+  functions. Tested in pc_sim (timers, all calendar kinds, invalid field combinations, reload, script events).
+  The old `src/Scheduler` and TimeAlarms are still there (phase 2).
+- Time service `src/DALHAL/Support/DALHAL_Time` (uptime, valid clock, local time with TZ, backward jumps), called
+  from `DeviceManager::loop`.
+- `NTP` item in `/sys/cfg.json` (ESP32): `tz` (POSIX TZ with DST), `servers`, `refreshtimesec` (default 86400,
+  the SNTP sync interval). Not yet built for the firmware.
+
+- `CachedDeviceWrite` (CDW) and `CachedDeviceExec` (CDE) next to `CachedDeviceRead` (CDR): a handler with direct
+  function pointers (CDW like CDR: `HALValue`, write function or bracket write with a CDR index; CDE: device + exec
+  function, no allocation). `CachedDeviceAccess` (CDA) is now a CDR + a CDW (read and write, no `Exec`). Users take
+  the smallest: scripts CDW for `=`, CDA for `+=` etc., CDE for `x#f()`; SSD1306 fields CDR; HA button and momentary
+  switch CDE; `SCHEDULER` targets CDW/CDE. CDR/CDW/CDE `Set` can run without log entries (CDA tries both sides).
+  A CDR read before or after a failed `Set` returns an error instead of calling a null handler.
+- `SCHEDULER` timer interval in one unit of choice: `everysec`, `everymin` or `everyhour` (a OneOf group, no upper
+  limit per unit, e.g. `"everyhour":72` for three days), stored as seconds. Replaces `every`; the runtime write
+  function `every` stays in seconds. A huge interval saturates to "never" instead of wrapping.
+
+### Removed
+
+- The old scheduler (phase 2): `src/Scheduler`, `/schedule/list.json`, the `schedule` command, the `ntp_sync`/`halcmd`
+  functions in `src/App`, the TimeAlarms and Time (TimeLib) libraries (`platformio.ini`, pc_sim and ESP-IDF CMake),
+  `Support/Time_ext`. `NTP_TIME_ZONE` (fixed +1 h, no DST) is replaced by `NTP_DEFAULT_TZ` (POSIX TZ, default
+  central Europe with summer time), used when `/sys/cfg.json` has no `NTP` item; also on ESP8266 (`configTime(tz, ...)`).
+
+### Fixed
+
+- Script events (`on x@Event`) could fire once at load: `ReactiveEvent::SimpleContext` did not initialize
+  `lastSeen`. It now starts at the current count.
+- Firmware build (`-Werror=format-truncation`): `Time::FormatLocal` formats with unsigned values so GCC can prove the
+  20 byte buffer is enough; the error code buffer in the scheduler log is 12 bytes.
+
 ## 2026-12-10
 
 ### Added

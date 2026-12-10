@@ -38,9 +38,23 @@
 #endif
 
 namespace NTP {
-    #define NTP_TIME_ZONE 1
+    /** the time zone when /sys/cfg.json has no NTP item (or no tz in it): a POSIX TZ string, a build flag can
+        replace it (-D NTP_DEFAULT_TZ=\"UTC0\"). The default is central Europe with summer time. */
+#ifndef NTP_DEFAULT_TZ
+    #define NTP_DEFAULT_TZ "CET-1CEST,M3.5.0,M10.5.0/3"
+#endif
 
     extern time_t now;
+
+    /** the settings of the NTP item of /sys/cfg.json (the strings are copied); without it the defaults are used:
+        NTP_DEFAULT_TZ, pool.ntp.org + time.nist.gov, a sync per day.
+        tz: a POSIX TZ string, applied at once (local time is right also before the first sync)
+        refreshSec: how often the clock is synced again while running (min 15) */
+    void Configure(const char* tz, const char* server1, const char* server2, uint32_t refreshSec);
+    /** the settings in use (for the sys cfg list) */
+    const char* TimeZone();
+    const char* Server(int index);
+    uint32_t RefreshSec();
 
     void NTPConnect(void);
 }

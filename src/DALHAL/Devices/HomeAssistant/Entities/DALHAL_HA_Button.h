@@ -30,7 +30,7 @@
 #include <PubSubClient.h>
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>
-#include <DALHAL/Core/Types/DALHAL_CachedDeviceAccess.h>
+#include <DALHAL/Core/Types/DALHAL_CachedDeviceExec.h>
 
 #include <DALHAL/Core/Types/DALHAL_DeviceFunctionTable.h>
 
@@ -58,7 +58,7 @@ namespace DALHAL {
     private:
         static void SendDeviceDiscovery(PubSubClient& mqtt, const HA_DD_Context& ctx);
 
-        CachedDeviceAccess* cda;
+        CachedDeviceExec* cde;
 
         HALOperationResult ha_apply(const ZeroCopyString& zcVal) override;
         static HALOperationResult exec(Device* device);

@@ -8,7 +8,6 @@ A DALHAL device is configured by files in its LittleFS. All of them can be edite
 | `/hal/cfg.json` | devices: sensors, outputs, buses, services | at boot, and by *save* in the Config tab (`hal/config/reload`), no restart |
 | `/sys/cfg.json` | SD card, SPI/I2C buses, W5500 Ethernet, boot display | at boot only, see [SYSTEM_CONFIG.md](SYSTEM_CONFIG.md) |
 | `/scripts/list.txt`, `/scripts/*.txt` | scripts, see [SCRIPTING.md](SCRIPTING.md) | at boot and on `hal/scripts/reload` |
-| `/schedule/list.json` | time based jobs | when the network comes up |
 | NVS (not a file) | Wi-Fi network and password | set over serial, the GUI WiFi button or the access point |
 
 ## `/hal/cfg.json`
@@ -145,32 +144,22 @@ Home Assistant without any YAML.
 `discovery` is passed on to Home Assistant as is, so any discovery option (device class, unit, icon, slider limits)
 can be used. Entities can be grouped with `CONTAINER`.
 
-## Scheduler: `/schedule/list.json`
+## Scheduler: `SCHEDULER` devices
 
-A JSON array of jobs. Each job calls a named function at a time:
-
-| `mode` | When | Fields |
-|---|---|---|
-| `timer` | repeated every h:m:s | `h`, `m`, `s` |
-| `daily` | every day at h:m:s | `h`, `m`, `s` |
-| `weekly` | one day a week | `D` (`mon` … `sun`), `h`, `m`, `s` |
-| `explicit` | once, at a date | `Y`, `M`, `d`, `h`, `m`, `s` |
-
-Functions (`func`):
-
-- `halcmd`: runs the command in `params`, e.g. `"params":"hal/write/value/led/1"`
-- `ntp_sync`: syncs the clock
+Time based jobs are devices in `/hal/cfg.json`: a `SCHEDULER` root with items whose kind follows from their fields
+(timer, daily, weekly, monthly, yearly, explicit). An item fires its `Trigger` event and, with `target`, writes a value
+or runs an exec function of another device:
 
 ```json
-[
-  {"mode":"daily",  "func":"halcmd", "h":6,  "m":30, "params":"hal/write/value/door/1"},
-  {"mode":"daily",  "func":"halcmd", "h":21, "m":0,  "params":"hal/write/value/door/0"},
-  {"mode":"timer",  "func":"ntp_sync", "h":6},
-  {"mode":"weekly", "func":"halcmd", "D":"sun", "h":3, "params":"system/restart", "disabled":true}
-]
+{"uid":"hh", "type":"SCHEDULER", "items":[
+  {"uid":"open",  "h":6, "m":30,       "target":"door", "value":1},
+  {"uid":"close", "h":21,              "target":"door", "value":0},
+  {"uid":"check", "everymin":10,       "target":"temps#refresh"}
+]}
 ```
 
-The clock comes from NTP.
+The time zone (with summer time) and the NTP servers are set by the `NTP` item of `/sys/cfg.json`. Everything else
+(fields, missed due times, functions, events): [SCHEDULER.md](SCHEDULER.md).
 
 ## Examples
 

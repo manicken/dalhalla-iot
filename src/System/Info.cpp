@@ -124,7 +124,9 @@ namespace Info
 
         srv.on(INFO_URL, srv_handle_info);
         srv.on(INFO_URL_ESP_LAST_RESET_REASON, [](AsyncWebServerRequest *req) {
-            std::string resetInfo = "Last Reset at: " + Time_ext::GetTimeAsString(startTime);
+            char startText[20] = "unknown (no time)";
+            if (startTime != 0) DALHAL::Time::FormatLocal((uint32_t)startTime, startText);
+            std::string resetInfo = std::string("Last Reset at: ") + startText;
             resetInfo += "\nReason: " + std::string(getResetReasonStr());
             
             req->send(200, F("text/plain"), resetInfo.c_str());

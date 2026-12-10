@@ -61,14 +61,9 @@
 
 //#define ARDUINOJSON_ENABLE_PROGMEM 0
 
-#include <TimeLib.h>
-
-#include <TimeAlarms.h>
-#include <Scheduler/Scheduler.h>
 
 #include <System/Info.h>
 
-#include <Support/Time_ext.h>
 
 //#include <System/MainConfig.h>
 

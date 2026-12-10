@@ -22,6 +22,8 @@
 */
 
 #include "NTP.h"
+#include <string.h>
+#include <stdlib.h>
 #include <System/Platform/Platform.h>
 
 #if defined(DALHAL_BACKEND_ESPIDF)
@@ -34,22 +36,50 @@ namespace NTP {
 
     time_t now;
 
-#if defined(DALHAL_BACKEND_ESPIDF)
-    /** what arduino-esp32 configTime(gmtOffset, 0, server1, server2) does, on plain ESP-IDF */
-    static void ConfigTime(long gmtOffsetSec, const char* server1, const char* server2) {
-        // POSIX TZ has the sign inverted: UTC+1 is "UTC-01:00"
-        char tz[32];
-        long offsetMin = gmtOffsetSec / 60;
-        char sign = offsetMin >= 0 ? '-' : '+';
-        if (offsetMin < 0) offsetMin = -offsetMin;
-        snprintf(tz, sizeof(tz), "UTC%c%02ld:%02ld", sign, offsetMin / 60, offsetMin % 60);
-        setenv("TZ", tz, 1);
+    // static: esp_sntp keeps the server name pointers
+    static char tzBuf[64] = NTP_DEFAULT_TZ;
+    static char serverBuf[2][64] = {"pool.ntp.org", "time.nist.gov"};
+    static uint32_t refreshSec = 86400;
+
+    static void ApplyTZ() {
+#if defined(_WIN32)
+        _putenv_s("TZ", tzBuf); // MinGW has no setenv (pc_sim)
+#else
+        setenv("TZ", tzBuf, 1);
+#endif
         tzset();
+    }
+
+    static void CopyStr(char* dst, size_t size, const char* src) {
+        if (src == nullptr) return;
+        strncpy(dst, src, size - 1);
+        dst[size - 1] = '\0';
+    }
+
+    void Configure(const char* tz, const char* server1, const char* server2, uint32_t refresh) {
+        if (tz != nullptr && tz[0] != '\0') {
+            CopyStr(tzBuf, sizeof(tzBuf), tz);
+        }
+        ApplyTZ(); // at once: local time is right also before the first sync
+        if (server1 != nullptr && server1[0] != '\0') CopyStr(serverBuf[0], sizeof(serverBuf[0]), server1);
+        if (server2 != nullptr && server2[0] != '\0') CopyStr(serverBuf[1], sizeof(serverBuf[1]), server2);
+        refreshSec = (refresh < 15) ? 15 : refresh; // the SNTP minimum
+    }
+
+    const char* TimeZone() { return tzBuf; }
+    const char* Server(int index) { return serverBuf[index & 1]; }
+    uint32_t RefreshSec() { return refreshSec; }
+
+#if defined(DALHAL_BACKEND_ESPIDF)
+    /** what arduino-esp32 configTzTime(tz, server1, server2) does, on plain ESP-IDF, plus the sync interval */
+    static void ConfigTime() {
+        ApplyTZ();
 
         if (esp_sntp_enabled()) esp_sntp_stop();
         esp_sntp_setoperatingmode(ESP_SNTP_OPMODE_POLL);
-        esp_sntp_setservername(0, server1);
-        esp_sntp_setservername(1, server2);
+        esp_sntp_setservername(0, serverBuf[0]);
+        esp_sntp_setservername(1, serverBuf[1]);
+        esp_sntp_set_sync_interval(refreshSec * 1000UL); // synced again while running, so the clock does not drift
         esp_sntp_init();
     }
 #endif
@@ -59,9 +89,11 @@ namespace NTP {
         DEBUG_UART.print(F("Setting time using SNTP  "));
 #endif
 #if defined(DALHAL_BACKEND_ESPIDF)
-        ConfigTime(NTP_TIME_ZONE * 3600, "pool.ntp.org", "time.nist.gov");
-#elif defined(ESP32) || defined(ESP8266)
-        configTime(NTP_TIME_ZONE * 3600, 0, "pool.ntp.org", "time.nist.gov");
+        ConfigTime();
+#elif defined(ESP32)
+        configTzTime(tzBuf, serverBuf[0], serverBuf[1]);
+#elif defined(ESP8266)
+        configTime(tzBuf, serverBuf[0], serverBuf[1]);
 #endif
 
         const unsigned long ntpTimeout = 30000; // 30 seconds max wait

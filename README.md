@@ -9,11 +9,11 @@ devices. A device is changed from the browser while it runs: no compiler, no ref
 
 ```text
  /hal/cfg.json ──► device tree ◄── inside the device: direct access, resolved once when loaded
- (what is there)    temps:a:b       (CachedDeviceAccess / CachedDeviceRead)
+ (what is there)    temps:a:b       (CachedDeviceRead / Write / Exec / Access)
                         ▲             ├─ scripts      on temps:a:b@ValueChange then ... endon
                         │             ├─ Home Assistant entities (MQTT)   "source":"temps:a:b"
                         │             ├─ ThingSpeak, display fields, buttons
-                        │             └─ scheduler (planned; today it sends commands)
+                        │             └─ SCHEDULER items (target)
                         │
                         │ from outside: the command language, parsed per command
                  hal/read/value/temps:a:b
@@ -90,6 +90,7 @@ the update button in the *System Info* tab, which restarts into the recovery upd
 | [docs/SCRIPTING.md](docs/SCRIPTING.md) | script language reference |
 | [docs/API.md](docs/API.md) | the command tree, WebSocket and serial protocol, BlockStreamer frames |
 | [docs/COMPARISON.md](docs/COMPARISON.md) | DALHAL compared with Tasmota, ESPEasy and ESPHome |
+| [docs/SCHEDULER.md](docs/SCHEDULER.md) | the scheduler: `SCHEDULER` devices, time zone, missed due times |
 | [docs/SYSTEM_CONFIG.md](docs/SYSTEM_CONFIG.md) | `/sys/cfg.json`: SD card, buses, W5500, boot display |
 | [docs/EXTENSIONS.md](docs/EXTENSIONS.md) | writing GUI extensions |
 | [docs/PLATFORM_CONTRACT.md](docs/PLATFORM_CONTRACT.md) | what a platform port must provide |
@@ -104,8 +105,7 @@ the update button in the *System Info* tab, which restarts into the recovery upd
 |---|---|
 | `src/DALHAL/` | the framework: core, devices, drivers, script engine, API, web frontend (`API/WebSocket/FrontendFiles/www`) |
 | `src/System/` | network (Wi-Fi, W5500), HTTP server, OTA, recovery link, platform layer |
-| `src/App/` | the application: boot order, network events, scheduler functions |
-| `src/Scheduler/` | time based jobs (`/schedule/list.json`) |
+| `src/App/` | the application: boot order, network events |
 | `ports/esp-idf/` | Arduino-like API on plain ESP-IDF (the ESP32 backend) |
 | `targets/esp-idf/`, `targets/recovery/` | ESP-IDF projects for DALHAL and the recovery updater |
 | `pc_simulation/` | PC build, example `hal/cfg.json` and scripts |
@@ -127,5 +127,3 @@ All builds are PlatformIO envs in the root `platformio.ini`:
 GPLv3, see [LICENSE](LICENSE). The device registries (root and I2C) are MIT licensed, so third party devices can be
 added without the GPL applying to them.
 
-Uses a modified [TimeAlarms](https://github.com/manicken/TimeAlarms) (any number of alarms, parameters to the
-handlers), installed by PlatformIO.

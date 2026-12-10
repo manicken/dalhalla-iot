@@ -81,7 +81,7 @@ namespace DALHAL {
     }
 
     HA_Button::~HA_Button() {
-        delete cda;
+        delete cde;
     }
 
     void HA_Button::PrintTo(StringBuilderStreamer& sbs) {
@@ -91,7 +91,7 @@ namespace DALHAL {
     }
 
     void HA_Button::begin() {
-        FeedbackSetup(cda); // a button has no state: the attributes are its only answer
+        FeedbackSetup(cde != nullptr ? cde->GetDevice() : nullptr); // a button has no state: the attributes are its only answer
     }
 
     void HA_Button::loop() {
@@ -101,11 +101,11 @@ namespace DALHAL {
     HALOperationResult HA_Button::ha_apply(const ZeroCopyString& zcVal) {
         const std::string command = zcVal.ToString();
         FeedbackBegin(command.c_str());
-        if (cda == nullptr) {
+        if (cde == nullptr) {
             SendAttributes("error", "no target device (not found when the cfg was loaded)");
             return HALOperationResult::DeviceNotFound;
         }
-        const HALOperationResult res = cda->Exec();
+        const HALOperationResult res = cde->Exec();
         FeedbackAfter(res); // at once, or when the target reached its new state / reported (StateChange)
         return res;
     }
@@ -113,8 +113,8 @@ namespace DALHAL {
     /* static */
     HALOperationResult HA_Button::exec(Device* device) {
         HA_Button* self = static_cast<HA_Button*>(device);
-        if (self->cda == nullptr) return HALOperationResult::DeviceNotFound; // the target was not found at cfg load
-        return self->cda->Exec();
+        if (self->cde == nullptr) return HALOperationResult::DeviceNotFound; // the target was not found at cfg load
+        return self->cde->Exec();
     }
 
 }

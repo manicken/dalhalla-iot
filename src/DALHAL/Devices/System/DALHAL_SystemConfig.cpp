@@ -61,6 +61,7 @@ namespace DALHAL {
 #endif
         {"I2C", &Sys_I2C::RegistryDefine, I2C_PORT_COUNT},
         {"BootDisplay", &Sys_BootDisplay::RegistryDefine, 1},
+        {"NTP", &Sys_NTP::RegistryDefine, 1},
 #if SOC_SDMMC_HOST_SUPPORTED && CONFIG_IDF_TARGET_ESP32
         {"SD_SDMMC", &Sys_SD_SDMMC::RegistryDefine, 1, "SD"},
 #endif

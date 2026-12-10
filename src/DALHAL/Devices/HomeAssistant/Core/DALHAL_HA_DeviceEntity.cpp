@@ -50,10 +50,10 @@ namespace DALHAL {
 
     // ── command feedback ────────────────────────────────────────────────────────────────────────────────────────────
 
-    void HA_DeviceEntity::FeedbackSetup(CachedDeviceAccess* target) {
+    void HA_DeviceEntity::FeedbackSetup(Device* target) {
         delete fbStateEvent;
         fbStateEvent = nullptr;
-        fbTarget = (target != nullptr) ? target->GetDevice() : nullptr;
+        fbTarget = target;
         if (fbTarget == nullptr) return;
         ZeroCopyString zcEvent("StateChange");
         if (fbTarget->Get_ReactiveEvent(zcEvent, &fbStateEvent) != HALOperationResult::Success) {
