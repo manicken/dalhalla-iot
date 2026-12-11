@@ -59,6 +59,9 @@ may change between firmware versions.
 | `devices(type)` | Promise of the running devices (`hal/config/list`), all or of one type |
 | `loadCss(file)`, `loadScript(file)` | files of the extension (`loadScript` returns a Promise) |
 | `notify(msg, type)` | a pop-up message: info, success, warning, error |
+| `config.read()` | (API 2) Promise of the saved `/hal/cfg.json` (the array of root items) |
+| `config.apply(cfg)` | (API 2) Promise of `{ ok, log }`: written to `cfg.new.json`, checked and loaded by the firmware (`hal/config/reload`), saved to `cfg.json` only when that worked, else the running config stays; `log` = the new firmware log lines. An open Config tab without unsaved changes loads it again |
+| `config.format(cfg)` | (API 2) the text as the Config tab writes it |
 
 `onTag`, `onLog`, `onConnect` and `onDisconnect` return a function that removes the listener again.
 
@@ -70,12 +73,17 @@ device. Install only your own extensions or ones you have read.
 ## pc_sim
 
 The simulated LittleFS is the current directory of the sim. Put an extension in `<cwd>/api/ext/<name>/` and
-open `http://127.0.0.1:82/`. pc_sim answers `/fs?op=list` and serves `/api/` overrides for this.
+open `http://127.0.0.1:82/`. pc_sim answers `/fs?op=list|mounts|mkdir`, reads, writes and deletes
+files with `/fs?path=` (GET, PUT, DELETE; the Config and Files tabs and `ctx.config` work too) and serves `/api/`
+overrides.
 
 ## Extensions in the repo
 
 - `extensions/rego600`: the front panel of the REGO600 heat pump controller (buttons, encoder, LCD with
   CharLCDSim from the 80c552-sim project, no external library). Needs a `REGO600` device.
+- `extensions/scheduler`: the schedules of the `SCHEDULER` devices as a list with on/off switches and an edit sheet,
+  made for the phone as well (docs/SCHEDULER.md, GUI). Needs extension API 2. A cfg without a `SCHEDULER` gets one
+  with the first schedule.
 - `extensions/script`: runtime JavaScript against the API, e.g. to test a `UART_BRIDGE` without an external
   program. Scripts are kept in `/api/ext/script/scripts/` (select, new, save, save as). A script is the body of
   an async function and gets `api` (cmd, send, request, read, write, devices, onTag, onLog, `ws(path)` for an

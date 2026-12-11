@@ -26,11 +26,13 @@
   the fields that exist (the modes of the item schema), and the class is the kind:
     timer    everysec|min|hour     uptime seconds
     daily    h (m s)               system clock, local time
-    weekly   dow h (m s)
+    weekly   dow h (m s)           dow: one day or a list
     monthly  D h (m s)
     yearly   M D h (m s)
     explicit Y M D h (m s)         once by nature
   The only virtual function added is Next(), called only when an item fired, was enabled or got a new time.
+  The kinds are in Kinds/ (one file per kind, the calendar kinds share SchedCalendar), DALHAL_SchedulerItemKinds.h
+  includes them all; a new kind: a file there + its mode in the item schema + its line in the SCHEDULER registry.
 */
 
 #pragma once
@@ -119,11 +121,12 @@ namespace DALHAL {
         /** uid, type, once, maxLate, target (the kinds add their fields in PrintTo) */
         void PrintCommon(StringBuilderStreamer& sbs);
 
-    // the functions all kinds share
+    // the functions all kinds share; the sizes are here because the tables of the kinds (other .cpp files) need them,
+    // FunctionEntry has no default constructor so a size that does not match the definition does not compile
     protected:
-        static const FunctionEntry<FunctionTypes::Exec> execFunctions[];
-        static const FunctionEntry<FunctionTypes::ReadToHALValue> readValueFunctions[];
-        static const FunctionEntry<FunctionTypes::ReadString> readStringFunctions[];
+        static const FunctionEntry<FunctionTypes::Exec> execFunctions[1];
+        static const FunctionEntry<FunctionTypes::ReadToHALValue> readValueFunctions[4];
+        static const FunctionEntry<FunctionTypes::ReadString> readStringFunctions[1];
         static HALOperationResult exec_trigger(Device* device);
         static HALOperationResult read_next(Device* device, HALValue& val);
         static HALOperationResult read_remaining(Device* device, HALValue& val);
@@ -132,69 +135,5 @@ namespace DALHAL {
         static HALOperationResult write_enable(Device* device, const HALValue& val);
         static HALOperationResult readString_status(Device* device, ZeroCopyString zcStrParameters, StringBuilderStreamer& sbs);
     };
-
-    /** every N seconds of uptime */
-    class SchedTimer : public SchedulerItem {
-        friend struct JsonSchema::SchedulerItem::Extractors;
-    public:
-        static const Registry::DefineBase RegistryDefine;
-        const Registry::DefineBase* GetRegistryDefine() override;
-        SchedTimer(const char* type) : SchedulerItem(type, TimeBase::Uptime) {}
-        uint32_t Next(uint32_t now) override;
-    protected:
-        uint32_t every = 1;
-    public:
-        void PrintTo(StringBuilderStreamer& sbs) override;
-    private:
-        static const DeviceFunctionTable FunctionTable;
-        static const FunctionEntry<FunctionTypes::WriteHALValue> writeValueFunctions[];
-        static HALOperationResult write_every(Device* device, const HALValue& val);
-    };
-
-    /** the calendar kinds share the fields, they differ in Next() (and in the fields they use, Unused otherwise) */
-    class SchedCalendar : public SchedulerItem {
-        friend struct JsonSchema::SchedulerItem::Extractors;
-    public:
-        SchedCalendar(const char* type) : SchedulerItem(type, TimeBase::Clock) {}
-    protected:
-        uint8_t h = 0, m = 0, s = 0;
-        uint8_t dow = Unused;   // 0 = sunday
-        uint8_t D = Unused;     // 1-31
-        uint8_t M = Unused;     // 1-12
-        uint8_t Y = Unused;     // year - 2000
-    public:
-        void PrintTo(StringBuilderStreamer& sbs) override;
-    protected:
-        /** fills t with the time of day of this item */
-        void SetTimeOfDay(struct tm& t) const { t.tm_hour = h; t.tm_min = m; t.tm_sec = s; }
-    protected:
-        static HALOperationResult write_h(Device* device, const HALValue& val);
-        static HALOperationResult write_m(Device* device, const HALValue& val);
-        static HALOperationResult write_s(Device* device, const HALValue& val);
-        static HALOperationResult write_dow(Device* device, const HALValue& val);
-        static HALOperationResult write_D(Device* device, const HALValue& val);
-        static HALOperationResult write_M(Device* device, const HALValue& val);
-        static HALOperationResult write_Y(Device* device, const HALValue& val);
-    };
-
-#define DALHAL_SCHED_CALENDAR_KIND(CLASS) \
-    class CLASS : public SchedCalendar { \
-    public: \
-        static const Registry::DefineBase RegistryDefine; \
-        const Registry::DefineBase* GetRegistryDefine() override; \
-        CLASS(const char* type) : SchedCalendar(type) {} \
-        uint32_t Next(uint32_t now) override; \
-    private: \
-        static const DeviceFunctionTable FunctionTable; \
-        static const FunctionEntry<FunctionTypes::WriteHALValue> writeValueFunctions[]; \
-    };
-
-    DALHAL_SCHED_CALENDAR_KIND(SchedDaily)
-    DALHAL_SCHED_CALENDAR_KIND(SchedWeekly)
-    DALHAL_SCHED_CALENDAR_KIND(SchedMonthly)
-    DALHAL_SCHED_CALENDAR_KIND(SchedYearly)
-    DALHAL_SCHED_CALENDAR_KIND(SchedExplicit)
-
-#undef DALHAL_SCHED_CALENDAR_KIND
 
 }

@@ -173,6 +173,7 @@
       case 'HardwarePin': return null; // must be chosen
       case 'StringUID_Path': return f.refType ? (refPaths(f)[0] || '') : ''; // the first item of that type (often the only one)
       case 'StringAnyOfByFuncConstrained': return (f.allowedValues || [''])[0];
+      case 'StringListAnyOfArrayConstrained': return [(f.allowedValues || [''])[0]];
       case 'StringHexBytes': return Array(f.byteCount || 1).fill('00').join(':');
       case 'Object': return {};
       case 'ArrayOfObjects': case 'ArrayOfRegistryItems': case 'ArrayOfPrimitives': return [];
@@ -570,6 +571,15 @@
         if (typeof v !== 'string') return ['must be a text', 'err'];
         if (f.allowedValues && !f.allowedValues.some((a) => a.toUpperCase() === v.toUpperCase())) return [`must be one of ${f.allowedValues.join(', ')}`, 'err'];
         return null;
+      case 'StringListAnyOfArrayConstrained': { // one value or a list of values from allowedValues
+        const list = typeof v === 'string' ? [v] : v;
+        if (!Array.isArray(list) || list.some((x) => typeof x !== 'string')) return ['must be a text or a list of texts', 'err'];
+        if (!list.length) return ['choose at least one', 'err'];
+        const up = list.map((x) => x.toUpperCase());
+        if (f.allowedValues && up.some((x) => !f.allowedValues.some((a) => a.toUpperCase() === x))) return [`each must be one of ${f.allowedValues.join(', ')}`, 'err'];
+        if (new Set(up).size !== up.length) return ['a value is given twice', 'err'];
+        return null;
+      }
       case 'HardwarePin': {
         if (v === null || v === '' || v === undefined) return ['choose a pin', 'err'];
         if (!Number.isInteger(v) || v < -128 || v > 127) return ['must be a GPIO number', 'err'];
@@ -881,6 +891,7 @@
 
   function select(item, arr, ctx, parents) {
     sel = item ? { item, arr, ctx, parents } : null;
+    mobileDetail('tab-config', !!item);
     // the address follows the selection (bookmarkable), replaceState does not fire hashchange;
     // window.history: autocomplete.js has a global "history" (the command history)
     const path = sel ? [...parents.map((p) => p.item.uid), item.uid].join(':') : '';
@@ -1074,6 +1085,20 @@
       input.value = there ? (f.allowedValues || []).find((a) => a.toUpperCase() === String(val).toUpperCase()) || val : '';
       input.addEventListener('change', () => setVal(obj, f, input.value === '' ? undefined : input.value));
       row.append(input);
+    } else if (f.type === 'StringListAnyOfArrayConstrained') {
+      // one check box per allowed value; one chosen is written as a text, more as a list (in the allowed order)
+      const chosen = new Set((typeof val === 'string' ? [val] : Array.isArray(val) ? val : []).map((x) => String(x).toUpperCase()));
+      const boxes = (f.allowedValues || []).map((a) => {
+        const cb = newEl('input', { type: 'checkbox' });
+        cb.checked = chosen.has(a.toUpperCase());
+        cb.addEventListener('change', () => {
+          const list = boxes.filter((b) => b.cb.checked).map((b) => b.a);
+          setVal(obj, f, list.length === 0 ? (f.required ? [] : undefined) : list.length === 1 ? list[0] : list);
+        });
+        return { a, cb };
+      });
+      input = boxes.length ? boxes[0].cb : newEl('span');
+      row.append(newEl('div', { cls: 'fr-line' }, ...boxes.map((b) => newEl('label', { cls: 'fr-check' }, b.cb, newEl('span', { text: b.a }))), clearButton(obj, f, () => { boxes.forEach((b) => { b.cb.checked = false; }); })));
     } else if (f.type === 'StringUID_Path' && (f.gui || []).includes('Dropdown')) {
       // a reference chosen from the items of its type (refType), e.g. the SPI bus of the W5500
       input = newEl('select');
@@ -1853,6 +1878,13 @@
       }
     });
   }
+
+  // an extension applied a new /hal/cfg.json (ctx.config.apply): show it, unless there are unsaved changes here
+  window.addEventListener('dalhal-cfg-applied', () => {
+    if (!SCHEMA || MODE !== 'hal') return;
+    if (JSON.stringify(cfg) === savedText) loadFromDevice(true);
+    else status('the config on the device was changed by an extension: reload before you apply, or the change is overwritten', 'warn');
+  });
 
   window.ConfigTab = {
     onShow: async (tab) => {

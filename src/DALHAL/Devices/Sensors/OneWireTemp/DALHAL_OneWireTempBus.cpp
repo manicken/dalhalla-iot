@@ -36,8 +36,18 @@
 
 namespace DALHAL {
 
+    /** the devices of a bus (no type field): only so that hal/meta/reg/events and .../functions describe
+        them too (script editor autocomplete) */
+    constexpr Registry::Item OneWireTempBusSubItems[] = {
+        {"device", &OneWireTempDevice::RegistryDefine},
+    };
+    constexpr Registry::DeviceRegistry OneWireTempBusSubReg = {
+        OneWireTempBusSubItems, sizeof(OneWireTempBusSubItems)/sizeof(OneWireTempBusSubItems[0]), "1WTD", "ROOT.1WTB"
+    };
+
     __attribute__((used, externally_visible))
     constexpr Registry::DefineBase OneWireTempBusAtRoot::RegistryDefine = {
+        &OneWireTempBusSubReg,
         OneWireTempBusAtRoot::Create,
         &JsonSchema::OneWireTempBusAtRoot::Root,
         DALHAL_REACTIVE_EVENT_TABLE(ONE_WIRE_TEMP_BUS),
@@ -73,6 +83,7 @@ namespace DALHAL {
 
     __attribute__((used, externally_visible))
     constexpr Registry::DefineBase OneWireTempBus::RegistryDefine = {
+        &OneWireTempBusSubReg,
         OneWireTempBus::Create,
         &JsonSchema::OneWireTempBus::Root,
         DALHAL_REACTIVE_EVENT_TABLE(ONE_WIRE_TEMP_BUS),

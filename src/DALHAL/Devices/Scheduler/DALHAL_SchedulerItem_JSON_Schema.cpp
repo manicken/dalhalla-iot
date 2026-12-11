@@ -32,12 +32,13 @@
 #include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_Number.h>
 #include <DALHAL/Core/JsonConfig/Types/Logical/String/DALHAL_JSON_Schema_StringUID_Path.h>
 #include <DALHAL/Core/JsonConfig/Types/Logical/String/DALHAL_JSON_Schema_StringAnyOfArrayConstrained.h> // also ByArrayConstraints
+#include <DALHAL/Core/JsonConfig/Types/Logical/String/DALHAL_JSON_Schema_StringListAnyOfArrayConstrained.h>
 #include <DALHAL/Core/JsonConfig/Types/Root/DALHAL_JSON_Schema_JsonObjectSchema.h>
 #include <DALHAL/Core/JsonConfig/Types/Root/DALHAL_JSON_Schema_ModeSelector.h>
 #include <DALHAL/Core/JsonConfig/Types/Logical/Groups/DALHAL_JSON_Schema_OneOfFieldsGroup.h>
 #include <DALHAL/Core/JsonConfig/CommonSchemas/DALHAL_CommonSchemas_Base.h>
 
-#include "DALHAL_SchedulerItem.h"
+#include "DALHAL_SchedulerItemKinds.h"
 
 namespace DALHAL {
 
@@ -58,7 +59,7 @@ namespace DALHAL {
             constexpr SchemaUInt hField = {"h", FieldPolicy::ModeDefine, (uint32_t)0, (uint32_t)23, (uint32_t)0};
             constexpr SchemaUInt mField = {"m", FieldPolicy::Optional, (uint32_t)0, (uint32_t)59, (uint32_t)0};
             constexpr SchemaUInt sField = {"s", FieldPolicy::Optional, (uint32_t)0, (uint32_t)59, (uint32_t)0};
-            constexpr SchemaStringAnyOfArrayConstrained dowField = {"dow", FieldPolicy::ModeDefine, nullptr, &dowConstraints};
+            constexpr SchemaStringListAnyOfArrayConstrained dowField = {"dow", FieldPolicy::ModeDefine, &dowConstraints}; // "mon" or ["mon","fri"]
             constexpr SchemaUInt DField = {"D", FieldPolicy::ModeDefine, (uint32_t)1, (uint32_t)31, (uint32_t)1};
             constexpr SchemaUInt MField = {"M", FieldPolicy::ModeDefine, (uint32_t)1, (uint32_t)12, (uint32_t)1};
             constexpr SchemaUInt YField = {"Y", FieldPolicy::ModeDefine, (uint32_t)2024, (uint32_t)2105, (uint32_t)2024};
@@ -189,12 +190,7 @@ namespace DALHAL {
                 self->m = (uint8_t)mField.ExtractFrom(j);
                 self->s = (uint8_t)sField.ExtractFrom(j);
                 // the date fields that are not given do not take part
-                if (j.containsKey(dowField.name)) {
-                    const char* dow = dowField.ExtractFrom(j);
-                    for (uint8_t i = 0; dowNames[i] != nullptr; i++) {
-                        if (dow != nullptr && strcasecmp(dowNames[i], dow) == 0) { self->dow = i; break; }
-                    }
-                }
+                if (j.containsKey(dowField.name)) self->dow = (uint8_t)dowField.ExtractMaskFrom(j); // bit 0 = sunday
                 if (j.containsKey(DField.name)) self->D = (uint8_t)DField.ExtractFrom(j);
                 if (j.containsKey(MField.name)) self->M = (uint8_t)MField.ExtractFrom(j);
                 if (j.containsKey(YField.name)) self->Y = (uint8_t)(YField.ExtractFrom(j) - 2000);

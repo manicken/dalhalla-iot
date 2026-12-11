@@ -263,7 +263,7 @@ namespace DALHAL {
         }
 
         /** serves the same virtual frontend files as the device (FrontendFiles/www, gzip where possible) */
-        void sendVirtualFile(SOCKET clientSocket, const char* request) {
+        void sendVirtualFile(SOCKET clientSocket, const char* request, const std::string& body) {
             // request line: "GET /path?query HTTP/1.1"
             std::string path;
             const char* start = strchr(request, ' ');
@@ -279,8 +279,11 @@ namespace DALHAL {
             namespace fs = std::filesystem;
             const fs::path fsRoot = fs::current_path();
             if (path.find("..") == std::string::npos) {
-                // /fs?op=list&path=/dir: the folder listing of the device (FS_Json::List), only what the GUI needs
-                // to find extensions (ext-loader.js); the other /fs operations are not simulated
+                // /fs?op=list&path=/dir: the folder listing of the device (FS_Json::List), for ext-loader.js
+                // /fs?path=/file: GET reads, PUT writes (raw body), DELETE removes a file (the Config tab, extensions)
+                // /fs?op=mounts: one littlefs (the Files tab)
+                // /fs?op=mkdir&path=/dir: creates a folder (409 when it exists; the unzip of the Files tab)
+                // the other /fs operations are not simulated
                 if (path == "/fs") {
                     std::string query;
                     const char* q = strchr(request, '?');
@@ -304,6 +307,45 @@ namespace DALHAL {
                     };
                     const std::string dirPath = param("path");
                     std::error_code ec;
+                    const std::string method(request, strcspn(request, " "));
+                    if (param("op") == "mounts") { // one simulated littlefs (the current directory), sizes made up
+                        const char* msg = "[{\"fs\":\"littlefs\",\"total\":4194304,\"used\":0}]";
+                        sendHttpResponse(clientSocket, "200 OK", "application/json", (const uint8_t*)msg, strlen(msg), false);
+                        return;
+                    }
+                    if (param("op") == "mkdir" && !dirPath.empty() && dirPath.find("..") == std::string::npos) {
+                        const fs::path d = fsRoot / fs::path(dirPath.substr(dirPath[0] == '/' ? 1 : 0));
+                        const bool existed = fs::exists(d, ec);
+                        const bool ok = !existed && fs::create_directories(d, ec);
+                        const char* msg = existed ? "exists" : ok ? "{\"ok\":true}" : "could not create";
+                        sendHttpResponse(clientSocket, existed ? "409 Conflict" : ok ? "200 OK" : "500 Internal Server Error", ok ? "application/json" : "text/plain", (const uint8_t*)msg, strlen(msg), false);
+                        return;
+                    }
+                    if (param("op").empty() && !dirPath.empty() && dirPath.find("..") == std::string::npos) {
+                        const fs::path file = fsRoot / fs::path(dirPath.substr(dirPath[0] == '/' ? 1 : 0));
+                        if (method == "GET") {
+                            std::ifstream in(file, std::ios::binary);
+                            if (!in || fs::is_directory(file, ec)) { const char* msg = "file not found"; sendHttpResponse(clientSocket, "404 Not Found", "text/plain", (const uint8_t*)msg, strlen(msg), false); return; }
+                            std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                            sendHttpResponse(clientSocket, "200 OK", mimeOf(dirPath), (const uint8_t*)data.data(), data.size(), false);
+                            return;
+                        }
+                        if (method == "PUT" || method == "POST") {
+                            fs::create_directories(file.parent_path(), ec);
+                            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+                            if (!out) { const char* msg = "could not write"; sendHttpResponse(clientSocket, "500 Internal Server Error", "text/plain", (const uint8_t*)msg, strlen(msg), false); return; }
+                            out.write(body.data(), (std::streamsize)body.size());
+                            const char* msg = "{\"ok\":true}";
+                            sendHttpResponse(clientSocket, "200 OK", "application/json", (const uint8_t*)msg, strlen(msg), false);
+                            return;
+                        }
+                        if (method == "DELETE") {
+                            bool ok = fs::remove(file, ec);
+                            const char* msg = ok ? "{\"ok\":true}" : "file not found";
+                            sendHttpResponse(clientSocket, ok ? "200 OK" : "404 Not Found", ok ? "application/json" : "text/plain", (const uint8_t*)msg, strlen(msg), false);
+                            return;
+                        }
+                    }
                     const fs::path dir = fsRoot / fs::path(dirPath.empty() ? "" : dirPath.substr(dirPath[0] == '/' ? 1 : 0));
                     if (param("op") != "list" || dirPath.find("..") != std::string::npos || !fs::is_directory(dir, ec)) {
                         const char* msg = "not found (pc_sim: only /fs?op=list)";
@@ -373,7 +415,24 @@ namespace DALHAL {
                         send(clientSocket, upgradeResponse.c_str(), (int)upgradeResponse.length(), 0);
                     }
                 } else {
-                    sendVirtualFile(clientSocket, buffer);
+                    // a plain HTTP request: the rest of the body (Content-Length), for the simulated /fs writes
+                    std::string req(buffer, recvResult);
+                    std::string body;
+                    size_t headEnd = req.find("\r\n\r\n");
+                    if (headEnd != std::string::npos) {
+                        size_t len = 0;
+                        const char* cl = strstr(req.c_str(), "Content-Length:");
+                        if (cl == nullptr) cl = strstr(req.c_str(), "content-length:");
+                        if (cl != nullptr) len = strtoul(cl + 15, nullptr, 10);
+                        body = req.substr(headEnd + 4);
+                        while (body.size() < len) {
+                            int n = recv(clientSocket, buffer, sizeof(buffer), 0);
+                            if (n <= 0) break;
+                            body.append(buffer, n);
+                        }
+                        if (body.size() > len) body.resize(len);
+                    }
+                    sendVirtualFile(clientSocket, req.c_str(), body);
                 }
             }
 

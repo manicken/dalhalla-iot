@@ -50,7 +50,13 @@
   function regEntry(list, item) {
     if (!list || !list.length) return null;
     if (typeof item.type === 'string') return list.find((r) => r.name.toUpperCase() === item.type.toUpperCase()) || null;
-    return list.length === 1 ? list[0] : null; // items without type (e.g. SSD1306 elements): the one sub type
+    if (list.length === 1) return list[0]; // items without type (e.g. SSD1306 elements): the one sub type
+    // several kinds without a type field (e.g. the SCHEDULER items, the kind follows from the fields):
+    // what any of them has, the names are then not checked (merged: true)
+    const f = {};
+    for (const r of list) for (const [cat, arr] of Object.entries(r.functions || {})) if (Array.isArray(arr)) (f[cat] = f[cat] || []).push(...arr);
+    const events = [...new Set(list.flatMap((r) => r.events || []))];
+    return { name: 'item', functions: f, events, merged: true };
   }
 
   /** what can be written after a uid: the named values and functions of the type */
@@ -62,7 +68,7 @@
         if (!x.name) continue; // the primary one is the uid itself
         const text = '#' + x.name + (kind === 'exec' ? '()' : '');
         const known = out.find((o) => o.text === text);
-        if (known) { known.kind += '/' + kind; continue; }
+        if (known) { if (!known.kind.split('/').includes(kind)) known.kind += '/' + kind; continue; }
         out.push({ text, kind, help: x.help || '' });
       }
     }
@@ -88,7 +94,7 @@
           type: item.type || (fe && fe.name) || 'item',
           // the registry does not describe every item (e.g. the devices of a 1-wire group): then nothing is
           // known about its #names and @events, and they are not checked
-          known: !!fe,
+          known: !!fe && !fe.merged,
           disabled: parentDisabled || item.disabled === true,
           functions: functionsOf(fe),
           primary: primaryHelp(fe),
@@ -370,6 +376,7 @@
       editor.set(text, editor.ace ? 'ace/mode/dalhal_script' : 'text');
       el('scr-editor').hidden = false;
       el('scr-empty-editor').hidden = true;
+      mobileDetail('tab-scripts', true);
       updateBar();
       renderList();
       showProblems();

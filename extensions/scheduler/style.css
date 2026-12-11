@@ -1,0 +1,88 @@
+/* Scheduler extension (main.js); uses the theme variables of the GUI (main.css), light and dark */
+
+.sch-page { flex: 1 1 auto; overflow: auto; min-height: 0; position: relative; }
+.sch-page, .sch-overlay { --sch-acc: var(--c-blue, #1a5fa0); }
+.sch-wrap { max-width: 640px; margin: 0 auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; font-family: system-ui, 'Segoe UI', sans-serif; }
+
+.sch-head { display: flex; align-items: center; gap: 8px; }
+.sch-title { flex: 1; font-size: 20px; font-weight: 600; }
+.sch-root { flex: 1; font-size: 16px; padding: 6px; }
+
+.sch-btn { border: 1px solid var(--border); background: var(--c-btn-bg); color: var(--fg); border-radius: 8px; padding: 6px 12px; font-size: 15px; cursor: pointer; }
+.sch-btn:hover { background: var(--c-btn-hover); }
+.sch-btn.primary { background: var(--sch-acc); border-color: var(--sch-acc); color: #fff; font-weight: 600; }
+.sch-btn.danger { color: var(--c-red); border-color: var(--c-red); background: transparent; }
+
+.sch-dirty { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: rgba(217, 119, 6, 0.15); border: 1px solid rgba(217, 119, 6, 0.5); position: sticky; top: 0; z-index: 2; }
+.sch-dirty span { flex: 1; font-weight: 600; }
+
+.sch-list { display: flex; flex-direction: column; background: var(--bg-panel); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+.sch-card { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border-dim); cursor: pointer; }
+.sch-card:last-child { border-bottom: none; }
+.sch-card:hover { background: var(--bg-input); }
+.sch-card.off .sch-card-main { opacity: 0.45; }
+.sch-card-main { flex: 1; min-width: 0; }
+.sch-time { font-size: 32px; font-weight: 300; line-height: 1.1; }
+.sch-when { color: var(--fg-muted); margin-top: 2px; }
+.sch-action { color: var(--fg-muted); margin-top: 2px; overflow-wrap: anywhere; }
+.sch-note { color: var(--fg-subtle); font-style: italic; margin-top: 2px; }
+.sch-live { color: var(--c-green); font-size: 13px; margin-top: 4px; }
+.sch-live:empty { display: none; }
+.sch-live.warn { color: #d97706; }
+.sch-live.err { color: var(--c-red); }
+.sch-msg { padding: 24px 16px; text-align: center; color: var(--fg-muted); }
+.sch-msg.err { color: var(--c-red); }
+
+.sch-add { border: none; background: transparent; color: var(--sch-acc); font-size: 18px; padding: 12px; cursor: pointer; }
+
+.sch-log { font-family: monospace; font-size: 12px; padding: 8px; border: 1px solid var(--c-red); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sch-log-title { font-weight: 600; margin-bottom: 4px; }
+
+/* the on/off switch */
+.sch-switch { position: relative; width: 52px; height: 30px; flex: 0 0 auto; }
+.sch-switch input { opacity: 0; width: 0; height: 0; }
+.sch-switch span { position: absolute; inset: 0; border-radius: 15px; background: var(--border); transition: background 0.15s; cursor: pointer; }
+.sch-switch span::before { content: ''; position: absolute; width: 24px; height: 24px; left: 3px; top: 3px; border-radius: 50%; background: #fff; transition: transform 0.15s; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
+.sch-switch input:checked + span { background: var(--sch-acc); }
+.sch-switch input:checked + span::before { transform: translateX(22px); }
+
+/* the edit sheet: full screen on a phone, a dialog on a wide screen */
+.sch-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); z-index: 1000; display: flex; align-items: flex-end; justify-content: center; }
+.sch-sheet { background: var(--bg-panel); color: var(--fg); width: 100%; max-width: 560px; max-height: 100%; overflow: auto; border-radius: 16px 16px 0 0; display: flex; flex-direction: column; font-family: system-ui, 'Segoe UI', sans-serif; }
+@media (min-width: 700px) {
+  .sch-overlay { align-items: center; }
+  .sch-sheet { border-radius: 16px; max-height: 90vh; }
+}
+.sch-sheet-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border-dim); position: sticky; top: 0; background: var(--bg-panel); z-index: 1; }
+.sch-sheet-title { flex: 1; text-align: center; font-weight: 600; font-size: 17px; }
+.sch-sheet-foot { display: flex; justify-content: space-between; gap: 8px; padding: 12px; }
+.sch-sheet-foot:empty { display: none; }
+
+.sch-kinds { display: flex; gap: 4px; padding: 10px 12px 0; flex-wrap: wrap; }
+.sch-kind { flex: 1; border: 1px solid var(--border); background: transparent; color: var(--fg); border-radius: 8px; padding: 8px 4px; font-size: 14px; cursor: pointer; }
+.sch-kind.on { background: var(--sch-acc); border-color: var(--sch-acc); color: #fff; }
+
+.sch-body { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.sch-time-row { display: flex; justify-content: center; }
+.sch-time-in { font-size: 34px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-input); color: var(--fg); }
+
+.sch-days { display: flex; justify-content: space-between; gap: 4px; }
+.sch-day { width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--sch-acc); background: transparent; color: var(--sch-acc); font-weight: 700; font-size: 15px; cursor: pointer; }
+.sch-day.on { background: var(--sch-acc); color: #fff; }
+
+.sch-row { display: flex; align-items: center; gap: 10px; }
+.sch-row > label { flex: 0 0 110px; color: var(--fg-muted); }
+.sch-row input[type=text], .sch-row input[type=number], .sch-row input[type=date], .sch-row select, .sch-inline input, .sch-inline select {
+  flex: 1; min-width: 0; font-size: 16px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-input); color: var(--fg);
+}
+.sch-row input[type=checkbox] { width: 22px; height: 22px; }
+.sch-inline { flex: 1; display: flex; gap: 8px; min-width: 0; }
+.sch-hint { font-size: 13px; color: var(--fg-subtle); }
+.sch-hint.err { color: var(--c-red); }
+.sch-hint.warn { color: #d97706; }
+.sch-hint:empty { display: none; }
+.sch-sep { font-weight: 600; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--border-dim); }
+.sch-more summary { cursor: pointer; color: var(--fg-muted); padding: 4px 0; }
+.sch-more[open] { display: flex; flex-direction: column; gap: 10px; }
+/* native pickers (time, date, select) in the dark theme */
+body.dark .sch-page, body.dark .sch-overlay { color-scheme: dark; }

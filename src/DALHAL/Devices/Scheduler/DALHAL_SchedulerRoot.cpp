@@ -23,14 +23,31 @@
 
 #include "DALHAL_SchedulerRoot.h"
 #include "DALHAL_SchedulerRoot_JSON_Schema.h"
+#include "DALHAL_SchedulerItemKinds.h"
 #include <DALHAL/Core/Types/DALHAL_OperationResult.h>
 
 namespace DALHAL {
 
     uint32_t SchedulerRoot::changeCounter = 0;
 
+    /** the kinds of items (they have no type field, the kind follows from the fields): only so that
+        hal/meta/reg/events and .../functions describe the items too (script editor autocomplete) */
+    constexpr Registry::Item ItemKindRegItems[] = {
+        {"timer", &SchedTimer::RegistryDefine},
+        {"daily", &SchedDaily::RegistryDefine},
+        {"weekly", &SchedWeekly::RegistryDefine},
+        {"monthly", &SchedMonthly::RegistryDefine},
+        {"yearly", &SchedYearly::RegistryDefine},
+        {"explicit", &SchedExplicit::RegistryDefine},
+    };
+
+    constexpr Registry::DeviceRegistry ItemKindReg = {
+        ItemKindRegItems, sizeof(ItemKindRegItems)/sizeof(ItemKindRegItems[0]), "SchedulerItem", "ROOT.SCHEDULER"
+    };
+
     __attribute__((used, externally_visible))
     constexpr Registry::DefineBase SchedulerRoot::RegistryDefine = {
+        &ItemKindReg,
         Create,
         &JsonSchema::SchedulerRoot::Root,
         DALHAL_REACTIVE_EVENT_TABLE(SCHEDULER),

@@ -43,6 +43,7 @@
     X(StringSizeConstrained) \
     X(StringAnyOfByFuncConstrained) \
     X(StringAnyOfArrayConstrained) \
+    X(StringListAnyOfArrayConstrained) \
     X(StringUID) \
     X(StringUID_Path) \
     X(StringHexBytes) \

@@ -63,6 +63,49 @@
     m.className = isErr ? 'err' : '';
   }
 
+  /** a blocking dialog for the long operations (zip, unzip): the page can not be used while it runs (that could
+      disturb it), and it shows what happens. step() while running, done() shows the result and an OK button.
+      The status bar gets the same text. */
+  function busyDialog(title) {
+    const text = newEl('div', { cls: 'fsb-busy-text' });
+    const bar = newEl('progress', { cls: 'fsb-busy-bar' });
+    const file = newEl('div', { cls: 'fsb-busy-file' });
+    const list = newEl('div', { cls: 'fsb-busy-list' });
+    const m = new Modal({ title, backdrop: true, draggable: false, closable: false, closeOnBackdropClick: false, closeOnEscape: false, width: 480 });
+    m.setBody(newEl('div', { cls: 'fsb-busy' }, text, bar, file, list));
+    const leave = (e) => { e.preventDefault(); e.returnValue = ''; }; // reload / leave the page: ask first
+    window.addEventListener('beforeunload', leave);
+    m.open();
+    let finished = false;
+    return {
+      /** what is done now; done/total for the bar (no total: a moving bar) */
+      step(t, f = '', done, total) {
+        text.textContent = t;
+        file.textContent = f;
+        if (total) { bar.max = total; bar.value = done; } else bar.removeAttribute('value');
+        msg(f ? `${t} ${f}` : t);
+      },
+      /** a line in the list below (a failed or skipped file) */
+      note(line, isErr = true) { list.append(newEl('div', { cls: isErr ? 'err' : '', text: line })); },
+      /** the end: the result text and an OK button that closes the dialog */
+      done(t, isErr = false) {
+        if (finished) return;
+        finished = true;
+        window.removeEventListener('beforeunload', leave);
+        bar.hidden = true;
+        file.textContent = '';
+        text.textContent = t;
+        text.classList.toggle('err', isErr);
+        msg(t, isErr);
+        const ok = newEl('button', { cls: 'cmd-btn', text: 'OK', onclick: () => m.destroy() });
+        m.setFooter(newEl('div', { cls: 'fsb-busy-foot' }, ok));
+        ok.focus();
+      },
+      /** closes at once (cancelled before anything was done) */
+      close() { finished = true; window.removeEventListener('beforeunload', leave); m.destroy(); },
+    };
+  }
+
   /** one request, the answer text, throws with the device's error text on a non 2xx status */
   async function api(method, url, body) {
     const r = await fetch(url, { method, body, cache: 'no-store' });
@@ -271,6 +314,7 @@
 
   async function openFile(l, size = sizeOf(l)) {
     if (!(await confirmDiscard())) return;
+    mobileDetail('tab-files', true);
     const ext = extOf(l);
     setCurDir(parentOf(l));
 
@@ -335,6 +379,7 @@
   }
 
   function closeFile() {
+    mobileDetail('tab-files', false);
     open = null;
     dirty = false;
     setPreview();
@@ -396,12 +441,12 @@
   }
 
   /** unpacks the zip in buffer into the folder dir; label is the zip name for the messages */
-  async function unzipInto(buffer, dir, label) {
+  async function unzipInto(buffer, dir, label, dlg = null) {
     let entries;
     try {
       await ensureZip();
       entries = Zip.list(buffer);
-    } catch (e) { msg(`${label}: ${e.message}`, true); return; }
+    } catch (e) { if (dlg) dlg.done(`${label}: ${e.message}`, true); else msg(`${label}: ${e.message}`, true); return; }
 
     const files = [];
     const folders = new Set(); // relative, every folder entry and every parent of a file
@@ -413,12 +458,13 @@
       for (let k = 1; k <= depth; k++) folders.add(parts.slice(0, k).join('/'));
       if (!e.dir) files.push({ entry: e, rel });
     }
-    if (!files.length) { msg(`${label} contains no files`, true); return; }
+    if (!files.length) { if (dlg) dlg.done(`${label} contains no files`, true); else msg(`${label} contains no files`, true); return; }
     const total = files.reduce((n, f) => n + f.entry.size, 0);
-    if (!confirm(`Unzip ${files.length} files (${fmtSize(total)}) from ${label} into ${dir}?`)) return;
+    if (!confirm(`Unzip ${files.length} files (${fmtSize(total)}) from ${label} into ${dir}?`)) { if (dlg) dlg.close(); return; }
+    if (!dlg) dlg = busyDialog(`Unzip ${label}`);
 
     // what is already there, to ask once about overwriting
-    msg('checking existing files…');
+    dlg.step('checking existing files…');
     const existing = new Set();
     for (const f of [dir, ...[...folders].map((d) => join(dir, d))]) {
       try {
@@ -436,7 +482,7 @@
       try {
         await api('POST', `/fs?op=mkdir&${params(l)}`);
       } catch (e) {
-        if (!e.message.startsWith('409')) { msg(`could not create ${l}: ${e.message}`, true); refreshDir(dir, true); return; }
+        if (!e.message.startsWith('409')) { dlg.done(`could not create ${l}: ${e.message}`, true); refreshDir(dir, true); return; }
       }
     }
 
@@ -444,18 +490,20 @@
     for (const f of files) {
       const l = join(dir, f.rel);
       if (!overwrite && existing.has(l)) { skipped++; continue; }
-      msg(`unzipping ${done + skipped + failed + 1}/${files.length}: ${f.rel}`);
+      dlg.step(`unzipping ${done + skipped + failed + 1} of ${files.length} into ${dir}`, f.rel, done + skipped + failed, files.length);
       try {
         const data = await Zip.extract(buffer, f.entry);
         await api('PUT', fileUrl(l), asBinary(data));
         done++;
       } catch (e) {
         failed++;
+        dlg.note(`${f.rel}: ${e.message}`);
         if (!confirm(`${f.rel} failed:\n${e.message}\n\nContinue with the rest?`)) break;
       }
     }
-    msg(`unzipped ${done} files into ${dir}` + (skipped ? `, ${skipped} kept` : '') + (failed ? `, ${failed} failed` : ''), failed > 0);
+    dlg.step('refreshing the file list…');
     await refreshDir(dir, true);
+    dlg.done(`unzipped ${done} files into ${dir}` + (skipped ? `, ${skipped} kept` : '') + (failed ? `, ${failed} failed` : ''), failed > 0);
   }
 
   /** a .zip from this computer into dir */
@@ -475,12 +523,15 @@
 
   /** a .zip on the device: the browser reads it from the device and unpacks it into dir */
   async function unzipFromDevice(l, dir = parentOf(l)) {
-    msg(`reading ${l}…`);
+    const dlg = busyDialog(`Unzip ${baseName(l)}`);
+    dlg.step(`reading ${l} from the device…`);
+    let buffer;
     try {
       const r = await fetch(fileUrl(l), { cache: 'no-store' });
       if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
-      await unzipInto(await r.arrayBuffer(), dir, baseName(l));
-    } catch (e) { msg(`could not read ${l}: ${e.message}`, true); }
+      buffer = await r.arrayBuffer();
+    } catch (e) { dlg.done(`could not read ${l}: ${e.message}`, true); return; }
+    await unzipInto(buffer, dir, baseName(l), dlg);
   }
 
   /** preview of a .zip on the device: its content and a button to unpack it */
@@ -514,7 +565,7 @@
   }
 
   /** all files and folders below dir as [{ name: relative path, data }] for Zip.create, folders end with / */
-  async function collect(dir, rel = '', out = [], progress = { n: 0 }) {
+  async function collect(dir, rel = '', out = [], progress = { n: 0, onStep: null }) {
     const items = JSON.parse(await api('GET', `/fs?op=list&${params(dir)}`));
     if (rel && !items.length) out.push({ name: rel + '/' }); // keep empty folders
     for (const it of items) {
@@ -523,7 +574,9 @@
       if (it.dir) {
         await collect(l, name, out, progress);
       } else {
-        msg(`reading ${++progress.n}: ${l}`);
+        ++progress.n;
+        if (progress.onStep) progress.onStep(`reading file ${progress.n} from the device`, l);
+        else msg(`reading ${progress.n}: ${l}`);
         const r = await fetch(fileUrl(l), { cache: 'no-store' });
         if (!r.ok) throw new Error(`${l}: ${r.status} ${await r.text()}`);
         out.push({ name, data: new Uint8Array(await r.arrayBuffer()) });
@@ -533,10 +586,10 @@
   }
 
   /** the folder dir with everything below it as a zip Blob */
-  async function buildZip(dir) {
+  async function buildZip(dir, onStep = null) {
     await ensureZip();
-    const files = await collect(dir);
-    msg(`packing ${files.length} entries…`);
+    const files = await collect(dir, '', [], { n: 0, onStep });
+    if (onStep) onStep(`packing ${files.length} entries…`, ''); else msg(`packing ${files.length} entries…`);
     return { blob: await Zip.create(files), count: files.filter((f) => !f.name.endsWith('/')).length };
   }
 
@@ -545,13 +598,14 @@
     const { fs, path } = split(dir);
     const day = new Date().toISOString().slice(0, 10);
     const zipName = path === '/' ? `dalhal-${fs}-${day}.zip` : `${baseName(path)}-${day}.zip`;
+    const dlg = busyDialog(`Download ${zipName}`);
     try {
-      const { blob, count } = await buildZip(dir);
+      const { blob, count } = await buildZip(dir, (t, f) => dlg.step(t, f));
       const href = URL.createObjectURL(blob);
       downloadUrl(href, zipName);
       setTimeout(() => URL.revokeObjectURL(href), 10000);
-      msg(`${zipName}: ${count} files, ${fmtSize(blob.size)}`);
-    } catch (e) { msg(`zip of ${dir} failed: ${e.message}`, true); }
+      dlg.done(`${zipName}: ${count} files, ${fmtSize(blob.size)}, the download has started`);
+    } catch (e) { dlg.done(`zip of ${dir} failed: ${e.message}`, true); }
   }
 
   // ── operations ──

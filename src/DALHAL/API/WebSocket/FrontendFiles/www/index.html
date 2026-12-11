@@ -2,6 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DALHAL</title>
 <link rel="stylesheet" href="css/main.css">
 <link rel="stylesheet" href="css/wifi-config.css">
@@ -20,6 +21,7 @@
 <div id="toolbar">
   <div id="toolbar-top">
     <h1>DALHAL</h1>
+    <span id="tab-current"></span>
     <nav id="tabs">
       <a href="#console" data-tab="console">Console</a>
       <a href="#files" data-tab="files">Files</a>
@@ -33,7 +35,9 @@
     <button id="gpiolist-btn" class="tb-win-btn" onclick="PinoutWindow.toggleList()" title="the GPIOs of this chip: what each pin can do and who uses it (a window that stays open on every tab)">📋 GPIO</button>
     <button id="pinout-btn" class="tb-win-btn" onclick="PinoutWindow.toggleBoard()" title="the board drawn with the live state of every pin, or a pinout picture (a window that stays open on every tab)">📌 Pinout</button>
     <button id="theme-toggle" onclick="toggleTheme()">🌙 dark</button>
+    <button id="menu-btn" type="button" aria-label="menu" aria-expanded="false" onclick="toggleMenu()">☰</button>
   </div>
+  <div id="menu-panel" hidden></div>
 </div>
 
 <!-- ── Status bar (WebSocket, shared by all tabs) ── -->
@@ -94,6 +98,7 @@
     <div id="fsb-tree" title="right click for more"></div>
     <div id="fsb-right">
       <div id="fsb-filebar">
+        <button class="m-back" type="button" title="back to the list" onclick="mobileDetail(this, false)">‹</button>
         <span id="fsb-path">select a file in the tree</span>
         <div class="btn-row">
           <button class="cmd-btn" id="fsb-format" title="pretty print JSON" hidden>{ } format</button>
@@ -146,6 +151,7 @@
     </div>
     <div id="cfg-panel">
       <div id="cfg-toolbar">
+        <button class="m-back" type="button" title="back to the list" onclick="mobileDetail(this, false)">‹</button>
         <span id="cfg-path">root</span>
         <span class="sep"></span>
         <button class="btn sml" id="cfg-up" title="move up">▲</button>
@@ -184,6 +190,7 @@
     </div>
     <div id="scr-right">
       <div id="scr-filebar">
+        <button class="m-back" type="button" title="back to the list" onclick="mobileDetail(this, false)">‹</button>
         <span id="scr-path"></span>
         <span id="scr-check"></span>
         <div class="btn-row">

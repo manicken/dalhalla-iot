@@ -65,6 +65,42 @@ This file lists what has been done, one chapter per day, newest first.
 - `SCHEDULER` timer interval in one unit of choice: `everysec`, `everymin` or `everyhour` (a OneOf group, no upper
   limit per unit, e.g. `"everyhour":72` for three days), stored as seconds. Replaces `every`; the runtime write
   function `every` stays in seconds. A huge interval saturates to "never" instead of wrapping.
+- `SCHEDULER` weekly items take a list of days: `"dow":["mon","wed","fri"]` (one day as a text still works), stored
+  as a bit mask; new schema type `StringListAnyOfArrayConstrained` (a text or a list of texts from a fixed list, a
+  bit mask, check boxes in the Config tab). The write function `dow` is now `days` (bit mask 1-127). The item status
+  has `targetError: true` when the target was not found.
+- Extension `extensions/scheduler` (+ `scheduler.zip`): the schedules as a list with on/off switches and the next
+  time, an edit sheet with a time picker, round day buttons, monthly/yearly/once/timer and the device + value, for
+  the phone as well; Apply sends the whole cfg (checked by the firmware, saved only when it works); a cfg without a
+  `SCHEDULER` gets one. Tested in pc_sim with headless Chrome (list, edit, add, on/off, apply, a new root, an unknown
+  target, dark theme).
+- Extension API 2: `ctx.config` (`read`, `apply`, `format`) for extensions that change `/hal/cfg.json`; an open
+  Config tab without unsaved changes loads the new cfg.
+- pc_sim: `/fs?path=` reads, writes and deletes files (GET, PUT, DELETE), `op=mkdir` and `op=mounts` (one
+  littlefs), so the Config and Files tabs work in pc_sim too.
+- Files tab: zip and unzip (both ways) run in a blocking dialog with the step, the file and a progress bar instead of
+  only the status bar; the page can not be used until OK (that could disturb it), leaving the page asks first;
+  failed files are listed in the dialog.
+- GUI on the phone: `index.html` has a viewport meta (before, a phone showed the desktop page zoomed out). Below 700 px
+  the toolbar is one row: the title, the name of the current tab and a menu button (☰) whose list has every tab
+  (extensions too, with their state) and the WiFi/GPIO/Pinout/theme buttons in large rows (tabs.js `toggleMenu`,
+  built from the tabs each time it opens; the page is no longer wider than the screen). The Console shows the
+  terminal above the log. The desktop is unchanged. The scheduler edit sheet is fixed to the screen and closes on a tab change.
+  Config, Files and Scripts show one pane at a time on a phone: the list first, the editor over the whole width
+  when a file, script or device is chosen, and a back button (‹) in the editor bar takes you to the list again
+  (tabs.js `mobileDetail`, the class `m-detail` on the tab page; the rules are in css/main.css). The bars wrap and
+  the list rows are higher, so they are easier to tap.
+- Script editor autocomplete after `on`: only devices whose type the registry describes had events, so the items of a
+  SCHEDULER (`hh:open@Trigger`) and the busses/devices of a 1WTG/1WTB were missing. SCHEDULER now has a sub registry
+  with its item kinds (timer, daily, weekly, monthly, yearly, explicit) and 1WTG/1WTB one with their bus/device, only
+  for `hal/meta/reg/events` and `.../functions` (they create their items themselves as before). scripts.js: items
+  without a type field whose parent has several kinds get what any of the kinds has (the `#names` are then not checked).
+- Scheduler source: the item kinds are in their own files, `Devices/Scheduler/Kinds/` (SchedTimer, SchedCalendar, the
+  base of the calendar kinds, and SchedDaily/Weekly/Monthly/Yearly/Explicit), like the other devices.
+  `DALHAL_SchedulerItem.cpp` keeps the base, `DALHAL_SchedulerItem_FunctionTable.h` has the macros that build the
+  function table and the registry define of a kind, and `DALHAL_SchedulerItemKinds.h` includes all kinds. The shared
+  function lists of the base got their size in the header (the tables of the kinds are in other .cpp files now). No
+  change in behaviour. Built with idf_esp32dev in PlatformIO without a clean build: the new files were found.
 
 ### Removed
 

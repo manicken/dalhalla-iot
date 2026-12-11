@@ -29,8 +29,14 @@
 //   devices(type)                       Promise of the running devices [{uid, type, ...}], of one type or all
 //   loadCss(file), loadScript(file)     files of the extension (loadScript: Promise)
 //   notify(msg, type)                   a pop-up message (info | success | warning | error)
+//   config (API 2)                      the device config /hal/cfg.json:
+//     read()                            Promise of the saved cfg (the array of root items)
+//     apply(cfg)                        Promise of { ok, log }: written to cfg.new.json, checked and loaded by the
+//                                       firmware (hal/config/reload), saved to cfg.json only when that worked,
+//                                       else the running config stays; log = the new firmware log lines
+//     format(cfg)                       the text as the Config tab writes it
 
-const EXT_API = 1;
+const EXT_API = 2;
 
 const DalhalExt = (() => {
   const exts = {};    // id -> { folder, def, error }
@@ -47,6 +53,43 @@ const DalhalExt = (() => {
       .map((it) => it.name.split('/').pop())
       .sort();
   }
+
+  // ── the device config, the same way as the Config tab applies it ──
+  const cfgUrl = (name) => `/fs?fs=littlefs&path=${encodeURIComponent('/hal/' + name)}`;
+  async function http(method, url, body) {
+    const r = await fetch(url, { method, body, cache: 'no-store' });
+    const text = await r.text();
+    if (!r.ok) throw new Error(`${r.status} ${text}`);
+    return text;
+  }
+  const logLines = (t) => t.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  /** log lines of the firmware that are new since before (the log is a ring buffer) */
+  function newLogLines(before, after) {
+    const seen = new Map();
+    for (const l of before) seen.set(l, (seen.get(l) || 0) + 1);
+    return after.filter((l) => { const n = seen.get(l) || 0; if (n) { seen.set(l, n - 1); return false; } return true; });
+  }
+  const config = {
+    read: async () => {
+      const cfg = JSON.parse(await http('GET', cfgUrl('cfg.json')));
+      if (!Array.isArray(cfg)) throw new Error('/hal/cfg.json is not a JSON array');
+      return cfg;
+    },
+    format: (cfg) => CfgSchema.format(cfg),
+    apply: async (cfg) => {
+      const text = CfgSchema.format(cfg);
+      const put = (name) => http('PUT', cfgUrl(name), new Blob([text], { type: 'application/octet-stream' }));
+      await put('cfg.new.json');
+      const before = logLines(await wsRequest('printLog', 'logs').catch(() => ''));
+      const answer = JSON.parse(await wsRequest('hal/config/reload/cfg.new.json', 'reloadJSON', 30000));
+      const log = newLogLines(before, logLines(await wsRequest('printLog', 'logs').catch(() => '')));
+      const ok = answer.info === 'OK';
+      if (ok) await put('cfg.json');
+      await http('DELETE', cfgUrl('cfg.new.json')).catch(() => {});
+      if (ok) window.dispatchEvent(new CustomEvent('dalhal-cfg-applied', { detail: { file: '/hal/cfg.json' } }));
+      return { ok, log };
+    },
+  };
 
   async function devices(type) {
     const list = JSON.parse(await wsRequest('hal/config/list', 'printDevices', 8000));
@@ -97,6 +140,7 @@ const DalhalExt = (() => {
       loadCss: (file) => document.head.append(newEl('link', { rel: 'stylesheet', href: base + file })),
       loadScript: (file) => loadScript(base + file),
       notify: (msg, type = 'info') => notify(`${def.title || def.id}: ${msg}`, type),
+      config,
     };
   }
 

@@ -294,3 +294,46 @@ button.cmd-btn.danger { color: var(--c-red); border-color: var(--c-red); }
 .log-warn .log-level { color: #d97706; }
 .log-error { color: var(--c-red); }
 .log-error .log-level { color: var(--c-red); }
+
+/* ── the menu button and its list: only on narrow screens (tabs.js toggleMenu) ── */
+#tab-current, #menu-btn, .m-back { display: none; }
+#menu-panel[hidden] { display: none; }
+
+/* ── narrow screens (phone): the page is never wider than the screen ── */
+@media (max-width: 700px) {
+  /* one row: title, the current tab, the menu button; the tabs and the buttons are in the menu */
+  #toolbar { position: relative; padding: 6px 10px; }
+  #toolbar-top { gap: 10px; }
+  /* #toolbar-top in front: files.css (loaded later) sets #tabs to flex */
+  #toolbar-top #tabs, #toolbar-top .tb-win-btn, #toolbar-top #theme-toggle { display: none; }
+  #toolbar-top #tab-current { display: block; flex: 1; font-family: system-ui, 'Segoe UI', sans-serif; font-size: 17px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #toolbar-top #menu-btn { display: block; width: 46px; height: 42px; font-size: 24px; line-height: 1; border: 1px solid var(--border); border-radius: 8px; background: var(--c-btn-bg); color: var(--fg); cursor: pointer; }
+  #menu-btn[aria-expanded="true"] { background: var(--c-btn-hover); }
+  #menu-panel { position: absolute; top: 100%; right: 6px; z-index: 900; width: min(85vw, 320px); max-height: calc(100vh - 70px); overflow-y: auto;
+    display: flex; flex-direction: column; padding: 6px; background: var(--bg-panel); border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); font-family: system-ui, 'Segoe UI', sans-serif; }
+  .menu-item { display: block; text-align: left; padding: 13px 14px; font-size: 17px; color: var(--fg); text-decoration: none; background: none;
+    border: none; border-radius: 8px; cursor: pointer; font-family: inherit; }
+  .menu-item:hover, .menu-item:active { background: var(--bg-input); }
+  .menu-item.active { color: var(--c-green); font-weight: 700; background: var(--bg-input); }
+  .menu-item.unsaved::after { content: ' \2022'; color: var(--c-red); }
+  .menu-item.ext-off { opacity: 0.45; font-style: italic; }
+  .menu-sep { height: 1px; margin: 6px 8px; background: var(--border); }
+  /* Console: the terminal above the log instead of beside it */
+  #main { flex-direction: column; }
+  #terminal-wrap { width: auto; min-width: 0; flex: 0 1 auto; max-height: 45vh; border-right: none; border-bottom: 1px solid var(--border); }
+
+  /* .tab-page in front: files.css, scripts.css and config.css are loaded later */
+  /* Files, Scripts, Config: one pane at a time (tabs.js mobileDetail): the list, or the editor with a back button */
+  .tab-page #fsb-tree, .tab-page #scr-side, .tab-page #cfg-sidebar { flex: 1 1 auto; width: auto; min-width: 0; border-right: none; }
+  .tab-page.m-detail #fsb-tree, .tab-page.m-detail #scr-side, .tab-page.m-detail #cfg-sidebar { display: none; }
+  .tab-page:not(.m-detail) #fsb-right, .tab-page:not(.m-detail) #scr-right, .tab-page:not(.m-detail) #cfg-panel { display: none; }
+  .m-back { display: inline-block; flex: 0 0 auto; min-width: 40px; height: 34px; padding: 0 10px; font-size: 22px; line-height: 1;
+    border: 1px solid var(--border); border-radius: 8px; background: var(--c-btn-bg); color: var(--fg); cursor: pointer; }
+  /* the bars wrap instead of making the page wider; bigger rows to tap */
+  .tab-page #fsb-filebar, .tab-page #scr-filebar, .tab-page #cfg-toolbar { flex-wrap: wrap; justify-content: flex-start; gap: 6px 8px; }
+  .tab-page #fsb-path, .tab-page #scr-path { flex: 1 1 0; min-width: 0; }
+  .tab-page #fsb-header, .tab-page #scr-header, .tab-page #cfg-topbar { padding: 6px 10px; }
+  #fsb-header .btn-row, #scr-header .btn-row, #scr-filebar .btn-row, #fsb-filebar .btn-row { flex-wrap: wrap; }
+  .tab-page .fsb-row, .tab-page .scr-file { padding-top: 8px; padding-bottom: 8px; }
+}

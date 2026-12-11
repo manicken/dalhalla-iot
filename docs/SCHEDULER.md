@@ -24,7 +24,7 @@ grouped by purpose or importance (e.g. one per building, one for critical jobs) 
 {"uid":"hh", "type":"SCHEDULER", "note":"henhouse", "items":[
   {"uid":"open",  "h":6,  "m":30,             "target":"door#open"},
   {"uid":"close", "h":21,                     "target":"door#close"},
-  {"uid":"fan",   "dow":"sun", "h":12,        "target":"fan", "value":1},
+  {"uid":"fan",   "dow":["sat","sun"], "h":12, "target":"fan", "value":1},
   {"uid":"bill",  "D":1, "h":8,  "once":true},
   {"uid":"check", "everymin":10,              "target":"temps#refresh"},
   {"uid":"party", "Y":2027, "M":6, "D":19, "h":18, "target":"lights", "value":1}
@@ -39,14 +39,18 @@ Items have **no `type` field**: the kind of an item follows from the fields it h
 |---|---|---|---|---|
 | timer | one of `everysec`, `everymin`, `everyhour` | `once` | at that interval | no (uptime) |
 | daily | `h` (no date fields) | `m`, `s`, `once` | every day | yes |
-| weekly | `dow` + `h` | `m`, `s`, `once` | every week | yes |
+| weekly | `dow` + `h` | `m`, `s`, `once` | on the chosen days of every week | yes |
 | monthly | `D` + `h` (no `M`, `Y`) | `m`, `s`, `once` | every month that has day `D` | yes |
 | yearly | `M`, `D` + `h` (no `Y`) | `m`, `s`, `once` | every year (Feb 29: leap years only) | yes |
 | explicit | `Y`, `M`, `D` + `h` | `m`, `s` | never (once by nature) | yes |
 
 - Fields that are not given do not take part: `m` and `s` are 0 when missing, missing date fields match any date.
 - `dow` and `D` exclude each other (an error).
-- Ranges: `h` 0-23, `m`/`s` 0-59, `D` 1-31, `M` 1-12, `Y` 2024-2105, `dow` `mon`..`sun`.
+- Ranges: `h` 0-23, `m`/`s` 0-59, `D` 1-31, `M` 1-12, `Y` 2024-2105.
+- `dow` is one day or a list of days: `"mon"` or `["mon","wed","fri"]` (`sun`..`sat`, any case, no day twice, at
+  least one). It is stored as a bit mask (bit 0 = sunday) and checked by the schema type
+  `StringListAnyOfArrayConstrained` (one string or an array of strings from a fixed list); the Config tab shows a
+  check box per day.
 - The timer interval is written in one unit of choice: `everysec`, `everymin` or `everyhour` (exactly one of them, a
   `OneOfFieldsGroup`). There is no upper limit per unit, so `120` minutes and `2` hours are the same, and three days is
   `"everyhour":72`. The value is stored as seconds (saturated at 2^32-1, about 136 years).
@@ -177,9 +181,9 @@ A small module (`src/System/Time` or similar), used by the scheduler and anythin
 | `remaining` | read value | seconds until the next due time, 0 when not scheduled |
 | `enable` | read/write value | 1/0, see state table |
 | `once` | read value | 1 when once |
-| `hour`, `minute`, `second`, `dow` (0-6, 0 = sunday), `day`, `month`, `year`, `every` (seconds) | write value | change the time of this item while running (the fields of its kind only), then `Next()` from now; not saved to the cfg. Full names: function names are matched without case, so `m`/`M` would clash |
+| `hour`, `minute`, `second`, `days` (bit mask 1-127, bit 0 = sunday), `day`, `month`, `year`, `every` (seconds) | write value | change the time of this item while running (the fields of its kind only), then `Next()` from now; not saved to the cfg. Full names: function names are matched without case, so `m`/`M` would clash |
 | `trigger` | exec | fire now (event + action) without changing the schedule or the state, for tests |
-| (primary) | read string | JSON: the fields, `type` (the kind), `state`, `next`, `nextTime` (local time as text), `remaining`, `triggers` |
+| (primary) | read string | JSON: the fields, `type` (the kind), `state`, `next`, `nextTime` (local time as text), `remaining`, `triggers`; `info` while waiting for a valid time; `targetError: true` when the target was not found at start (the log says why) |
 
 Events: `Trigger`, `StateChange` (enable changed, or a once item finished).
 
@@ -237,7 +241,7 @@ uint8_t timeBase;              // Uptime / Clock, set by the constructor of the 
 uint32_t maxLate;              // 0 = no limit (or in SchedAction / a small extra struct when rarely used)
 ```
 
-Kinds store their fields as `uint8_t` (`h m s dow D M`), `Y` as `uint8_t` offset from 2000, `every` and the
+Kinds store their fields as `uint8_t` (`h m s dow D M`, `dow` a bit mask of the days), `Y` as `uint8_t` offset from 2000, `every` and the
 explicit epoch as `uint32_t`.
 
 ### Loop
@@ -260,7 +264,7 @@ Items have no `loop()` of their own (the root calls them), so N items cost nothi
 ### `Next()` for the calendar kinds
 
 - daily: today at h:m:s, or tomorrow if passed.
-- weekly: the next `dow` at h:m:s (today if not passed).
+- weekly: the first day of the `dow` mask at h:m:s that is not passed (today included).
 - monthly / yearly: step month by month (yearly: year by year) from now to the first one that has day `D` and is not
   passed; bounded (monthly <= 2 steps for `D` 31, yearly <= 8 years for Feb 29).
 - explicit: its epoch if in the future, else Never.
@@ -277,6 +281,14 @@ DST day (02:30 in spring) becomes the normalized one (03:30). TimeLib is not use
 - TimeLib (`Time_ext`, the +1 hour hack in `Timer_SyncTime`); `Info::startTime` and `StartTimes.log` use the time
   service
 
+## GUI
+
+The extension `extensions/scheduler` (docs/EXTENSIONS.md) is a simple editor: a list of the schedules with an on/off
+switch and the next time, and an edit sheet (time picker, the days as round buttons, monthly, yearly, once, timer,
+the device and value). It works on the phone too. Changes are applied as a whole cfg, the same way as the Config tab
+(checked and loaded by the firmware, saved only when that works). A cfg without a `SCHEDULER` gets one (uid
+`schedule`) with the first schedule. With more than one root a list chooses the group.
+
 ## Decided
 
 1. Items on the system clock wait for a valid time; timers run from boot.
@@ -285,6 +297,8 @@ DST day (02:30 in spring) becomes the normalized one (03:30). TimeLib is not use
 3. Time zone and DST: an `NTP` item in `/sys/cfg.json` with a POSIX TZ string.
 4. The timer interval in one unit of choice (`everysec`, `everymin`, `everyhour`), stored as seconds.
 5. No migration: `src/Scheduler`, `/schedule/list.json` and the `schedule` command are removed.
+6. `dow` is a list of days (one item for mon-fri), not one item per day.
+7. The GUI is an extension (no firmware build to change it) that applies the whole cfg.
 
 ## Open points
 

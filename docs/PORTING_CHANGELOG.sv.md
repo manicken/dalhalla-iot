@@ -65,6 +65,42 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 - Timer-intervall i `SCHEDULER` i valfri enhet: `everysec`, `everymin` eller `everyhour` (en OneOf-grupp, ingen
   övre gräns per enhet, t.ex. `"everyhour":72` för tre dagar), lagras som sekunder. Ersätter `every`;
   körtidsfunktionen `every` är kvar i sekunder. Ett jättestort intervall mättas till "aldrig" i stället för att slå runt.
+- Veckoscheman i `SCHEDULER` tar en lista med dagar: `"dow":["mon","wed","fri"]` (en dag som text fungerar fortfarande),
+  lagras som bitmask; ny schematyp `StringListAnyOfArrayConstrained` (en text eller en lista texter ur en fast lista,
+  en bitmask, kryssrutor i Config-fliken). Skrivfunktionen `dow` heter nu `days` (bitmask 1-127). Statusen för ett
+  item har `targetError: true` när target inte hittades.
+- Tillägget `extensions/scheduler` (+ `scheduler.zip`): schemana som en lista med av/på-knappar och nästa tid, ett
+  redigeringsblad med tidsväljare, runda dagknappar, månadsvis/årligen/en gång/timer och enhet + värde, även för
+  mobilen; Apply skickar hela cfg:n (kontrolleras av firmware, sparas bara om det fungerar); en cfg utan `SCHEDULER`
+  får en. Testat i pc_sim med headless Chrome (lista, redigera, lägg till, av/på, apply, ny root, okänt target,
+  mörkt tema).
+- Tilläggs-API 2: `ctx.config` (`read`, `apply`, `format`) för tillägg som ändrar `/hal/cfg.json`; en öppen
+  Config-flik utan osparade ändringar laddar den nya cfg:n.
+- pc_sim: `/fs?path=` läser, skriver och tar bort filer (GET, PUT, DELETE), `op=mkdir` och `op=mounts` (en
+  littlefs), så Config- och Files-flikarna fungerar även i pc_sim.
+- Files-fliken: zip och unzip (åt båda hållen) körs i en låsande dialog med steg, fil och förloppsindikator i stället
+  för bara statusraden; sidan går inte att använda förrän OK (det kunde störa), att lämna sidan frågar först;
+  misslyckade filer listas i dialogen.
+- GUI:t i mobilen: `index.html` har viewport-meta (innan visade en mobil skrivbordssidan utzoomad). Under 700 px är
+  verktygsraden en rad: titeln, namnet på aktuell flik och en menyknapp (☰) vars lista har alla flikar (även
+  tilläggens, med sitt tillstånd) och knapparna WiFi/GPIO/Pinout/tema som stora rader (tabs.js `toggleMenu`, byggs
+  från flikarna varje gång den öppnas; sidan är inte längre bredare än skärmen). Console visar terminalen ovanför
+  loggen. Skrivbordet är oförändrat. Schemabladet i Scheduler sitter fast mot skärmen och stängs vid flikbyte. Config, Files och Scripts
+  visar en panel i taget i mobilen: listan först, redigeraren över hela bredden när man valt en fil, ett skript
+  eller en enhet, och en tillbaka-knapp (‹) i redigerarens rad går till listan igen (tabs.js `mobileDetail`, klassen
+  `m-detail` på fliksidan; reglerna finns i css/main.css). Raderna med knappar radbryts och listraderna är högre så
+  de är lättare att trycka på.
+- Autocomplete i skripteditorn efter `on`: bara enheter vars typ registret beskriver hade events, så en SCHEDULERs
+  items (`hh:open@Trigger`) och bussarna/enheterna i en 1WTG/1WTB saknades. SCHEDULER har nu ett underregister med
+  sina item-sorter (timer, daily, weekly, monthly, yearly, explicit) och 1WTG/1WTB ett med sin buss/enhet, bara för
+  `hal/meta/reg/events` och `.../functions` (de skapar sina items själva som förut). scripts.js: items utan type-fält
+  vars förälder har flera sorter får det som någon av sorterna har (`#namnen` kontrolleras då inte).
+- Scheduler-källkoden: item-sorterna ligger i egna filer, `Devices/Scheduler/Kinds/` (SchedTimer, SchedCalendar som är
+  basen för kalendersorterna, och SchedDaily/Weekly/Monthly/Yearly/Explicit), som för de andra enheterna.
+  `DALHAL_SchedulerItem.cpp` har kvar basen, `DALHAL_SchedulerItem_FunctionTable.h` har makrona som bygger en sorts
+  funktionstabell och registry define, och `DALHAL_SchedulerItemKinds.h` inkluderar alla sorter. Basens gemensamma
+  funktionslistor har fått sin storlek i headern (sorternas tabeller ligger nu i andra .cpp-filer). Inget ändrat
+  beteende. Byggt med idf_esp32dev i PlatformIO utan clean build: de nya filerna kom med.
 
 ### Borttaget
 

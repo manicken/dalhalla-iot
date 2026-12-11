@@ -34,8 +34,18 @@
 
 namespace DALHAL {
 
+    /** the busses of a group (no type field): only so that hal/meta/reg/events and .../functions describe
+        them and their devices too (script editor autocomplete) */
+    constexpr Registry::Item OneWireTempGroupSubItems[] = {
+        {"bus", &OneWireTempBus::RegistryDefine},
+    };
+    constexpr Registry::DeviceRegistry OneWireTempGroupSubReg = {
+        OneWireTempGroupSubItems, sizeof(OneWireTempGroupSubItems)/sizeof(OneWireTempGroupSubItems[0]), "1WTB", "ROOT.1WTG"
+    };
+
     __attribute__((used, externally_visible))
     constexpr Registry::DefineBase OneWireTempGroup::RegistryDefine = {
+        &OneWireTempGroupSubReg,
         Create,
         &JsonSchema::OneWireTempGroup::Root,
         DALHAL_REACTIVE_EVENT_TABLE(ONE_WIRE_TEMP_GROUP),
