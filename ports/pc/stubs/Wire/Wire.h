@@ -33,5 +33,6 @@ private:
     uint8_t currentAddress;
 };
 
-// Global instance
+// Global instances (two ports as the classic ESP32)
 extern TwoWire Wire;
+extern TwoWire Wire1;

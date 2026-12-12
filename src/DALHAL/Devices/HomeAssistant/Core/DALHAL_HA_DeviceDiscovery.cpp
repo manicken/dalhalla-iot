@@ -216,7 +216,9 @@ namespace DALHAL
         uint32_t pLength = (online ? sizeof(DALHAL_DEV_HOME_ASSISTANT_DD_AVAILABILITY_ONLINE)
                 : sizeof(DALHAL_DEV_HOME_ASSISTANT_DD_AVAILABILITY_OFFLINE)) - 1;
 
-        mqtt.beginPublish_fmt(pLength, /*retained*/false, 
+        // retained: HASS reads the availability at the broker after its own restart (else the entity stays
+        // "unavailable" until the availability changes again)
+        mqtt.beginPublish_fmt(pLength, /*retained*/true, 
             DALHAL_DEV_HOME_ASSISTANT_DD_ENTITY_TOPIC_FMT, 
 
             DeviceUID::Get(), 
@@ -286,21 +288,24 @@ namespace DALHAL
         return mqtt.endPublish();
     }
 
-    bool HA_DeviceDiscovery::RemoveCfgTopic(PubSubClient& mqtt, const ZeroCopyString& zcStr_type, const ZeroCopyString& zcStr_hass_uid) {
-        bool res = mqtt.beginPublish_fmt(0, true, 
-            DALHAL_DEV_HOME_ASSISTANT_DD_CONFIG_TOPIC_ZEROCOPYSTR_FMT, 
-
-            zcStr_type.Length(),
-            zcStr_type.start,
-            DeviceUID::Get(),
-            zcStr_hass_uid.Length(),
-            zcStr_hass_uid.start,
-            DALHAL_DEV_HOME_ASSISTANT_DD_STATE_TOPIC_TAIL
+    bool HA_DeviceDiscovery::RemoveCfgTopic(PubSubClient& mqtt, const ZeroCopyString& zcStr_type, const ZeroCopyString& zcStr_hass_uid, const ZeroCopyString* zcStr_deviceUID) {
+        const ZeroCopyString zcDev = (zcStr_deviceUID != nullptr) ? *zcStr_deviceUID : ZeroCopyString(DeviceUID::Get());
+        bool res = mqtt.beginPublish_fmt(0, true,
+            DALHAL_DEV_HOME_ASSISTANT_DD_CONFIG_TOPIC_HEAD "/%.*s/" DALHAL_DEV_HOME_ASSISTANT_DD_BASENAME "_%.*s/%.*s/" DALHAL_DEV_HOME_ASSISTANT_DD_CONFIG_TOPIC_TAIL,
+            (int)zcStr_type.Length(), zcStr_type.start,
+            (int)zcDev.Length(), zcDev.start,
+            (int)zcStr_hass_uid.Length(), zcStr_hass_uid.start
         );
         if (res == false) {
             return false;
         }
-        return mqtt.endPublish();
+        if (mqtt.endPublish() == false) return false;
+        // the retained availability of the removed entity goes too (no topic left behind at the broker)
+        if (mqtt.beginPublish_fmt(0, true, DALHAL_DEV_HOME_ASSISTANT_DD_BASENAME "/%.*s/%.*s/" DALHAL_DEV_HOME_ASSISTANT_DD_STATUS_TOPIC_TAIL,
+                (int)zcDev.Length(), zcDev.start, (int)zcStr_hass_uid.Length(), zcStr_hass_uid.start)) {
+            mqtt.endPublish();
+        }
+        return true;
     }
 
 } // namespace DALHAL

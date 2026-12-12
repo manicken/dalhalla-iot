@@ -84,7 +84,6 @@ namespace DALHAL {
     
     HA_Sensor::HA_Sensor(HA_CreateFunctionContext& context) : HA_DeviceEntity(context) {
         JsonSchema::HA_Sensor::Extractors::Apply(context, this);
-        wasOnline = false;
         lastMs = millis()-refreshMs; // force a direct update after start
     }
     
@@ -96,7 +95,10 @@ namespace DALHAL {
     void HA_Sensor::PrintTo(StringBuilderStreamer& sbs) {
         //String ret = Device::ToString();
         Device::PrintTo(sbs);
-        //return ret;
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("mode"), consumerMode == Consumer::Mode::TimedRefresh ? F("timed") : consumerMode == Consumer::Mode::Event ? F("event") : F("manual"));
+        sbs.write_json_value_separator(); sbs.write_jsonBool(F("source"), cdr != nullptr);
+        sbs.write_json_value_separator(); sbs.write_jsonBool(F("eventSource"), eventSource != nullptr);
+        PrintAvailabilityStats(sbs);
     }
 
     bool HA_Sensor::IsTimedRefresh_NOT_Due() {
@@ -111,53 +113,40 @@ namespace DALHAL {
     }
 
     void HA_Sensor::loop() {
-
-        switch (consumerMode)
-        {
-            case Consumer::Mode::Manual:
+        if (TakeResend()) { // HASS (re)started or a new MQTT connection: availability + state now, whatever the mode
+            if (cdr == nullptr) {
+                if (hasLastValue) { SetOnline(true); PublishState(lastValue); }
                 return;
-            case Consumer::Mode::TimedRefresh:
-                if (IsTimedRefresh_NOT_Due()) {
+            }
+        } else {
+            switch (consumerMode)
+            {
+                case Consumer::Mode::Manual:
                     return;
-                }
-                break;
-            case Consumer::Mode::Event:
-                // check should not be needed in final version as then every mode should be explicit
-                if (eventSource == nullptr) { return; }
-                if (eventSource->CheckForEvent() == false) { return; }
-                break;
-            default: // should never happend
-                return;
+                case Consumer::Mode::TimedRefresh:
+                    if (IsTimedRefresh_NOT_Due()) {
+                        return;
+                    }
+                    break;
+                case Consumer::Mode::Event:
+                    // check should not be needed in final version as then every mode should be explicit
+                    if (eventSource == nullptr) { return; }
+                    if (eventSource->CheckForEvent() == false) { return; }
+                    break;
+                default: // should never happend
+                    return;
+            }
         }
         // check should not be needed in final version as then every mode should be explicit
         if (cdr == nullptr) { return; }
 
-        //GlobalLogger.Info(F("Sensor::loop() exec"));
-        //Serial1.print(hass_uid.c_str()); Serial1.println(F("Sensor::loop() exec"));
-
         HALValue val;
         HALOperationResult res = cdr->ReadSimple(val);
-
-        if (res == HALOperationResult::Success)
-        {
-            //Serial1.print(hass_uid.c_str()); Serial1.println(F("Sensor::loop() isOnline"));
-            if (!wasOnline)
-            {
-                Serial1.print(hass_uid.c_str()); Serial1.println(F("Sensor::loop() !wasOnline @ operation success"));
-                HA_DeviceDiscovery::SetAvailability(mqttClient, hass_uid.c_str(), wasOnline, true);
-            }
-            bool success = HA_DeviceDiscovery::SendState(mqttClient, hass_uid.c_str(), val);
-            if (success == false) {
-                GlobalLogger.Error(F("could not send sensor state update to HASS"));
-            }
-        }
-        else
-        {
-            Serial1.print(hass_uid.c_str()); Serial1.println(F("Sensor::loop() operation fail"));
-            if (wasOnline)
-            {
-                HA_DeviceDiscovery::SetAvailability(mqttClient, hass_uid.c_str(), wasOnline, false);
-            }
+        ReadDone(res); // counted, the availability follows the read (logged when it changes)
+        if (res == HALOperationResult::Success) {
+            lastValue = val;
+            hasLastValue = true;
+            PublishState(val);
         }
     }
     void HA_Sensor::begin() {
@@ -177,10 +166,10 @@ namespace DALHAL {
         HA_Sensor& self = static_cast<HA_Sensor&>(*device);
 
         if (val.isNaN()) return HALOperationResult::WriteValueNaN;
-        if (!self.wasOnline) {
-            HA_DeviceDiscovery::SetAvailability(self.mqttClient, self.hass_uid.c_str(), self.wasOnline, true);
-        }
-        bool success = HA_DeviceDiscovery::SendState(self.mqttClient, self.hass_uid.c_str(), val);
+        self.SetOnline(true);
+        self.lastValue = val;
+        self.hasLastValue = true;
+        bool success = self.PublishState(val);
         
         return success ? HALOperationResult::Success: HALOperationResult::ExecutionFailed;
     };

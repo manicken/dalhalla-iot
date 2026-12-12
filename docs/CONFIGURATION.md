@@ -91,6 +91,7 @@ The GUI runs the same checks while you edit.
 | **Special interfaces** | | |
 | `REGO600` | heat pump controller (Rego 600 series), registers as `items` | `rxpin`, `txpin`, `refreshtimesec`, `items` with `regname` |
 | `HAN` | electricity meter HAN/P1 port | `rxpin`, `uart`, `baud`, `invert` |
+| `REGO600_PANEL` | man in the middle on the REGO600 front panel I2C: virtual screen and buttons, ESP-IDF only ([REGO600_PANEL.md](REGO600_PANEL.md)) | `regosdapin`, `regosckpin`, `panelsdapin`, `panelsckpin`, `pulsepin` |
 | `UART_BRIDGE` | serial port reachable over TCP and WebSocket | `rxpin`, `txpin`, `uart`, `baud`, `tcpPort`, `ws`, `maxClients` |
 | **Services** | | |
 | `HOMEASSISTANT` | MQTT connection with Home Assistant discovery, see below | `host`, `port`, `user`, `pass`, `group`, `items` |

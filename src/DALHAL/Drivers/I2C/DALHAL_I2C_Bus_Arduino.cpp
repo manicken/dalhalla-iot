@@ -33,7 +33,7 @@
 
 namespace Drivers { // global, as Drivers::REGO600
 
-#if defined(ESP32) && SOC_I2C_NUM > 1
+#if (defined(ESP32) && SOC_I2C_NUM > 1) || defined(DALHAL_BACKEND_PC) // pc_sim: two ports as the classic ESP32
     static TwoWire* const wires[] = { &::Wire, &::Wire1 };
 #else
     static TwoWire* const wires[] = { &::Wire };
@@ -51,6 +51,23 @@ namespace Drivers { // global, as Drivers::REGO600
     int I2C_Bus::PortCount() { return WIRE_COUNT; }
 
     bool I2C_Bus::PortFree(int port) { return port >= 0 && port < WIRE_COUNT && !portUsed[port]; }
+
+    bool I2C_Bus::ClaimPort(int port) {
+        if (port < 0 || port >= WIRE_COUNT) {
+            GlobalLogger.Error(F("I2C port does not exist on this chip: "), std::to_string(port).c_str());
+            return false;
+        }
+        if (portUsed[port]) {
+            GlobalLogger.Error(F("I2C port is already used by another bus: "), std::to_string(port).c_str());
+            return false;
+        }
+        portUsed[port] = true;
+        return true;
+    }
+
+    void I2C_Bus::ReleasePort(int port) {
+        if (port >= 0 && port < WIRE_COUNT) portUsed[port] = false;
+    }
 
     I2C_Bus* I2C_Bus::Open(int port, uint8_t sdaPin, uint8_t sclPin, uint32_t freq) {
         if (port < 0 || port >= WIRE_COUNT) {

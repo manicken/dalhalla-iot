@@ -68,6 +68,16 @@ namespace DALHAL {
         /** set when any entity discovery could not be sent at creation, warned about on next connect */
         bool discoveryFailedAtCreate = false;
 
+        // diagnostics (hal/config/list)
+        uint32_t connectCount = 0;      // successful connects to the broker
+        uint32_t birthCount = 0;        // "online" from HASS (homeassistant/status)
+        uint32_t cleanupRemoved = 0;    // retained configs the cleanup removed
+        std::string lastCleanupRemoved; // the topic of the last one
+
+        /** HASS restarted or a new connection: every entity sends its availability and state again */
+        void ResendAll(const __FlashStringHelper* why);
+        void Subscribe();
+
         unsigned long lastReconnectAttempt = 0;
         const unsigned long reconnectInterval = 10000; // 10 seconds
 

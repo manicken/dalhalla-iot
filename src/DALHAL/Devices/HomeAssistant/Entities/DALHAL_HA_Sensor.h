@@ -70,7 +70,8 @@ namespace DALHAL {
         ReactiveEvent* eventSource = nullptr;
         uint32_t refreshMs;
         uint32_t lastMs;
-        bool wasOnline;
+        HALValue lastValue;         // the last state sent (sent again by HassResend when there is no source)
+        bool hasLastValue = false;
 
     private:
         bool IsTimedRefresh_NOT_Due();

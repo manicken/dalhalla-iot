@@ -35,6 +35,9 @@ namespace DALHAL {
     class HA_Device : public Device {
     public:
         virtual HA_DeviceEntity* findHassDevice(const ZeroCopyString& zcHassUid);
+        /** HASS (re)started (its birth message) or the MQTT connection is new: the entities send their availability
+            and state again on their next loop (a container forwards it to its items) */
+        virtual void HassResend() {}
 
         HA_Device(HA_CreateFunctionContext& context);
     };

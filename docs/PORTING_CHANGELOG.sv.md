@@ -39,6 +39,40 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-12
+
+### Fixat
+
+- HomeAssistant sensor / binary sensor "ej tillgänglig" efter en omstart av HASS, MQTT-integrationen eller
+  brokern: tillgängligheten (`dalhal/<device>/<hass_uid>/status`) skickades utan retain och bara en gång (vid första
+  läsningen), så HASS fick aldrig "online" igen. Den är nu retained, och varje entitet skickar tillgänglighet och
+  värde igen när HASS skickar sitt birth-meddelande (`homeassistant/status` = `online`) och efter en återanslutning
+  till brokern (`HA_Device::HassResend`, även för items i en grupp). En entitet utan källa skickar sitt senast
+  skrivna värde igen. Switchar, number och knappar har ingen tillgänglighet och påverkades inte.
+- HomeAssistant-rensningen med ett överstyrt device-id (`DeviceUID::Set`, används inte ännu): device-id:t i topicen
+  tolkades som tomt, så varje retained config räknades som "gammalt device-id" och raderades under det aktuella
+  id:t. Device-id:t tas nu från topicen, och `RemoveCfgTopic` raderar topicen för det id:t. En borttagen entitet får
+  även sin retained status-topic tömd.
+
+### Tillagt
+
+- HomeAssistant-diagnostik i `hal/config/list`:
+  - Roten `HOMEASSISTANT`: `deviceId`, `connected`, `mqttState`, `connects`, `hassBirths`, `discoveryFails`,
+    `cleanupRemoved` och `lastCleanupRemoved`.
+  - Sensor och binary sensor: `mode` (timed / event / manual), `source`, `eventSource`, `online`, `reads`,
+    `readFails`, `lastReadError`, `sent`, `sendFails` och `lastSentAgoMs`.
+- HomeAssistant-loggposter:
+  - en entitet som går online eller offline (offline med källans läsfel);
+  - en misslyckad sändning av värde eller tillgänglighet, med hass_uid;
+  - varje config som rensningen raderar, med topicen (en entitet som "försvinner" ur HASS syns här);
+  - omsändningarna efter ett birth-meddelande från HASS eller en återanslutning.
+- Testat med pc_sim mot en lokal mosquitto:
+  - statusen är retained;
+  - en publicerad `homeassistant/status online` ger status och värde igen direkt;
+  - en planterad spök-config raderas med sin status-topic, och `_fb`-sensorn för en switch blir kvar.
+
+---
+
 ## 2026-12-11
 
 ### Tillagt
@@ -101,6 +135,19 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   funktionstabell och registry define, och `DALHAL_SchedulerItemKinds.h` inkluderar alla sorter. Basens gemensamma
   funktionslistor har fått sin storlek i headern (sorternas tabeller ligger nu i andra .cpp-filer). Inget ändrat
   beteende. Byggt med idf_esp32dev i PlatformIO utan clean build: de nya filerna kom med.
+- `REGO600_PANEL` ([REGO600_PANEL.md](REGO600_PANEL.md)): man in the middle på I2C-kabeln mellan REGO600 och dess
+  frontpanel (ESP-IDF klassisk ESP32 + pc_sim). Enheten är slav 0x08 mot REGO600 och master mot panelen. Den håller
+  en kopia av skärmen och skickar skrivningarna vidare. Svaret på REGO600:s läsningar är panelens knappar plus
+  virtuella, med PIC:ens latch-regler, förberett i TX-FIFO:n (ESP32 kan inte sträcka klockan, och en hållen SCL
+  startar om REGO600 via watchdog). `pulsepin` är keep-alive för en bypass-switch. I bypass rörs panelbussen inte.
+  pc_sim: `simwrite`/`simread`. Ännu inte byggt för firmware.
+- Ny drivrutin `Drivers/I2C/DALHAL_I2C_Slave` (ESP-IDF I2C-slavdrivrutin v2, en SPSC-mottagningskö från ISR:en, en
+  läsräknare) och `I2C_Bus::ClaimPort/ReleasePort`. `targets/esp-idf/sdkconfig.defaults` har
+  `CONFIG_I2C_ENABLE_SLAVE_DRIVER_VERSION_2=y` (radera den genererade `sdkconfig.<env>` en gång).
+- Tillägget `extensions/rego600panel` (+ `rego600panel.zip`): LCD:n med REGO600:s båda CGRAM-tabeller, lysdioderna
+  (blink), knapparna och ratten, man in the middle av/på, även för mobilen. Testat i pc_sim med headless Chrome.
+- pc_sim: Wire-stubben har `Wire1` (två I2C-portar som klassisk ESP32), och `requestFrom` ger 0 (ingen enhet svarar)
+  i stället för 0xFF-bytes.
 
 ### Borttaget
 

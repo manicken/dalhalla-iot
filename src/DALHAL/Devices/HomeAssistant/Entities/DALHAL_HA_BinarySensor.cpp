@@ -93,7 +93,6 @@ namespace DALHAL {
     
     HA_BinarySensor::HA_BinarySensor(HA_CreateFunctionContext& context) : HA_DeviceEntity(context) {
         JsonSchema::HA_BinarySensor::Extractors::Apply(context, this);
-        wasOnline = false;
         lastMs = millis()-refreshMs; // force a direct update after start
     }
     
@@ -105,7 +104,18 @@ namespace DALHAL {
     void HA_BinarySensor::PrintTo(StringBuilderStreamer& sbs) {
         //String ret = Device::ToString();
         Device::PrintTo(sbs);
-        //return ret;
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("mode"), consumerMode == Consumer::Mode::TimedRefresh ? F("timed") : consumerMode == Consumer::Mode::Event ? F("event") : F("manual"));
+        sbs.write_json_value_separator(); sbs.write_jsonBool(F("source"), cdr != nullptr);
+        sbs.write_json_value_separator(); sbs.write_jsonBool(F("eventSource"), eventSource != nullptr);
+        PrintAvailabilityStats(sbs);
+    }
+
+    bool HA_BinarySensor::publishBool(bool state) {
+        lastState = state;
+        hasLastState = true;
+        uint32_t state_cStr_Length = (state ? sizeof(DALHAL_HA_BINARY_SENSOR_PAYLOAD_ON) : sizeof(DALHAL_HA_BINARY_SENSOR_PAYLOAD_OFF)) - 1;
+        const char* state_cStr = state ? DALHAL_HA_BINARY_SENSOR_PAYLOAD_ON : DALHAL_HA_BINARY_SENSOR_PAYLOAD_OFF;
+        return PublishState(state_cStr, state_cStr_Length);
     }
 
     bool HA_BinarySensor::IsTimedRefresh_NOT_Due() {
@@ -120,52 +130,38 @@ namespace DALHAL {
     }
 
     void HA_BinarySensor::loop() {
-
-        switch (consumerMode)
-        {
-            case Consumer::Mode::Manual:
+        if (TakeResend()) { // HASS (re)started or a new MQTT connection: availability + state now, whatever the mode
+            if (cdr == nullptr) {
+                if (hasLastState) { SetOnline(true); publishBool(lastState); }
                 return;
-            case Consumer::Mode::TimedRefresh:
-                if (IsTimedRefresh_NOT_Due()) {
+            }
+        } else {
+            switch (consumerMode)
+            {
+                case Consumer::Mode::Manual:
                     return;
-                }
-                break;
-            case Consumer::Mode::Event:
-                // check should not be needed in final version as then every mode should be explicit
-                if (eventSource == nullptr) { return; }
-                if (eventSource->CheckForEvent() == false) { return; }
-                break;
-            default: // should never happend
-                return;
+                case Consumer::Mode::TimedRefresh:
+                    if (IsTimedRefresh_NOT_Due()) {
+                        return;
+                    }
+                    break;
+                case Consumer::Mode::Event:
+                    // check should not be needed in final version as then every mode should be explicit
+                    if (eventSource == nullptr) { return; }
+                    if (eventSource->CheckForEvent() == false) { return; }
+                    break;
+                default: // should never happend
+                    return;
+            }
         }
         // check should not be needed in final version as then every mode should be explicit
         if (cdr == nullptr) { return; }
 
-        //GlobalLogger.Info(F("BinarySensor::loop() exec"));
-
         HALValue val;
         HALOperationResult res = cdr->ReadSimple(val);
-
-        if (res == HALOperationResult::Success)
-        {
-            if (!wasOnline)
-            {
-                HA_DeviceDiscovery::SetAvailability(mqttClient, hass_uid.c_str(), wasOnline, true);
-            }
-            bool state = val.toBool();
-            uint32_t state_cStr_Length = (state ? sizeof(DALHAL_HA_BINARY_SENSOR_PAYLOAD_ON) : sizeof(DALHAL_HA_BINARY_SENSOR_PAYLOAD_OFF)) - 1;
-            const char* state_cStr = state ? DALHAL_HA_BINARY_SENSOR_PAYLOAD_ON : DALHAL_HA_BINARY_SENSOR_PAYLOAD_OFF;
-            bool success = HA_DeviceDiscovery::SendState(mqttClient, hass_uid.c_str(), state_cStr, state_cStr_Length);
-            if (success == false) {
-                GlobalLogger.Error(F("could not send binary sensor state update to HASS"));
-            }
-        }
-        else
-        {
-            if (wasOnline)
-            {
-                HA_DeviceDiscovery::SetAvailability(mqttClient, hass_uid.c_str(), wasOnline, false);
-            }
+        ReadDone(res); // counted, the availability follows the read (logged when it changes)
+        if (res == HALOperationResult::Success) {
+            publishBool(val.toBool());
         }
     }
 
@@ -191,16 +187,11 @@ namespace DALHAL {
         }
 
         if (!val.isBoolCompatible()) return HALOperationResult::WriteValueNaN;
-        if (!self.wasOnline) {
-            HA_DeviceDiscovery::SetAvailability(self.mqttClient, self.hass_uid.c_str(), self.wasOnline, true);
-        }
+        self.SetOnline(true);
         if (!self.wasOnline) {
             return HALOperationResult::ExecutionFailed;
         }
-        bool state = val.toBool();
-        uint32_t state_cStr_Length = (state ? sizeof(DALHAL_HA_BINARY_SENSOR_PAYLOAD_ON) : sizeof(DALHAL_HA_BINARY_SENSOR_PAYLOAD_OFF)) - 1;
-        const char* state_cStr = state ? DALHAL_HA_BINARY_SENSOR_PAYLOAD_ON : DALHAL_HA_BINARY_SENSOR_PAYLOAD_OFF;
-        bool success = HA_DeviceDiscovery::SendState(self.mqttClient, self.hass_uid.c_str(), state_cStr, state_cStr_Length);
+        bool success = self.publishBool(val.toBool());
 
         return success ? HALOperationResult::Success: HALOperationResult::ExecutionFailed;
     };

@@ -49,3 +49,7 @@ CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
 # itself (RecoveryUpdater::ConfirmApp, when the network is up) is marked invalid and the bootloader starts the
 # recovery updater (factory) instead
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# the I2C slave driver v2 (i2c_new_slave_device with on_receive/on_request): REGO600_PANEL, the man in the middle
+# on the front panel of the REGO600 (src/DALHAL/Drivers/I2C/DALHAL_I2C_Slave_ESPIDF.cpp)
+CONFIG_I2C_ENABLE_SLAVE_DRIVER_VERSION_2=y

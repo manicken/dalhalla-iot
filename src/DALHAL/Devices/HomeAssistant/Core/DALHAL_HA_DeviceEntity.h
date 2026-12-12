@@ -51,6 +51,31 @@ namespace DALHAL {
 
         ~HA_DeviceEntity() override;
 
+        void HassResend() override { wasOnline = false; resendPending = true; }
+
+    protected:
+        // ── availability and diagnostics (sensor, binary sensor: the entities with an availability_topic) ───────
+        // "online"/"offline" is retained, so HASS finds it at the broker after its own restart; HassResend() sends
+        // it and the state again. The counters are shown in hal/config/list (PrintAvailabilityStats).
+        bool wasOnline = false;
+        bool resendPending = false;
+        uint32_t statReads = 0;
+        uint32_t statReadFails = 0;
+        uint32_t statSent = 0;
+        uint32_t statSendFails = 0;
+        uint32_t lastSendMs = 0;
+        HALOperationResult lastReadRes = HALOperationResult::Success;
+        /** the availability when it changes; why = the read result that made it offline (logged) */
+        void SetOnline(bool online, HALOperationResult why = HALOperationResult::Success);
+        /** a read of the source: counted, and the availability follows it */
+        void ReadDone(HALOperationResult res);
+        /** the state to HASS, counted and logged when it fails */
+        bool PublishState(const HALValue& val);
+        bool PublishState(const char* state_cStr, uint32_t length);
+        /** true once: HassResend() was called (consumed) */
+        bool TakeResend() { const bool r = resendPending; resendPending = false; return r; }
+        void PrintAvailabilityStats(StringBuilderStreamer& sbs);
+
     protected:
         // ── command feedback to HomeAssistant (switch, number, button) ──────────────────────────────────────────────
         // A command from HASS is only started by the write to the target (a latching relay drives its coil for a

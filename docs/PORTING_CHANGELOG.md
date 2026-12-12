@@ -39,6 +39,40 @@ This file lists what has been done, one chapter per day, newest first.
 
 ---
 
+## 2026-12-12
+
+### Fixed
+
+- HomeAssistant sensor / binary sensor "unavailable" after a restart of HASS, the MQTT integration or the broker:
+  the availability (`dalhal/<device>/<hass_uid>/status`) was sent without retain, and only once (on the first read),
+  so HASS never got "online" again. It is now retained, and every entity sends its availability and state again
+  when HASS sends its birth message (`homeassistant/status` = `online`) and after a reconnect to the broker
+  (`HA_Device::HassResend`, also for the items of a group). An entity without a source sends its last written value
+  again. Switches, numbers and buttons have no availability and were not affected.
+- HomeAssistant cleanup with an overridden device id (`DeviceUID::Set`, not used yet): the device id of the topic
+  was parsed as empty, so every retained config counted as "old device id" and was removed under the current id.
+  The device id is now taken from the topic, and `RemoveCfgTopic` removes the topic of that id. A removed entity
+  also gets its retained status topic cleared.
+
+### Added
+
+- HomeAssistant diagnostics in `hal/config/list`:
+  - The `HOMEASSISTANT` root: `deviceId`, `connected`, `mqttState`, `connects`, `hassBirths`, `discoveryFails`,
+    `cleanupRemoved` and `lastCleanupRemoved`.
+  - Sensor and binary sensor: `mode` (timed / event / manual), `source`, `eventSource`, `online`, `reads`,
+    `readFails`, `lastReadError`, `sent`, `sendFails` and `lastSentAgoMs`.
+- HomeAssistant log entries:
+  - an entity going online or offline (offline with the read error of the source);
+  - a failed state or availability send, with the hass_uid;
+  - every config the cleanup removes, with the topic (an entity that "disappears" from HASS shows up here);
+  - the resends after a HASS birth message or a reconnect.
+- Tested with pc_sim against a local mosquitto:
+  - the status is retained;
+  - a published `homeassistant/status online` gives status and state again at once;
+  - a planted ghost config is removed with its status topic, and the `_fb` sensor of a switch stays.
+
+---
+
 ## 2026-12-11
 
 ### Added
@@ -101,6 +135,21 @@ This file lists what has been done, one chapter per day, newest first.
   function table and the registry define of a kind, and `DALHAL_SchedulerItemKinds.h` includes all kinds. The shared
   function lists of the base got their size in the header (the tables of the kinds are in other .cpp files now). No
   change in behaviour. Built with idf_esp32dev in PlatformIO without a clean build: the new files were found.
+- `REGO600_PANEL` ([REGO600_PANEL.md](REGO600_PANEL.md)): man in the middle on the I2C cable between the REGO600 and
+  its front panel (ESP-IDF classic ESP32 + pc_sim). The device is the slave 0x08 towards the REGO600 and the master
+  towards the panel. It keeps a copy of the screen and forwards the writes. The answer to the reads of the REGO600
+  is the panel's buttons plus virtual ones, with the latch rules of the PIC, prepared in the TX FIFO (the ESP32 can
+  not stretch the clock, and a held SCL restarts the REGO600 by its watchdog). `pulsepin` is the keep-alive of a
+  bypass switch. In the bypass the panel bus is left alone. pc_sim: `simwrite`/`simread`. Not yet built for the
+  firmware.
+- New driver `Drivers/I2C/DALHAL_I2C_Slave` (ESP-IDF I2C slave driver v2, an SPSC receive queue from the ISR, a read
+  counter) and `I2C_Bus::ClaimPort/ReleasePort`. `targets/esp-idf/sdkconfig.defaults` has
+  `CONFIG_I2C_ENABLE_SLAVE_DRIVER_VERSION_2=y` (delete the generated `sdkconfig.<env>` once).
+- Extension `extensions/rego600panel` (+ `rego600panel.zip`): the LCD with both CGRAM tables of the REGO600, the
+  LEDs (blink), the buttons and the wheel, the man in the middle on/off, for the phone as well. Tested in pc_sim with
+  headless Chrome.
+- pc_sim: the Wire stub has `Wire1` (two I2C ports as the classic ESP32), and `requestFrom` returns 0 (no device
+  answers) instead of 0xFF bytes.
 
 ### Removed
 

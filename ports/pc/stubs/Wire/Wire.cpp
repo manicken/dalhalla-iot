@@ -2,6 +2,7 @@
 #include <iostream>
 
 TwoWire Wire;
+TwoWire Wire1;
 
 TwoWire::TwoWire() : currentAddress(0) {}
 TwoWire::~TwoWire() {}
@@ -16,9 +17,10 @@ void TwoWire::beginTransmission(uint8_t address) { currentAddress = address; }
 uint8_t TwoWire::endTransmission() { return 0; }
 uint8_t TwoWire::endTransmission(bool sendStop) { (void)sendStop; return 0; }
 
+// no device on the simulated bus answers a read (read() has no data either)
 uint8_t TwoWire::requestFrom(uint8_t address, uint8_t quantity) {
-    (void)address;
-    return quantity;
+    (void)address; (void)quantity;
+    return 0;
 }
 
 size_t TwoWire::write(uint8_t data) { (void)data; return 1; }

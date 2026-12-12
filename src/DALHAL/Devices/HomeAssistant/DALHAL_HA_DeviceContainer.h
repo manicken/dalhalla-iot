@@ -64,6 +64,7 @@ namespace DALHAL {
         DeviceFindResult findDevice(UIDPath& path, Device*& outDevice) override;
 
         HA_DeviceEntity* findHassDevice(const ZeroCopyString& zcHassUid) override;
+        void HassResend() override;
 
         
         void PrintTo(StringBuilderStreamer& sbs) override;

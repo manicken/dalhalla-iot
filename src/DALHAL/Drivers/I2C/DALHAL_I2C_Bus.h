@@ -47,6 +47,11 @@ namespace Drivers { // global, as Drivers::REGO600
         /** is the port free (not opened by a bus) */
         static bool PortFree(int port);
 
+        /** the other users of the ports (I2C_Slave) take a port from the same pool: false when the port does not
+            exist or is in use (the reason is logged); ReleasePort gives it back */
+        static bool ClaimPort(int port);
+        static void ReleasePort(int port);
+
         /**
          * opens the port (0..PortCount()-1) on the pins with the clock freq (Hz);
          * nullptr when the port does not exist, is in use, or the driver could not start (the reason is logged)

@@ -28,6 +28,7 @@
 #include <DALHAL/Devices/HomeAssistant/Core/DALHAL_HA_DeviceDiscovery.h>
 #include <DALHAL/Core/Types/DALHAL_OperationResult.h>
 #include <DALHAL/Support/DALHAL_Logger.h>
+#include <DALHAL/API/DALHAL_StringBuilderStreamer.h>
 
 namespace DALHAL {
 
@@ -46,6 +47,69 @@ namespace DALHAL {
 
     HALOperationResult HA_DeviceEntity::ha_apply(const ZeroCopyString& zcVal) {
         return HALOperationResult::UnsupportedOperation;
+    }
+
+    // ── availability and diagnostics ───────────────────────────────────────────────────────────────────────────
+
+    void HA_DeviceEntity::SetOnline(bool online, HALOperationResult why) {
+        if (online == wasOnline) return;
+        HA_DeviceDiscovery::SetAvailability(mqttClient, hass_uid.c_str(), wasOnline, online);
+        if (wasOnline != online) {
+            GlobalLogger.Error(online ? F("HASS - could not send availability online: ") : F("HASS - could not send availability offline: "), hass_uid.c_str());
+            return;
+        }
+        if (online) {
+            GlobalLogger.Info(F("HASS - online: "), hass_uid.c_str());
+        } else {
+            std::string msg = hass_uid + " (the read of the source failed: " + DALHAL::ToStdString(HALOperationResultToString(why)) + ")";
+            GlobalLogger.Warn(F("HASS - offline: "), msg.c_str());
+        }
+    }
+
+    void HA_DeviceEntity::ReadDone(HALOperationResult res) {
+        statReads++;
+        if (res != HALOperationResult::Success) {
+            statReadFails++;
+            lastReadRes = res;
+            SetOnline(false, res);
+        } else {
+            SetOnline(true);
+        }
+    }
+
+    bool HA_DeviceEntity::PublishState(const HALValue& val) {
+        const bool ok = HA_DeviceDiscovery::SendState(mqttClient, hass_uid.c_str(), val);
+        if (ok) { statSent++; lastSendMs = millis(); }
+        else {
+            statSendFails++;
+            GlobalLogger.Error(F("HASS - could not send the state: "), hass_uid.c_str());
+        }
+        return ok;
+    }
+
+    bool HA_DeviceEntity::PublishState(const char* state_cStr, uint32_t length) {
+        const bool ok = HA_DeviceDiscovery::SendState(mqttClient, hass_uid.c_str(), state_cStr, length);
+        if (ok) { statSent++; lastSendMs = millis(); }
+        else {
+            statSendFails++;
+            GlobalLogger.Error(F("HASS - could not send the state: "), hass_uid.c_str());
+        }
+        return ok;
+    }
+
+    void HA_DeviceEntity::PrintAvailabilityStats(StringBuilderStreamer& sbs) {
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("hass_uid"), hass_uid.c_str());
+        sbs.write_json_value_separator(); sbs.write_jsonBool(F("online"), wasOnline);
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("reads"), statReads);
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("readFails"), statReadFails);
+        if (statReadFails != 0) {
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("lastReadError"), HALOperationResultToString(lastReadRes));
+        }
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("sent"), statSent);
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("sendFails"), statSendFails);
+        if (statSent != 0) {
+            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("lastSentAgoMs"), (uint32_t)(millis() - lastSendMs));
+        }
     }
 
     // ── command feedback ────────────────────────────────────────────────────────────────────────────────────────────

@@ -100,7 +100,8 @@ namespace DALHAL
             "<name> feedback" (hass_uid + DALHAL_DEV_HOME_ASSISTANT_DD_FEEDBACK_UID_SUFFIX) on the same HASS device,
             its state "<result>: <message>" from the attr topic of the command entity, the attributes too */
         static void SendFeedbackDiscovery(PubSubClient& mqtt, const HA_DD_Context& ctx);
-        static bool RemoveCfgTopic(PubSubClient& mqtt, const ZeroCopyString& zcStr_type, const ZeroCopyString& zcStr_hass_uid);
+        /** zcStr_deviceUID: the device id part of the topic to remove (nullptr = this device, DeviceUID::Get()) */
+        static bool RemoveCfgTopic(PubSubClient& mqtt, const ZeroCopyString& zcStr_type, const ZeroCopyString& zcStr_hass_uid, const ZeroCopyString* zcStr_deviceUID = nullptr);
 
         static void SubscribeToCommandTopic(PubSubClient& mqtt);
         static void SubscribeToCleanupTopic(PubSubClient& mqtt);

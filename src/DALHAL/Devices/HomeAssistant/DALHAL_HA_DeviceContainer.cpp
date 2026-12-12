@@ -97,6 +97,13 @@ namespace DALHAL {
         return nullptr;
     }
 
+    void HA_DeviceContainer::HassResend() {
+        if (devices == nullptr) return;
+        for (int i=0;i<deviceCount;++i) {
+            static_cast<HA_Device*>(devices[i])->HassResend();
+        }
+    }
+
     void HA_DeviceContainer::PrintTo(StringBuilderStreamer& sbs) {
         Device::PrintTo(sbs);
 

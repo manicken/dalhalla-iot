@@ -81,6 +81,9 @@ overrides.
 
 - `extensions/rego600`: the front panel of the REGO600 heat pump controller (buttons, encoder, LCD with
   CharLCDSim from the 80c552-sim project, no external library). Needs a `REGO600` device.
+- `extensions/rego600panel`: the screen, LEDs and buttons of the REGO600 front panel through a `REGO600_PANEL`
+  device (the man in the middle, [REGO600_PANEL.md](REGO600_PANEL.md)). Cells not written since it started are
+  dotted. Has its own copy of CharLCDSim, so it can be installed together with `rego600`.
 - `extensions/scheduler`: the schedules of the `SCHEDULER` devices as a list with on/off switches and an edit sheet,
   made for the phone as well (docs/SCHEDULER.md, GUI). Needs extension API 2. A cfg without a `SCHEDULER` gets one
   with the first schedule.

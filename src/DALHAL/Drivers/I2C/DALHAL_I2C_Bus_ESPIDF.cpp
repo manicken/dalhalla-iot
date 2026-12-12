@@ -75,6 +75,23 @@ namespace Drivers { // global, as Drivers::REGO600
 
     bool I2C_Bus::PortFree(int port) { return port >= 0 && port < PORT_COUNT && !portUsed[port]; }
 
+    bool I2C_Bus::ClaimPort(int port) {
+        if (port < 0 || port >= PORT_COUNT) {
+            GlobalLogger.Error(F("I2C port does not exist on this chip: "), std::to_string(port).c_str());
+            return false;
+        }
+        if (portUsed[port]) {
+            GlobalLogger.Error(F("I2C port is already used by another bus: "), std::to_string(port).c_str());
+            return false;
+        }
+        portUsed[port] = true;
+        return true;
+    }
+
+    void I2C_Bus::ReleasePort(int port) {
+        if (port >= 0 && port < PORT_COUNT) portUsed[port] = false;
+    }
+
     I2C_Bus* I2C_Bus::Open(int port, uint8_t sdaPin, uint8_t sclPin, uint32_t freq) {
         if (port < 0 || port >= PORT_COUNT) {
             GlobalLogger.Error(F("I2C port does not exist on this chip: "), std::to_string(port).c_str());

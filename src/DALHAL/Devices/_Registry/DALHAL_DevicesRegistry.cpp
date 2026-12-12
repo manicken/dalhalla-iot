@@ -55,6 +55,7 @@
 #include <DALHAL/Devices/REGO600/DALHAL_REGO600.h> // Drivers/UART, all backends
 #include <DALHAL/Devices/UART_Bridge/DALHAL_UART_Bridge.h> // ESP-IDF only (DALHAL_DEVICE_UART_BRIDGE)
 #include <DALHAL/Devices/HAN/DALHAL_HAN.h> // the HAN port (P1) of an electricity meter, Drivers/UART, all backends
+#include <DALHAL/Devices/REGO600_Panel/DALHAL_REGO600_Panel.h> // ESP-IDF + pc_sim (DALHAL_DEVICE_REGO600_PANEL), I2C slave + master
 
 #include <DALHAL/Devices/Sensors/OneWireTemp/DALHAL_OneWireTemp.h> // Drivers/OneWire, all backends
 
@@ -142,6 +143,9 @@ namespace DALHAL {
 #endif
 #if defined(DALHAL_DEVICE_HAN)
         {"HAN", &HAN::RegistryDefine}, // electricity meter HAN port (P1), receive only
+#endif
+#if defined(DALHAL_DEVICE_REGO600_PANEL)
+        {"REGO600_PANEL", &REGO600_Panel::RegistryDefine}, // man in the middle on the front panel I2C of the REGO600
 #endif
 
         /** ---------------- RF / Communication ---------------- */

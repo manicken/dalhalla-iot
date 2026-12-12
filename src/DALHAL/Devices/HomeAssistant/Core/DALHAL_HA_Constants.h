@@ -25,6 +25,9 @@
 
 #define DALHAL_DEV_HOME_ASSISTANT_DD_CONFIG_TOPIC_HEAD    "homeassistant"
 #define DALHAL_DEV_HOME_ASSISTANT_DD_CONFIG_TOPIC_TAIL    "config"
+// the birth / last will of HASS itself (default of the MQTT integration)
+#define DALHAL_DEV_HOME_ASSISTANT_BIRTH_TOPIC             "homeassistant/status"
+#define DALHAL_DEV_HOME_ASSISTANT_BIRTH_ONLINE            "online"
 
 #define DALHAL_DEV_HOME_ASSISTANT_DD_BASENAME             "dalhal"
 #define DALHAL_DEV_HOME_ASSISTANT_DD_STATUS_TOPIC_TAIL    "status"

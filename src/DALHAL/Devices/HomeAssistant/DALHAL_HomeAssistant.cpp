@@ -100,6 +100,7 @@ namespace DALHAL {
             case MQTT_CONNECTION_LOST:         return "-3 connection lost";
             case MQTT_CONNECT_FAILED:          return "-2 TCP connect failed (broker unreachable, wrong host/port or WiFi down)";
             case MQTT_DISCONNECTED:            return "-1 disconnected";
+            case MQTT_CONNECTED:               return "0 connected";
             case MQTT_CONNECT_BAD_PROTOCOL:    return "1 bad protocol version";
             case MQTT_CONNECT_BAD_CLIENT_ID:   return "2 client id rejected";
             case MQTT_CONNECT_UNAVAILABLE:     return "3 broker unavailable";
@@ -218,9 +219,10 @@ namespace DALHAL {
             // connect uses CleanSession = true so the broker forgets all subscriptions on every reconnect,
             // without this the switches etc. would stop receiving commands after the first reconnect
             // (initializedOnce == false means begin() has not run yet, and it will subscribe itself)
+            connectCount++;
             if (initializedOnce) {
-                HA_DeviceDiscovery::SubscribeToCommandTopic(mqttClient);
-                HA_DeviceDiscovery::SubscribeToCleanupTopic(mqttClient);
+                Subscribe();
+                ResendAll(F("reconnected to the broker"));
             }
             if (discoveryFailedAtCreate) {
                 discoveryFailedAtCreate = false;
@@ -233,6 +235,17 @@ namespace DALHAL {
     void HomeAssistant::MqttOnPubishCompleteCallback(void* context, char* topic, uint16_t topicLength, uint8_t* payloadData, uint32_t payload_len) {
         //HomeAssistant& self = *static_cast<HomeAssistant*>(context);
         ZeroCopyString zcTopic(topic, topic + topicLength);
+        if (zcTopic.Equals(DALHAL_DEV_HOME_ASSISTANT_BIRTH_TOPIC)) {
+            const ZeroCopyString zcPayload((const char*)payloadData, (const char*)payloadData + payload_len);
+            HomeAssistant& self = *static_cast<HomeAssistant*>(context);
+            if (zcPayload.Equals(DALHAL_DEV_HOME_ASSISTANT_BIRTH_ONLINE)) {
+                self.birthCount++;
+                self.ResendAll(F("HASS sent online (it restarted)"));
+            } else {
+                GlobalLogger.Info(F("HASS - status: "), zcPayload);
+            }
+            return;
+        }
         // preserve original topic view for later logging
         ZeroCopyString zcTmp = zcTopic;
         ZeroCopyString zcHead = zcTmp.SplitOffHead('/');
@@ -279,6 +292,12 @@ namespace DALHAL {
         HomeAssistant& self = *static_cast<HomeAssistant*>(context);
         // topic length is already provided by the MQTT protocol
         ZeroCopyString zcTopic(topic, topic + topicLength);
+        if (zcTopic.Equals(DALHAL_DEV_HOME_ASSISTANT_BIRTH_TOPIC)) { // "online" / "offline" of HASS
+            if (self.mqttClient.getBufferSize() < (MQTT_MAX_HEADER_SIZE + topicLength + payloadLength)) {
+                return PubSubClientPacketReceiver(PubSubClientPayloadSink::Discard, nullptr);
+            }
+            return PubSubClientPacketReceiver(PubSubClientPayloadSink::Buffer, MqttOnPubishCompleteCallback);
+        }
         // preserve original topic view for later logging
         ZeroCopyString zcTmp = zcTopic;
         ZeroCopyString zcHead = zcTmp.SplitOffHead('/');
@@ -317,22 +336,16 @@ namespace DALHAL {
             ZeroCopyString zcEntityID = zcTmp.SplitOffTail('/');
             ZeroCopyString zcType = zcTmp.SplitOffHead('/');
 
+            // what is left is "dalhal_<deviceID>" (the deviceID has no '/')
+            zcTmp.SplitOffHead('_'); // just discard dalhal fixed string
+            const ZeroCopyString zcDeviceUID = zcTmp;
             bool overriddenRemove = false;
-            if (DeviceUID::Overridden()) {
-                zcTmp.SplitOffHead('_'); // just discard dalhal fixed string
-                ZeroCopyString zcDeviceUID = zcTmp.SplitOffTail('/');
-                if (zcDeviceUID.Equals(DeviceUID::Get()) == false) {
-                    // this mean that the deviceID is overriden
-                    // and this topic need to be 'removed'
-                    overriddenRemove = true;
-                }
+            if (DeviceUID::Overridden() && zcDeviceUID.Equals(DeviceUID::Get()) == false) {
+                // this mean that the deviceID is overriden
+                // and this topic (of the raw device id) need to be 'removed'
+                overriddenRemove = true;
             }
-            Serial1.print(F("PSCP HEAD CB - rx cleanup check for: "));
-            Serial1.write(zcEntityID.start, zcEntityID.Length());
-            Serial1.print(F(" type:"));
-            Serial1.write(zcType.start, zcType.Length());
-            Serial1.println();
-            
+
 
             const HA_DeviceEntity* item = nullptr;
             if (!overriddenRemove) {
@@ -348,12 +361,15 @@ namespace DALHAL {
                 }
             }
             if (item == nullptr) {
-                
-                bool success = HA_DeviceDiscovery::RemoveCfgTopic(self.mqttClient, zcType, zcEntityID);
+                // logged: an entity that "disappears" from HASS shows up here (its hass_uid was not found in the cfg)
+                bool success = HA_DeviceDiscovery::RemoveCfgTopic(self.mqttClient, zcType, zcEntityID, &zcDeviceUID);
                 if (success) {
-                    Serial1.println(F("PSCP HEAD CB - cleanup executed"));
+                    self.cleanupRemoved++;
+                    self.lastCleanupRemoved = zcTopic.ToString();
+                    GlobalLogger.Warn(overriddenRemove ? F("HASS cleanup - removed the config of the old device id: ")
+                                                       : F("HASS cleanup - removed the config of an entity that is not in the cfg: "), zcTopic);
                 } else {
-                    Serial1.println(F("PSCP HEAD CB - cleanup fail"));
+                    GlobalLogger.Error(F("HASS cleanup - could not remove the config: "), zcTopic);
                 }
             }
 
@@ -390,6 +406,18 @@ namespace DALHAL {
         
         sbs.write_json_value_separator();
         sbs.write_jsonNumber(F("port"), port);
+
+        // diagnostics
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("deviceId"), DeviceUID::Get());
+        sbs.write_json_value_separator(); sbs.write_jsonBool(F("connected"), mqttClient.connected());
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("mqttState"), MqttStateToString(mqttClient.state()));
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("connects"), connectCount);
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("hassBirths"), birthCount);
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("discoveryFails"), HA_DeviceDiscovery::failedSendCount);
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("cleanupRemoved"), cleanupRemoved);
+        if (cleanupRemoved != 0) {
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("lastCleanupRemoved"), lastCleanupRemoved.c_str());
+        }
         
         sbs.write_json_value_separator();
         sbs.write_jsonMemberStart(F("items"));
@@ -431,10 +459,23 @@ namespace DALHAL {
             devices[i]->begin();
         }
         if (mqttClient.connected()) {
-            HA_DeviceDiscovery::SubscribeToCommandTopic(mqttClient);
-            HA_DeviceDiscovery::SubscribeToCleanupTopic(mqttClient);
+            Subscribe();
         }
         initializedOnce = true;
+    }
+
+    void HomeAssistant::Subscribe() {
+        HA_DeviceDiscovery::SubscribeToCommandTopic(mqttClient);
+        HA_DeviceDiscovery::SubscribeToCleanupTopic(mqttClient);
+        // the birth message of HASS: "online" after its start (it forgets the availability that was not retained)
+        mqttClient.subscribe(DALHAL_DEV_HOME_ASSISTANT_BIRTH_TOPIC);
+    }
+
+    void HomeAssistant::ResendAll(const __FlashStringHelper* why) {
+        GlobalLogger.Info(F("HASS - availability and states are sent again: "), DALHAL::ToStdString(why).c_str());
+        for (int i=0;i<deviceCount;i++) {
+            static_cast<HA_Device*>(devices[i])->HassResend();
+        }
     }
 
     DeviceFindResult HomeAssistant::findDevice(UIDPath& path, Device*& outDevice) {

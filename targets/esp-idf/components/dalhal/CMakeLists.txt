@@ -4,62 +4,41 @@ get_filename_component(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUT
 # the same library copies as the PC CMake build (installed by building the root esp32dev env once)
 set(LIBDEPS "${REPO_ROOT}/.pio/libdeps/esp32dev")
 
-# the parts of src/ that are built on ESP-IDF so far, the rest follows when its ports exist
+# the parts of src/ that are built on ESP-IDF; Devices and Drivers are globbed as a whole,
+# so a new device or driver folder is picked up automatically (they are guarded by DALHAL_DEVICE_* anyway)
 set(DALHAL_SRC_DIRS
     src/DALHAL/API
     src/DALHAL/Core
     src/DALHAL/ScriptEngine
     src/DALHAL/Support
-    src/DALHAL/Devices/Script
-    src/DALHAL/Devices/GeneralInputs
-    src/DALHAL/Devices/GeneralOutputs
-    src/DALHAL/Devices/DeviceContainer
-    src/DALHAL/Devices/HomeAssistant
-    src/DALHAL/Devices/Actuators
-    src/DALHAL/Devices/RF433
-    src/DALHAL/Devices/I2C_Master
-    src/DALHAL/Devices/SPI_Master
-    src/DALHAL/Drivers/I2C
-    src/DALHAL/Devices/REGO600
-    src/DALHAL/Drivers/REGO600
-    src/DALHAL/Drivers/UART
-    src/DALHAL/Devices/UART_Bridge
-    src/DALHAL/Devices/HAN
-    src/DALHAL/Drivers/HAN
-    src/DALHAL/Devices/Sensors/OneWireTemp
-    src/DALHAL/Drivers/OneWire
-    src/DALHAL/Devices/Sensors/DHT
-    src/DALHAL/Drivers/DHT
-    src/DALHAL/Devices/Lights/WS2812
-    src/DALHAL/Drivers/WS2812
-    src/DALHAL/Drivers/SD
-    src/DALHAL/Drivers/SPI
-    src/DALHAL/Devices/System
-    src/DALHAL/Devices/Display
-    src/DALHAL/Devices/DataStorageServices/ThingSpeak
-    src/DALHAL/Devices/Scheduler
+    src/DALHAL/Devices
+    src/DALHAL/Drivers
     src/App
-    src/DALHAL/Devices/_Registry
-    src/DALHAL/Devices/Template
     src/System/Network
     src/System/Platform
     ports/common
     ports/esp-idf
 )
+# folders below DALHAL_SRC_DIRS that are not built on ESP-IDF (yet)
+set(DALHAL_EXCLUDE_DIRS
+    src/DALHAL/Devices/API
+)
 
 set(DALHAL_SRCS)
 foreach(dir ${DALHAL_SRC_DIRS})
-    # no CONFIGURE_DEPENDS, ESP-IDF also evaluates this file in script mode, new files need a reconfigure
+    # no CONFIGURE_DEPENDS (it made PlatformIO's "clean" run a build): a new/removed .cpp is handled by
+    # tools/idf_srcwatch.py (pre-script, removes CMakeCache.txt when the file list changed)
     file(GLOB_RECURSE dir_srcs "${REPO_ROOT}/${dir}/*.cpp")
     list(APPEND DALHAL_SRCS ${dir_srcs})
+endforeach()
+foreach(dir ${DALHAL_EXCLUDE_DIRS})
+    list(FILTER DALHAL_SRCS EXCLUDE REGEX "^${REPO_ROOT}/${dir}/")
 endforeach()
 # PC only test code
 list(FILTER DALHAL_SRCS EXCLUDE REGEX ".*_Parser_Tests\\.cpp$")
 # single files from folders that are not built as a whole yet
 list(APPEND DALHAL_SRCS
     "${REPO_ROOT}/src/DALHAL/DALHAL.cpp"
-    "${REPO_ROOT}/src/DALHAL/Drivers/RF433.cpp"
-    "${REPO_ROOT}/src/DALHAL/Drivers/HeartbeatLed.cpp"
     "${REPO_ROOT}/src/Support/LittleFS_ext.cpp"
     "${REPO_ROOT}/src/Support/FS_Json.cpp"
     "${REPO_ROOT}/src/Support/NTP.cpp"
