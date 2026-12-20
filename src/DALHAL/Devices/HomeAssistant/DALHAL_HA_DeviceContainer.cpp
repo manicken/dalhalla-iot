@@ -104,6 +104,13 @@ namespace DALHAL {
         }
     }
 
+    void HA_DeviceContainer::HassRestore(bool begin) {
+        if (devices == nullptr) return;
+        for (int i=0;i<deviceCount;++i) {
+            static_cast<HA_Device*>(devices[i])->HassRestore(begin);
+        }
+    }
+
     void HA_DeviceContainer::PrintTo(StringBuilderStreamer& sbs) {
         Device::PrintTo(sbs);
 

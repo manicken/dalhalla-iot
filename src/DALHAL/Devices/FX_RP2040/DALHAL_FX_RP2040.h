@@ -32,7 +32,9 @@
   - when the link comes up, and after every reboot of the RP2040 (bootId in STATUS changed): the params of the
     running effect are read (names, ranges), then the settings and the params written here are sent again
   - STATUS once a second (the heartbeat)
-  - no FX VM yet: the RP2040 runs its built-in effect; loading FXB, POWER, TEST and the SWD update come later
+  - "swd": "<uid of an SWD_BRIDGE>" (optional): while that bridge flashes the RP2040 the link and the RUN reset
+    pause; afterwards the link starts over (docs/FX_RP2040.md, docs/SWD_BRIDGE.md)
+  - no FX VM yet: the RP2040 runs its built-in effect; loading FXB, POWER and TEST come later
   pc_sim has no UART: the device talks to a built-in RP2040 model (DALHAL_FX_RP2040_Sim.cpp).
 */
 
@@ -68,6 +70,7 @@ using FX_RP2040_DeviceBase = DALHAL::Device;
 namespace DALHAL {
 
     namespace JsonSchema { namespace FX_RP2040 { struct Extractors; } } // forward declaration
+    class SWD_Bridge;
 #if defined(DALHAL_BACKEND_PC)
     class FX_RP2040_Sim;
 #endif
@@ -123,6 +126,7 @@ namespace DALHAL {
         uint8_t txPin = 0;
         uint32_t baud = 2000000;
         int runPin = -1;
+        char swdUid[24] = {};          // the SWD_BRIDGE on the same RP2040, empty = none
         uint8_t brightness = 255;
         uint8_t maxBrightness = 32;
         uint8_t fps = 50;
@@ -133,6 +137,12 @@ namespace DALHAL {
         FX_RP2040_Sim* sim = nullptr;
 #endif
         Drivers::FX_Link::FrameReceiver rx;
+
+        // the SWD_BRIDGE (found by swdUid at the first loop): the link waits while it flashes the RP2040
+        SWD_Bridge* swdBridge = nullptr;
+        bool swdLookedUp = false;
+        bool swdWaiting = false;
+        bool swdPause();
 
         // the request in flight
         bool busy = false;

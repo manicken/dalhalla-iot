@@ -39,6 +39,11 @@
 
 #define DALHAL_HOME_ASSISTANT_DEFAULT_PORT 1883
 
+#ifndef DALHAL_HA_RESTORE_WINDOW_MS
+/** how long after a connect the retained states are waited for (the broker sends them right after the subscribe) */
+#define DALHAL_HA_RESTORE_WINDOW_MS 2000
+#endif
+
 namespace DALHAL {
 
     namespace JsonSchema { namespace HomeAssistant { struct Extractors; } } // forward declaration
@@ -77,6 +82,15 @@ namespace DALHAL {
         /** HASS restarted or a new connection: every entity sends its availability and state again */
         void ResendAll(const __FlashStringHelper* why);
         void Subscribe();
+
+        // ── restore: after every MQTT connect the retained states of the own switches/numbers are read back from the
+        // broker (subscribe dalhal/<id>/+/state for DALHAL_HA_RESTORE_WINDOW_MS) and written to their targets
+        bool restoreActive = false;
+        uint32_t restoreStartMs = 0;
+        uint32_t restoreCount = 0;      // diagnostics: states restored since start
+        void RestoreBegin();
+        void RestoreEnd();
+        static void MqttOnRestoreCompleteCallback(void* ctx, char* topic, uint16_t topicLength, uint8_t* payloadData, uint32_t payload_len);
 
         unsigned long lastReconnectAttempt = 0;
         const unsigned long reconnectInterval = 10000; // 10 seconds

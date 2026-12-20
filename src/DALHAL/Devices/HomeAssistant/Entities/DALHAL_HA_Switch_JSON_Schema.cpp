@@ -47,6 +47,8 @@ namespace DALHAL {
         namespace HA_Switch {
 
             constexpr SchemaBool momentaryField = {"momentary", FieldPolicy::Optional, false};
+            /** the last state (retained at the broker) is written to the target after an MQTT connect; not for momentary */
+            constexpr SchemaBool restoreField = {"restore", FieldPolicy::Optional, true};
             constexpr SchemaObject discoveryField = {"discovery", FieldPolicy::Optional, nullptr}; // nullptr here makes it completely ignore whats inside for now
             constexpr SchemaStringUID_Path targetField = {"target", FieldPolicy::Required};
 
@@ -55,6 +57,7 @@ namespace DALHAL {
                 &HomeAssistant::common_fields,
                 &targetField,
                 &momentaryField,
+                &restoreField,
                 &discoveryField,
                 nullptr,
             };
@@ -84,6 +87,7 @@ namespace DALHAL {
                         out->cde = nullptr;
                     }
                 } else {
+                    out->restoreEnabled = JsonSchema::HA_Switch::restoreField.ExtractFrom(*context.jsonObjItem);
                     out->cda = new CachedDeviceAccess();
                     if (out->cda->Set(zcSrcDeviceUidStr) == false) {
                         delete out->cda;

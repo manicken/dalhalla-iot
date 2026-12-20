@@ -48,11 +48,14 @@ namespace DALHAL {
 
             constexpr SchemaObject discoveryField = {"discovery", FieldPolicy::Optional, nullptr}; // nullptr here makes it completely ignore whats inside for now
             constexpr SchemaStringUID_Path targetField = {"target", FieldPolicy::Required};
+            /** the last value (retained at the broker) is written to the target after an MQTT connect */
+            constexpr SchemaBool restoreField = {"restore", FieldPolicy::Optional, true};
 
             constexpr const SchemaTypeBase* fields[] = {
                 &CommonBase::disabled_type_uidreq_note_group, // DALHAL_CommonSchemas_Base
                 &HomeAssistant::common_fields,
                 &targetField,
+                &restoreField,
                 &discoveryField,
                 nullptr,
             };
@@ -74,6 +77,7 @@ namespace DALHAL {
                 const char* target_cStr = JsonSchema::HA_Number::targetField.ExtractFrom(*(context.jsonObjItem));
                 
                 ZeroCopyString zcSrcDeviceUidStr = target_cStr; // target_cStr cannot be nullptr as that is a required field
+                out->restoreEnabled = JsonSchema::HA_Number::restoreField.ExtractFrom(*context.jsonObjItem);
                 out->cda = new CachedDeviceAccess();
                 if (out->cda->Set(zcSrcDeviceUidStr) == false) {
                     delete out->cda;

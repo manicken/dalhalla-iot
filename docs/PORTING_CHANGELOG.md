@@ -39,6 +39,64 @@ This file lists what has been done, one chapter per day, newest first.
 
 ---
 
+## 2026-12-21
+
+### Changed
+
+- SWD is now its own device, `SWD_BRIDGE`: a plain SWD port of the ESP32, so that other projects with a
+  microcontroller can use it too ([SWD_BRIDGE.md](SWD_BRIDGE.md)).
+  - cfg: `swclk`, `swdio`, optional `runpin` and `target` (`rp2040`).
+  - functions: `#probe`, `#flash/<path>`, `#abort`; the value 1 while busy; a status JSON.
+  - `FX_RP2040` has lost `swclk`/`swdio` and `#swd`/`#flash`/`#flashabort`. It gets `"swd": "<uid of the bridge>"`
+    instead: while the bridge flashes, its link and the RUN reset wait, and afterwards the link starts over.
+  - Tested in pc_sim: probe; uf2 and bin flashing with the CRC check; abort; missing file; the FX link waits and comes
+    back (0 hard resets); 0 protocol errors.
+  - On hardware (ESP32 + RP2040 B2): `#probe` works, both cores answer (DPIDR `0x0BC12477`). Flashing works on
+    hardware too after the two fixes below: an 18 KB `.uf2` in 6 s.
+  - Faster SWD: direct GPIO registers (`gpio_ll`) and a 250 ns half period instead of `gpio_set_level`,
+    `gpio_config` at every turnaround and 1 µs delays (about 1.5 MHz instead of 300 kHz). The bridge also works up
+    to 20 ms per loop instead of 1 KB. On hardware the 18 KB flash now takes 3 s instead of 6 s.
+  - When a flash ends (done or failed), the result is broadcast to all WebSocket clients as
+    `{"type":"swd_flash","uid","state","path","size","done","ms","error"}`.
+
+### Fixed
+
+- SWD rescue reset of the RP2040: CDBGPWRUPREQ on the rescue DP holds the chip in reset until it is cleared again (as
+  OpenOCD does). It was only set, so core 0 never answered after it ("core 0 after the rescue reset: no response",
+  seen on hardware). It is now set and cleared; a failure always clears it too. The pc_sim model holds the reset the
+  same way now.
+- SWD flash of the RP2040: the boot ROM function table is only 2-byte aligned, and word reads over the MEM-AP ignore
+  the low address bits, so the entries were read shifted ("ROM table: a flash function is missing", seen on
+  hardware). The table is now read as halves of aligned words. The pc_sim ROM has its table unaligned too now.
+
+## 2026-12-20
+
+### Added
+
+- HomeAssistant restore: after every connect to the broker the retained states of the own `switch` and `number`
+  entities are read back (subscribe `dalhal/<id>/+/state` for 2 s, counted from the last state received, as a
+  433 MHz send blocks for a while) and written to their targets before the entities send their own state. 433 MHz
+  remote switches (they can not be read) and plain relays are set again after a restart, the broker is the memory.
+  `"restore": false` turns it off per entity; momentary switches never restore. The `number` state is now retained
+  too and sent at start. `restored` in `hal/config/list` counts the restored states. Tested in pc_sim against
+  mosquitto (relay ON/OFF, 433, number 42/17, a switch without restore on the same relay).
+
+- SWD driver (`src/DALHAL/Drivers/SWD`, ESP-IDF and pc_sim): bit-banged SWD with dormant wake-up and multidrop
+  (`Port`), DP/MEM-AP access and Cortex-M halt/register access (`Dap`), and an RP2040 flasher that does a rescue
+  reset, calls the boot ROM flash functions, writes a `.uf2` or `.bin` from the file system, verifies over XIP and
+  restarts the RP2040 (RUN or watchdog). It runs about 1 KB per loop so other devices keep running.
+- `FX_RP2040`: optional `swclk`/`swdio` pins and the functions `#swd` (probe), `#flash/<path>` and `#flashabort`; the
+  status JSON has a `flash` object. Tested in pc_sim against a new bit-level model of the RP2040 SWD port, boot ROM
+  and flash (uf2/bin with CRC check, RUN and watchdog restart, abort, missing file, 0 protocol errors). Not tested
+  on hardware.
+
+### Fixed
+
+- HomeAssistant `HA_SWITCH`: the state was only sent after a command, so after a start, an MQTT reconnect or a HASS
+  restart HASS showed it as "unknown" (the flash / flash-off buttons instead of a toggle; a `momentary` switch always,
+  as it never gets a state of its own). The state is now sent at start and on every resend (reconnect, HASS birth
+  message), and retained. A `momentary` switch reports OFF.
+
 ## 2026-12-19
 
 ### Added

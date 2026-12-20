@@ -223,6 +223,7 @@ namespace DALHAL {
             if (initializedOnce) {
                 Subscribe();
                 ResendAll(F("reconnected to the broker"));
+                RestoreBegin();
             }
             if (discoveryFailedAtCreate) {
                 discoveryFailedAtCreate = false;
@@ -286,6 +287,40 @@ namespace DALHAL {
         }
     }
 
+    void HomeAssistant::MqttOnRestoreCompleteCallback(void* context, char* topic, uint16_t topicLength, uint8_t* payloadData, uint32_t payload_len) {
+        HomeAssistant& self = *static_cast<HomeAssistant*>(context);
+        // dalhal/<deviceID>/<hass_uid>/state
+        ZeroCopyString zcTmp(topic, topic + topicLength);
+        zcTmp.SplitOffTail('/'); // state
+        ZeroCopyString zcEntityID = zcTmp.SplitOffTail('/');
+        HA_DeviceEntity* item = self.findHassDevice(zcEntityID);
+        if (item == nullptr) { return; } // a state left at the broker by an entity that is no longer in the cfg
+        const ZeroCopyString zcPayload((const char*)payloadData, (const char*)payloadData + payload_len);
+        if (item->HassRestoreState(zcPayload)) { self.restoreCount++; } // ignored by entities that do not restore
+        // the window counts from the last state: a write can block (a 433 send takes a few hundred ms), the next
+        // retained states are then still in the TCP buffer
+        self.restoreStartMs = millis();
+    }
+
+    void HomeAssistant::RestoreBegin() {
+        for (int i=0;i<deviceCount;i++) {
+            static_cast<HA_Device*>(devices[i])->HassRestore(true);
+        }
+        restoreActive = true;
+        restoreStartMs = millis();
+        mqttClient.subscribe_fmt(DALHAL_DEV_HOME_ASSISTANT_DD_BASENAME "/%s/+/" DALHAL_DEV_HOME_ASSISTANT_DD_STATE_TOPIC_TAIL, /*QoS*/0, DeviceUID::Get());
+    }
+
+    void HomeAssistant::RestoreEnd() {
+        restoreActive = false;
+        char topic[96];
+        snprintf(topic, sizeof(topic), DALHAL_DEV_HOME_ASSISTANT_DD_BASENAME "/%s/+/" DALHAL_DEV_HOME_ASSISTANT_DD_STATE_TOPIC_TAIL, DeviceUID::Get());
+        mqttClient.unsubscribe(topic);
+        for (int i=0;i<deviceCount;i++) {
+            static_cast<HA_Device*>(devices[i])->HassRestore(false); // the ones without a retained state send their own now
+        }
+    }
+
     PubSubClientPacketReceiver HomeAssistant::MqttOnPublishHeaderCallback(void* context, char* topic, uint16_t topicLength, uint32_t payloadLength, PSC_PublishFlags flags) {
         //Serial.println(F("PubSubClientPacketReceiver HomeAssistant::MqttOnPublishHeaderCallback"));
         //Serial.printf("\r\nPSC HEAD CB - topic= %.*s retain=%d\r\n", topicLength, topic, flags.RETAIN());
@@ -304,7 +339,18 @@ namespace DALHAL {
         ZeroCopyString zcTail = zcTmp.SplitOffTail('/');
         //Serial.printf("PSCPRx CB topic head: >>>%.*s<<<\r\n", zcHead.Length(), zcHead.start);
         //Serial.printf("PSCPRx CB topic tail: >>>%.*s<<<\r\n", zcTail.Length(), zcTail.start);
-        if (zcHead.Equals(F(DALHAL_DEV_HOME_ASSISTANT_DD_BASENAME)) && 
+        if (zcHead.Equals(F(DALHAL_DEV_HOME_ASSISTANT_DD_BASENAME)) &&
+            zcTail.Equals(F(DALHAL_DEV_HOME_ASSISTANT_DD_STATE_TOPIC_TAIL)))
+        {
+            // restore: only the retained state the broker sends after the subscribe; the own (live) publishes come
+            // back without the retain flag while subscribed and are dropped
+            if (self.restoreActive && flags.RETAIN() && payloadLength != 0 &&
+                self.mqttClient.getBufferSize() >= (MQTT_MAX_HEADER_SIZE + topicLength + payloadLength)) {
+                return PubSubClientPacketReceiver(PubSubClientPayloadSink::Buffer, MqttOnRestoreCompleteCallback);
+            }
+            return PubSubClientPacketReceiver(PubSubClientPayloadSink::Discard, nullptr);
+        }
+        if (zcHead.Equals(F(DALHAL_DEV_HOME_ASSISTANT_DD_BASENAME)) &&
             zcTail.Equals(F(DALHAL_DEV_HOME_ASSISTANT_DD_COMMAND_TOPIC_TAIL)))
         {
             // first check if payload can fit into internal buffer
@@ -413,6 +459,7 @@ namespace DALHAL {
         sbs.write_json_value_separator(); sbs.write_jsonString(F("mqttState"), MqttStateToString(mqttClient.state()));
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("connects"), connectCount);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("hassBirths"), birthCount);
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("restored"), restoreCount);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("discoveryFails"), HA_DeviceDiscovery::failedSendCount);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("cleanupRemoved"), cleanupRemoved);
         if (cleanupRemoved != 0) {
@@ -447,6 +494,10 @@ namespace DALHAL {
         }
         mqttClient.loop();
 
+        if (restoreActive && (millis() - restoreStartMs) >= DALHAL_HA_RESTORE_WINDOW_MS) {
+            RestoreEnd();
+        }
+
         for (int i=0;i<deviceCount;i++) {
             devices[i]->loop();
         }
@@ -460,6 +511,7 @@ namespace DALHAL {
         }
         if (mqttClient.connected()) {
             Subscribe();
+            RestoreBegin();
         }
         initializedOnce = true;
     }

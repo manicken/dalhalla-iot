@@ -38,6 +38,10 @@ namespace DALHAL {
         /** HASS (re)started (its birth message) or the MQTT connection is new: the entities send their availability
             and state again on their next loop (a container forwards it to its items) */
         virtual void HassResend() {}
+        /** the restore window after an MQTT connect (begin = true) and its end (false): the entities that restore
+            (switch, number) wait for their retained state at the broker and apply it to the target before they send
+            their own state (a container forwards it to its items) */
+        virtual void HassRestore(bool begin) {}
 
         HA_Device(HA_CreateFunctionContext& context);
     };

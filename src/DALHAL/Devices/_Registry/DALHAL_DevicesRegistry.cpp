@@ -57,6 +57,7 @@
 #include <DALHAL/Devices/HAN/DALHAL_HAN.h> // the HAN port (P1) of an electricity meter, Drivers/UART, all backends
 #include <DALHAL/Devices/REGO600_Panel/DALHAL_REGO600_Panel.h> // ESP-IDF + pc_sim (DALHAL_DEVICE_REGO600_PANEL), I2C slave + master
 #include <DALHAL/Devices/FX_RP2040/DALHAL_FX_RP2040.h> // ESP-IDF + pc_sim (DALHAL_DEVICE_FX_RP2040), the RP2040 LED driver (flagpole tree)
+#include <DALHAL/Devices/SWD_Bridge/DALHAL_SWD_Bridge.h> // ESP-IDF + pc_sim (DALHAL_DEVICE_SWD_BRIDGE), SWD probe/flash of a microcontroller
 
 #include <DALHAL/Devices/Sensors/OneWireTemp/DALHAL_OneWireTemp.h> // Drivers/OneWire, all backends
 
@@ -150,6 +151,9 @@ namespace DALHAL {
 #endif
 #if defined(DALHAL_DEVICE_FX_RP2040)
         {"FX_RP2040", &FX_RP2040::RegistryDefine}, // the RP2040 LED driver over the FX link (UART)
+#endif
+#if defined(DALHAL_DEVICE_SWD_BRIDGE)
+        {"SWD_BRIDGE", &SWD_Bridge::RegistryDefine}, // SWD port to a microcontroller: probe, firmware update
 #endif
 
         /** ---------------- RF / Communication ---------------- */

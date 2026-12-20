@@ -24,6 +24,8 @@
 #include "DALHAL_FX_RP2040.h"
 #if defined(DALHAL_DEVICE_FX_RP2040)
 
+#include <cstring>
+
 #include "DALHAL_FX_RP2040_JSON_Schema.h"
 
 #include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h>
@@ -31,6 +33,7 @@
 #include <DALHAL/Core/JsonConfig/Types/Base/DALHAL_JSON_Schema_TypeBase.h>
 #include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_UInt.h>
 #include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_Bool.h>
+#include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_String.h>
 #include <DALHAL/Core/JsonConfig/Types/Logical/DALHAL_JSON_Schema_HardwarePin.h>
 #include <DALHAL/Core/JsonConfig/Types/Root/DALHAL_JSON_Schema_JsonObjectSchema.h>
 
@@ -51,6 +54,8 @@ namespace DALHAL {
             constexpr SchemaUInt baudField = {"baud", FieldPolicy::Optional, (uint32_t)9600, (uint32_t)5000000, (uint32_t)2000000};
             // RUN of the RP2040: pulled low for a hard reset (else an input, the RP2040 board has the pull-up)
             constexpr SchemaHardwarePin runPinField = {"runpin", FieldPolicy::Optional, PinFunc::OUT};
+            // the uid of an SWD_BRIDGE on the same RP2040: the link waits while it flashes
+            constexpr SchemaString swdField = {"swd", FieldPolicy::Optional};
             // the settings sent to the RP2040 (FX_LINK_PROTOCOL.md 5.2); the RP2040 caps maxbrightness itself too
             constexpr SchemaUInt brightnessField = {"brightness", FieldPolicy::Optional, (uint32_t)0, (uint32_t)255, (uint32_t)255};
             constexpr SchemaUInt maxBrightnessField = {"maxbrightness", FieldPolicy::Optional, (uint32_t)0, (uint32_t)255, (uint32_t)32};
@@ -64,6 +69,7 @@ namespace DALHAL {
                 &uartField,
                 &baudField,
                 &runPinField,
+                &swdField,
                 &brightnessField,
                 &maxBrightnessField,
                 &fpsField,
@@ -88,6 +94,8 @@ namespace DALHAL {
                 out->uartPort = (uint8_t)uartField.ExtractFrom(j);
                 out->baud = baudField.ExtractFrom(j);
                 out->runPin = (int)runPinField.ExtractFrom(j); // -1 when absent
+                const char* swd = swdField.ExtractFrom(j);
+                if (swd != nullptr) { strncpy(out->swdUid, swd, sizeof(out->swdUid) - 1); out->swdUid[sizeof(out->swdUid) - 1] = '\0'; }
                 out->brightness = (uint8_t)brightnessField.ExtractFrom(j);
                 out->maxBrightness = (uint8_t)maxBrightnessField.ExtractFrom(j);
                 out->fps = (uint8_t)fpsField.ExtractFrom(j);

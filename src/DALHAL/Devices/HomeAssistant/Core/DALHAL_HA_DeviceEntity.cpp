@@ -49,6 +49,19 @@ namespace DALHAL {
         return HALOperationResult::UnsupportedOperation;
     }
 
+    bool HA_DeviceEntity::HassRestoreState(const ZeroCopyString& zcVal) {
+        if (!restoreEnabled || !restoreWaiting || restoreDone) return false; // restore off, not in the window, or already restored
+        restoreDone = true;
+        resendPending = false; // ha_apply sends the state
+        const std::string msg = hass_uid + " = " + zcVal.ToString();
+        GlobalLogger.Info(F("HASS - restore from the broker: "), msg.c_str());
+        const HALOperationResult res = ha_apply(zcVal);
+        if (res != HALOperationResult::Success) {
+            GlobalLogger.Warn(F("HASS - restore failed: "), (hass_uid + " " + DALHAL::ToStdString(HALOperationResultToString(res))).c_str());
+        }
+        return true;
+    }
+
     // ── availability and diagnostics ───────────────────────────────────────────────────────────────────────────
 
     void HA_DeviceEntity::SetOnline(bool online, HALOperationResult why) {

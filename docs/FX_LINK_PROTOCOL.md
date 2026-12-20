@@ -226,7 +226,8 @@ RP2040 run. The image is uploaded to the ESP32 over WiFi first (LittleFS or SD).
 - It needs no code on the RP2040 and works even when the RP2040 firmware is broken, so the RP2040 can never lock
   itself out in the field.
 - Both RP2040 cores sit on one SWD bus (multidrop, SWD v2); the ESP32 must select a target before it talks to it.
-- How the flashing is done (bit-banged SWD, which flash routine) is decided when it is built.
+- It is built with bit-banged SWD, a rescue reset and the boot ROM flash functions, in the
+  [SWD_BRIDGE](SWD_BRIDGE.md) device.
 
 ## 8. Open questions
 

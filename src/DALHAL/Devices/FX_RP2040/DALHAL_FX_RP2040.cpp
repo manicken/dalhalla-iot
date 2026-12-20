@@ -28,9 +28,14 @@
 
 #include <Arduino.h> // millis, pinMode, digitalWrite
 #include <cstring>
+#include <cstdio>
 
 #include <DALHAL/Support/DALHAL_Logger.h>
 #include <DALHAL/API/DALHAL_StringBuilderStreamer.h>
+
+#include <DALHAL/Core/Manager/DALHAL_DeviceManager.h>
+#include <DALHAL/Core/Types/DALHAL_UID_Path.h>
+#include <DALHAL/Devices/SWD_Bridge/DALHAL_SWD_Bridge.h>
 
 #include "DALHAL_FX_RP2040_JSON_Schema.h"
 #if defined(DALHAL_BACKEND_PC)
@@ -88,6 +93,43 @@ namespace DALHAL {
         self.requests = self.timeouts = self.naks = 0;
         memset(self.lastNak, 0, sizeof(self.lastNak));
         return HALOperationResult::Success;
+    }
+
+    // ---------------------------------------------------------------- SWD_BRIDGE
+
+    /** true while the SWD_BRIDGE (cfg "swd") flashes the RP2040: no link and no RUN reset meanwhile; when it is
+        done the link starts over (the RP2040 restarted) */
+    bool FX_RP2040::swdPause() {
+        if (swdUid[0] == '\0') return false;
+        if (!swdLookedUp) { // all devices exist at the first loop
+            swdLookedUp = true;
+            UIDPath path(swdUid);
+            Device* dev = nullptr;
+            if (DeviceManager::findDevice(path, dev) == DeviceFindResult::Success && dev != nullptr &&
+                dev->GetRegistryDefine() == &SWD_Bridge::RegistryDefine) {
+                swdBridge = static_cast<SWD_Bridge*>(dev);
+            } else {
+                GlobalLogger.Error(F("FX_RP2040 - swd: no SWD_BRIDGE with uid "), swdUid);
+            }
+        }
+        if (swdBridge == nullptr) return false;
+        if (swdBridge->Busy()) {
+            if (!swdWaiting) {
+                swdWaiting = true;
+                GlobalLogger.Info(F("FX_RP2040 - the RP2040 is flashed over SWD, the link waits"));
+                if (resetUntilMs != 0) { resetUntilMs = 0; pinMode(runPin, INPUT); } // never RUN low while flashing
+            }
+            return true;
+        }
+        if (swdWaiting) {
+            swdWaiting = false;
+            busy = false;
+            haveBootId = false; // a new boot, not an unexpected reboot
+            if (linkUp) setLink(false);
+            downSinceMs = millis();
+            lastPingMs = 0;
+        }
+        return false;
     }
 
     HALOperationResult FX_RP2040::read_link(Device* device, HALValue& val) {
@@ -277,6 +319,7 @@ namespace DALHAL {
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("linkDowns"), self.linkDowns);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("rebootsSeen"), self.rebootsSeen);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("hardResets"), self.hardResets);
+        if (self.swdUid[0] != '\0') { sbs.write_json_value_separator(); sbs.write_jsonBool(F("swdFlashing"), self.swdWaiting); }
         return HALOperationResult::Success;
     }
 
@@ -592,6 +635,7 @@ namespace DALHAL {
 #else
         if (port == nullptr) return;
 #endif
+        if (swdPause()) return; // the RP2040 is flashed over SWD: no link meanwhile
         const uint32_t now = millis();
         pumpRx();
         if (busy && (uint32_t)(now - sentMs) >= DALHAL_FX_RP2040_TIMEOUT_MS) {
@@ -611,6 +655,7 @@ namespace DALHAL {
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("txpin"), (uint32_t)txPin);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("baud"), baud);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("runpin"), (int32_t)runPin);
+        if (swdUid[0] != '\0') { sbs.write_json_value_separator(); sbs.write_jsonString(F("swd"), swdUid); }
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("brightness"), (uint32_t)brightness);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("maxbrightness"), (uint32_t)maxBrightness);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("fps"), (uint32_t)fps);

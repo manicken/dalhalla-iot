@@ -39,6 +39,64 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-21
+
+### Ändrat
+
+- SWD är nu en egen enhet, `SWD_BRIDGE`: en ren SWD-port från ESP32, så att även andra projekt med en mikrokontroller
+  kan använda den ([SWD_BRIDGE.md](SWD_BRIDGE.md)).
+  - cfg: `swclk`, `swdio`, valfria `runpin` och `target` (`rp2040`).
+  - funktioner: `#probe`, `#flash/<sökväg>`, `#abort`; värdet 1 medan den är upptagen; en status-JSON.
+  - `FX_RP2040` har tappat `swclk`/`swdio` och `#swd`/`#flash`/`#flashabort`. Den får i stället
+    `"swd": "<bryggans uid>"`: medan bryggan flashar väntar länken och RUN-resetten, och efteråt startar länken om.
+  - Testat i pc_sim: probe; flashning av uf2 och bin med CRC-kontroll; avbrott; saknad fil; FX-länken väntar och kommer
+    tillbaka (0 hårda resetter); 0 protokollfel.
+  - På hårdvara (ESP32 + RP2040 B2): `#probe` fungerar, båda kärnorna svarar (DPIDR `0x0BC12477`). Flashning fungerar
+    också på hårdvara efter de två rättningarna nedan: en `.uf2` på 18 KB på 6 s.
+  - Snabbare SWD: direkta GPIO-register (`gpio_ll`) och en halvperiod på 250 ns i stället för `gpio_set_level`,
+    `gpio_config` vid varje riktningsbyte och fördröjningar på 1 µs (cirka 1,5 MHz i stället för 300 kHz). Bryggan
+    arbetar också upp till 20 ms per loop i stället för 1 KB. På hårdvara tar flashningen på 18 KB nu 3 s i stället för 6 s.
+  - När en flashning är klar (done eller failed) skickas resultatet till alla WebSocket-klienter som
+    `{"type":"swd_flash","uid","state","path","size","done","ms","error"}`.
+
+### Fixat
+
+- SWD-rescue-reset av RP2040: CDBGPWRUPREQ på rescue-DP:n håller chippet i reset tills biten nollas igen (som OpenOCD
+  gör). Den sattes bara, så kärna 0 svarade aldrig efteråt ("core 0 after the rescue reset: no response", sett på
+  hårdvara). Nu sätts den och nollas; vid fel nollas den alltid också. Modellen i pc_sim håller reseten på samma sätt nu.
+- SWD-flashning av RP2040: boot-ROM:ens funktionstabell ligger bara på jämn 2-byte-adress, och ordläsningar via
+  MEM-AP struntar i de lägsta adressbitarna, så posterna lästes förskjutna ("ROM table: a flash function is missing",
+  sett på hårdvara). Tabellen läses nu som halvor av justerade ord. ROM:en i pc_sim har nu också tabellen ojusterad.
+
+## 2026-12-20
+
+### Tillagt
+
+- HomeAssistant-återställning: efter varje anslutning till brokern läses de retained lägena för de egna `switch`- och
+  `number`-entiteterna tillbaka (prenumeration på `dalhal/<id>/+/state` i 2 s, räknat från senast mottagna läge,
+  eftersom en 433 MHz-sändning blockerar en stund) och skrivs till målen innan entiteterna skickar sina egna lägen.
+  433 MHz-fjärrströmbrytare (går inte att läsa av) och vanliga reläer ställs in igen efter en omstart, brokern är
+  minnet. `"restore": false` stänger av det per entitet; momentary-switchar återställs aldrig. `number`-läget skickas
+  nu också retained och vid start. `restored` i `hal/config/list` räknar de återställda lägena. Testat i pc_sim mot
+  mosquitto (relä ON/OFF, 433, number 42/17, en switch utan restore på samma relä).
+
+- SWD-drivrutin (`src/DALHAL/Drivers/SWD`, ESP-IDF och pc_sim): bitbangad SWD med väckning ur dormant och multidrop
+  (`Port`), DP/MEM-AP-åtkomst och Cortex-M halt/registeråtkomst (`Dap`), samt en RP2040-flashare som gör en
+  rescue-reset, anropar boot-ROM:ens flashfunktioner, skriver en `.uf2` eller `.bin` från filsystemet, verifierar via
+  XIP och startar om RP2040 (RUN eller watchdog). Den kör ca 1 KB per loop så att andra enheter fortsätter gå.
+- `FX_RP2040`: valfria pinnar `swclk`/`swdio` och funktionerna `#swd` (probe), `#flash/<sökväg>` och `#flashabort`;
+  status-JSON har ett `flash`-objekt. Testat i pc_sim mot en ny bitnivåmodell av RP2040:s SWD-port, boot-ROM och
+  flash (uf2/bin med CRC-kontroll, omstart via RUN och watchdog, avbrott, saknad fil, 0 protokollfel). Inte testat
+  på hårdvara.
+
+### Fixat
+
+- HomeAssistant `HA_SWITCH`: tillståndet skickades bara efter ett kommando, så efter en start, en ny MQTT-anslutning
+  eller en omstart av HASS visade HASS den som "unknown" (blixt- och överkryssad-blixt-knappar i stället för en
+  vippströmbrytare; en `momentary`-switch alltid, eftersom den aldrig får något eget tillstånd). Tillståndet skickas nu
+  vid start och vid varje omsändning (ny anslutning, HASS birth-meddelande), och retained. En `momentary`-switch
+  rapporterar OFF.
+
 ## 2026-12-19
 
 ### Tillagt

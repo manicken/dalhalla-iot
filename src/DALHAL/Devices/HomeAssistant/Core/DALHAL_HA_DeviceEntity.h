@@ -52,6 +52,11 @@ namespace DALHAL {
         ~HA_DeviceEntity() override;
 
         void HassResend() override { wasOnline = false; resendPending = true; }
+        // all entities wait in the window (one without restore on the same target would else send the old state)
+        void HassRestore(bool begin) override { restoreWaiting = begin; restoreDone = false; }
+        /** the retained state of this entity at the broker, received in the restore window: applied to the target
+            as a command from HASS (switch, number), at most once per window; false = not restored here */
+        bool HassRestoreState(const ZeroCopyString& zcVal);
 
     protected:
         // ── availability and diagnostics (sensor, binary sensor: the entities with an availability_topic) ───────
@@ -73,7 +78,13 @@ namespace DALHAL {
         bool PublishState(const HALValue& val);
         bool PublishState(const char* state_cStr, uint32_t length);
         /** true once: HassResend() was called (consumed) */
-        bool TakeResend() { const bool r = resendPending; resendPending = false; return r; }
+        bool TakeResend() { if (restoreWaiting) { return false; } const bool r = resendPending; resendPending = false; return r; }
+        /** set by the schema (switch, number: "restore", default true): the state is restored from the broker */
+        bool restoreEnabled = false;
+        /** in the restore window: the own state is not sent yet (it would overwrite the retained one) */
+        bool restoreWaiting = false;
+        /** restored in this window (a second retained state for the same entity is ignored) */
+        bool restoreDone = false;
         void PrintAvailabilityStats(StringBuilderStreamer& sbs);
 
     protected:

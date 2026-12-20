@@ -126,7 +126,7 @@ namespace DALHAL {
         bool state = val.toBool();
         uint32_t state_cStr_Length = (state ? sizeof(DALHAL_HA_SWITCH_PAYLOAD_ON) : sizeof(DALHAL_HA_SWITCH_PAYLOAD_OFF)) - 1;
         const char* state_cStr = state ? DALHAL_HA_SWITCH_PAYLOAD_ON : DALHAL_HA_SWITCH_PAYLOAD_OFF;
-        bool success = HA_DeviceDiscovery::SendState(self.mqttClient, self.hass_uid.c_str(), state_cStr, state_cStr_Length);
+        bool success = HA_DeviceDiscovery::SendState(self.mqttClient, self.hass_uid.c_str(), state_cStr, state_cStr_Length, true); // retained, as sendSwitchState
 
         if (success == false) { 
             return HALOperationResult::ExecutionFailed;
@@ -140,9 +140,11 @@ namespace DALHAL {
 
     void HA_Switch::begin() {
         FeedbackSetup(cda != nullptr ? cda->GetDevice() : (cde != nullptr ? cde->GetDevice() : nullptr)); // follows the StateChange of the target when it has one (LatchingRelay, Actuator, ...)
+        resendPending = true; // the first state: without it HASS shows "unknown" (the flash / flash-off buttons) until the first command
     }
 
     void HA_Switch::loop() {
+        if (TakeResend()) { PublishTargetState(); } // start, MQTT reconnect, HASS restart (birth message)
         FeedbackLoop();
     }
 
@@ -150,7 +152,7 @@ namespace DALHAL {
         bool sendSwitchState(PubSubClient& mqtt, const char* hass_uid, bool state) {
             const char* state_cStr = state ? DALHAL_HA_SWITCH_PAYLOAD_ON : DALHAL_HA_SWITCH_PAYLOAD_OFF;
             const uint32_t len = (state ? sizeof(DALHAL_HA_SWITCH_PAYLOAD_ON) : sizeof(DALHAL_HA_SWITCH_PAYLOAD_OFF)) - 1;
-            return HA_DeviceDiscovery::SendState(mqtt, hass_uid, state_cStr, len);
+            return HA_DeviceDiscovery::SendState(mqtt, hass_uid, state_cStr, len, true); // retained: HASS finds it after its own restart
         }
     }
 

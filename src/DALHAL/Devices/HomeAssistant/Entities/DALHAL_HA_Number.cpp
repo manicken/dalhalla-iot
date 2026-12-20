@@ -121,9 +121,11 @@ namespace DALHAL {
 
     void HA_Number::begin() {
         FeedbackSetup(cda != nullptr ? cda->GetDevice() : nullptr); // follows the StateChange of the target when it has one
+        resendPending = true; // the first state (after the restore window when restore is on)
     }
 
     void HA_Number::loop() {
+        if (TakeResend()) { PublishTargetState(); } // start, MQTT reconnect, HASS restart (birth message)
         FeedbackLoop();
     }
 
@@ -180,7 +182,7 @@ namespace DALHAL {
         if (currentValue.getType() == HALValue::Type::UNSET) {
             return true; // no value yet (nothing written, the target not read): nothing to send ("null" in HASS)
         }
-        bool success = HA_DeviceDiscovery::SendState(mqttClient, hass_uid.c_str(), currentValue);
+        bool success = HA_DeviceDiscovery::SendState(mqttClient, hass_uid.c_str(), currentValue, true); // retained: restored after a restart (restore)
         if (success == false) {
             GlobalLogger.Error(F("could not send number state update to HASS"));
         }
