@@ -6,6 +6,15 @@ FXB is a compact binary format for LED strip effects that DALHAL loads from Litt
 the web UI turns an effect source into FXB. The firmware checks the FXB and loads it into a chain of `{fn, ptrs}`
 steps that run without interpretation.
 
+There are two targets:
+
+- **A DALHAL strip:** the `WS2812` device runs the FXB itself (section 9).
+- **An RP2040 LED driver:** a separate RP2040 drives up to 16 strips in parallel (PIO + DMA). It gets the FXB from
+  an ESP32 that runs DALHAL, over a UART link ([FX_LINK_PROTOCOL.md](FX_LINK_PROTOCOL.md)), and only loads and runs
+  it (section 9.1). The first use is a multicolour flagpole Christmas tree: 16 strands from the top of the pole.
+
+Both run the same loader, program and ops (plain C/C++, no DALHAL or Arduino dependencies).
+
 The design follows FPB, the float patch bytecode of the Teensy Audio Design Tool++
 (`specs/fpb-bytecode.md` in that project). It keeps how FPB runs and only changes what is different for LEDs:
 
@@ -13,9 +22,9 @@ The design follows FPB, the float patch bytecode of the Teensy Audio Design Tool
 |---|---|---|
 | numbers | float32 slots (+ int slots) | int32 slots only, fixed point (C3, C6 and ESP8266 have no FPU) |
 | sections | `blk` once per block, `smp` per sample | `frame` once per frame, `pixel` per LED |
-| inputs / outputs | audio channels | pixel index, count, time / r, g, b, w |
+| inputs / outputs | audio channels | pixel index, count, channel, time / r, g, b, w |
 | arrays | delay lines, tables | effect state (heat, sparks), palettes, the previous frame |
-| array length | fixed in the container | fixed, or a multiple of the strip's LED count |
+| array length | fixed in the container | fixed, or a multiple of the total LED count |
 | parameters | by index, float | by index and by name, int with a range |
 | run guard | CPU percent of an audio block | time per frame |
 
@@ -126,7 +135,7 @@ is read from LittleFS in small chunks.
 | 13 | 1 | nUsedOps | entries in the used-ops section |
 | 14 | 2 | nConst | int constants |
 | 16 | 1 | nParam | parameters |
-| 17 | 1 | minLeds | smallest LED count the effect works with (1 = any) |
+| 17 | 1 | minLeds | smallest LED count per channel the effect works with (1 = any) |
 | 18 | 2 | nFrameInstr | instructions in `frame` |
 | 20 | 2 | nPixelInstr | instructions in `pixel` |
 | 22 | 2 | nameBytes | bytes in the names section |
@@ -151,9 +160,10 @@ is read from LittleFS in small chunks.
 **Arrays:**
 - **type:** 0 = u8, 1 = u16, 2 = i32 (state is often one byte per LED: heat, spark age).
 - **flags:** bit 0 = initial contents come from the data section, else zeros.
-- **length:** `lenMul × ledCount + lenAdd`. `lenMul` 0 gives a fixed length (a palette, a table); `lenMul` 1 gives
-  one entry per LED. The loader computes the length from the strip's `ledcount`, so one `.fxb` works on every strip.
-  An array with initial data must have `lenMul` 0.
+- **length:** `lenMul × N × NC + lenAdd` (LEDs per channel × channels, 5.3). `lenMul` 0 gives a fixed length (a
+  palette, a table); `lenMul` 1 gives one entry per LED, indexed `C × N + I`. The loader computes the length from
+  the target's LED count, so one `.fxb` works on every strip and on the RP2040. An array with initial data must have
+  `lenMul` 0.
 
 **Params:** the default and the range are checked by the loader and by the cfg validation. Their names come from
 the names section, so the cfg and the WebSocket commands set a param by name (`"params": {"speed": 2000}`), and
@@ -192,14 +202,21 @@ slot[T]  = ms since the effect started (wraps after 49 days)
 slot[DT] = ms since the last frame
 slot[F]  = frame counter
 run frame
-for i in 0 .. n-1  (or n-1 .. 0 when header bit 1 is set):
-    slot[I] = i
-    run pixel
-    pixel i = clamp255(slot[R]), clamp255(slot[G]), clamp255(slot[B]), clamp255(slot[W])
+for c in 0 .. nc-1:
+    slot[C] = c
+    for i in 0 .. n-1  (or n-1 .. 0 when header bit 1 is set):
+        slot[I] = i
+        run pixel
+        pixel (c, i) = clamp255(slot[R]), clamp255(slot[G]), clamp255(slot[B]), clamp255(slot[W])
 show
 ```
 
 The reverse order is for effects that move state along the strip in place (heat rising in a fire, for example).
+It applies within each channel.
+
+A DALHAL strip is one channel (`NC` = 1, `C` = 0). On the RP2040 every channel is one strand, so one effect covers
+the whole tree: `C` is the angle around the pole and `I` the distance from the top. An effect that does not use `C`
+shows the same picture on every strand (mirrored); `+ C * 65536 / NC` in a phase makes it rotate.
 
 ### 5.3 Fixed slots
 
@@ -207,20 +224,23 @@ There are no `in` or `out` ops. The first slots have fixed meanings:
 
 | slot | name | set by | meaning |
 |---|---|---|---|
-| 0 | `I` | runtime | pixel index (pixel pass) |
-| 1 | `N` | runtime | LED count |
-| 2 | `T` | runtime | ms since start |
-| 3 | `DT` | runtime | ms since the last frame |
-| 4 | `F` | runtime | frame counter |
-| 5..8 | `R G B W` | the effect | output of the pixel pass, clamped to 0..255; `W` is ignored on RGB strips |
-| 9.. | | compiler | params, constants, temporaries |
+| 0 | `I` | runtime | pixel index within the channel (pixel pass) |
+| 1 | `N` | runtime | LED count per channel |
+| 2 | `C` | runtime | channel (pixel pass), 0 on a DALHAL strip |
+| 3 | `NC` | runtime | channel count, 1 on a DALHAL strip |
+| 4 | `T` | runtime | ms since start |
+| 5 | `DT` | runtime | ms since the last frame |
+| 6 | `F` | runtime | frame counter |
+| 7..10 | `R G B W` | the effect | output of the pixel pass, clamped to 0..255; `W` is ignored on RGB strips |
+| 11.. | | compiler | params, constants, temporaries |
 
-The loader rejects an instruction that writes slots 0..4.
+The loader rejects an instruction that writes slots 0..6.
 
 ### 5.4 Previous frame
 
 The runtime keeps the last shown frame: 3 or 4 bytes per LED, before brightness. The `prev` op reads it, so fades,
-trails and "darken everything a little each frame" need no array of their own.
+trails and "darken everything a little each frame" need no array of their own. Its index is the LED index over
+all channels, `C × N + I`.
 
 ### 5.5 Memory
 
@@ -254,11 +274,11 @@ In this order; the first failure stops the load and is reported with the section
 2. `opCount ≤` the firmware's table.
 3. Each used op: index in range, not `RESERVED` or `REMOVED`, the arity and the fingerprint match.
 4. Each array: a known type; `lenMul == 0` when it has initial data; the computed length is > 0 and below the limit.
-5. `ledCount ≥ minLeds`, and the memory fits (slots, steps, arrays) before any allocation.
-6. Each constant and param slot is in range and is not a fixed slot (0..8); each param default is within its range.
+5. `N ≥ minLeds`, and the memory fits (slots, steps, arrays) before any allocation.
+6. Each constant and param slot is in range and is not a fixed slot (0..10); each param default is within its range.
 7. The names section: exactly 1 + nParam names, each 1..31 bytes of `[A-Za-z0-9_]`.
 8. Each instruction: the op is in the used-ops set, `n` equals its arity, every operand is in range for its kind,
-   it does not write a runtime slot (0..4).
+   it does not write a runtime slot (0..6).
 9. The CRC matches, checked at the end of the stream before the program can be used.
 
 ## 7. Op groups, version 1 (draft)
@@ -278,7 +298,8 @@ low bits.
 
 The expensive work (HSV conversion, sine, noise, blending) is done by native ops, so a typical effect needs about
 5–15 steps per pixel. Estimate for 300 LEDs at 50 fps: ESP32 below 2 ms per frame, C3 about 3 ms, ESP8266 enough
-for short strips. This must be measured on the first build.
+for short strips. RP2040 (Cortex-M0+, 125 MHz) with 16 × 100 LEDs: roughly 5–10 ms per frame on one core, inside
+the 20 ms of 50 fps. This must be measured on the first build.
 
 ## 8. Source language (sketch)
 
@@ -313,8 +334,22 @@ pixel {
 }
 ```
 
-Names in the sketch: `i n t dt f` are the runtime slots, `r g b w` the outputs, `state` an array, and `[n]` an
-array with `lenMul` 1.
+```
+fx tree_rainbow                        // the flagpole tree: mirrored on every strand, rotate > 0 turns it
+param speed  = 2000 [10..65535]
+param rotate = 0    [0..1]
+
+frame {
+    base = beat16(speed) >> 8
+}
+pixel {
+    h = base + i * 256 / n + rotate * c * 256 / nc
+    r, g, b = hsv(h, 255, 255)
+}
+```
+
+Names in the sketch: `i n c nc t dt f` are the runtime slots, `r g b w` the outputs, `state` an array, and `[n]`
+an array with `lenMul` 1 (one entry per LED over all channels).
 
 ## 9. Integration in DALHAL
 
@@ -333,6 +368,35 @@ array with `lenMul` 1.
 - **Leaving WS2812FX:** when the effects people use exist as `.fxs` files, WS2812FX (~14.5 KB on ESP-IDF, plus its
   1.3 KB of RAM data) can be built out with a define and later removed.
 
+### 9.1 RP2040 LED driver
+
+The RP2040 project (pico-pio-multichannel-addressable-led) drives 16 strands of 100 LEDs each in parallel: one PIO state machine
+puts out 16 bits per WS28xx bit time, fed by DMA from a bitplane buffer (16-bit words, one bit per channel), double
+buffered.
+
+- **Cores:**
+  - **core1** is the render loop: `frame` + `pixel` for all channels into an RGB buffer, brightness and the
+    current limit, the bit rotation (RGB to bitplanes), and the buffer swap. Its code and data run from RAM, so
+    nothing it does waits for flash.
+  - **core0** runs the link: UART RX/TX by DMA, frame decoding, the FXB push loader, params, status. A new
+    program is loaded beside the running one and swapped in by core1 between two frames (5.6).
+- **It only loads and runs.** The ESP32 (DALHAL) stores the `.fxs`/`.fxb` files, the GUI extension compiles, and
+  the ESP32 sends the FXB over the link. The RP2040 still runs every check in section 6: a broken transfer or an
+  FXB made for another op table must never stop it.
+- **Op table:** the RP2040 firmware owns its own table. The GUI reads it through the ESP32 (`hal/meta/fx/ops` with
+  the uid of the RP2040 device; the ESP32 asks the RP2040 with `OPS_GET`).
+- **No storage of its own:** after a power cycle the RP2040 runs a built-in default effect (a rainbow) and reports
+  "no effect loaded"; the ESP32 then sends the stored FXB again. The RP2040 flash is only written by a firmware
+  update.
+- **Firmware update in the field:** the ESP32 flashes the RP2040 over SWD (SWDIO, SWCLK and RUN wired to ESP32
+  pins), so a new RP2040 firmware can be sent over WiFi and the RP2040 can never lock itself out.
+- **Brightness cap:** one strand of 100 LEDs at full white is ~6 A, the tree runs on three 5 V 6.5 A supplies. The
+  first version caps the brightness in software, as the original controller does, with a built-in safe cap from the
+  boot. A dynamic limit (estimated current per supply, current sensors) can come later
+  ([FX_LINK_PROTOCOL.md](FX_LINK_PROTOCOL.md) 5.5).
+- **Run guard:** as 5.7; when it trips the RP2040 falls back to the default effect at low brightness instead of
+  going dark (a tree that is dark looks broken), and reports it in the status.
+
 ## 10. Open questions
 
 - A float group for chips with an FPU (ESP32, S3): useful for smooth easing, but the effects would then differ
@@ -341,6 +405,9 @@ array with `lenMul` 1.
   save time, e.g. to skip the work for dark pixels?
 - Segments (several effects on parts of one strip, as WS2812FX has): one program per segment with its own `I` / `N`
   offset, or left out?
+- RP2040: if one core is too slow, split the channels between the cores (0–7 / 8–15). Each core writes its own byte
+  of every 16-bit bitplane word, so the bit rotation needs no lock either. Arrays with `lenMul` 1 are then shared,
+  which is fine as long as an effect only touches its own channel's part.
 - Should `frame` run more often than the strip is shown (fixed time step physics), or is `DT` enough?
 - Can the step layout, the loader skeleton and the JS verifier be one shared library with FPB, with only the op
   tables different?

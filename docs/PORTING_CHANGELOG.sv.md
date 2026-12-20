@@ -39,6 +39,43 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-19
+
+### Tillagt
+
+- [FX_LINK_PROTOCOL.md](FX_LINK_PROTOCOL.md) (utkast, inget byggt): länken från ESP32 (DALHAL) till en RP2040 som
+  driver 16 LED-slingor parallellt (en flaggstångsjulgran). UART på 2 Mbaud, COBS-ramar med CRC-16, fråga/svar med
+  säkra omsändningar, FXB-laddning i bitar, parametrar, inställningar (ljusstyrka, fps, strömgräns), status och
+  uppdatering av RP2040:s firmware via SWD från ESP32.
+  Strömgräns (5.5): första versionen är ett fast tak för ljusstyrkan i mjukvaran (`maxBrightness`, ett inbyggt tak
+  från start), som originalstyrningen har; uppskattad ström per nätaggregat med valfria strömsensorer beskrivs som
+  ett senare steg.
+- Själva RP2040-firmwaren är påbörjad i ett eget repo (pico-pio-multichannel-addressable-led): inbyggd regnbåge
+  med fast tak, renderloopen på core1 och länkmeddelandena utan FX VM. Den bygger; effektkärnan, bitrotationen och
+  ramningen klarar ett PC-test; inte körd på hårdvara ännu.
+- `FX_RP2040`-device ([FX_RP2040.md](FX_RP2040.md)): ESP32-sidan av FX-länken. Den skickar inställningarna
+  (ljusstyrka, `maxbrightness`, fps, på/av) och effektparametrarna (per namn `#param/<namn>/<värde>` eller per index
+  `#param[i]`), läser status varje sekund, gör en full synk när länken kommer upp eller RP2040 startar om, och
+  återställer RP2040 via RUN när länken förblir nere. pc_sim har en modell av RP2040-firmwaren (`#simreboot`,
+  `#simunplug`, `#simplug`); testat där: hämtning av parametrar, det hårda taket 55 som RP2040 sätter, omsändning
+  efter omstart, länk ner/upp, hård återställning. Inte byggd för firmware ännu. Ramningen ligger i
+  `Drivers/FX_Link` (samma kod som `link_frame.c` i RP2040-firmwaren).
+
+### Fixat
+
+- API: `dev#fn[3]` (en bracket-funktion på en device, t.ex. `hal/write/value/tree#param[2]/100`) svarade
+  `UnsupportedCommand`: hakparentesen letades bara i device-delen, efter att `#fn[3]` redan klippts bort. Den letas
+  nu i funktionen när det finns en. `arr[3]` fungerar som förut.
+
+### Ändrat
+
+- [FX_VM_SPEC.md](FX_VM_SPEC.md): kanaler. Nya runtime-slots `C` och `NC` (de fasta slotsen är nu 0..10,
+  utgångarna `R G B W` 7..10), pixelpasset körs per kanal, arrayer och `prev` indexeras `C × N + I`. Ett avsnitt om
+  RP2040 (core1 renderar och gör bitrotationen, core0 sköter länken, strömgräns, standardeffekt) och ett
+  regnbågsexempel för granen.
+
+---
+
 ## 2026-12-12
 
 ### Fixat
@@ -70,6 +107,14 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   - statusen är retained;
   - en publicerad `homeassistant/status online` ger status och värde igen direkt;
   - en planterad spök-config raderas med sin status-topic, och `_fb`-sensorn för en switch blir kvar.
+
+### Bygge
+
+- ESP-IDF: `src/DALHAL/Devices` och `src/DALHAL/Drivers` globbas som hela mappar i
+  `targets/esp-idf/components/dalhal/CMakeLists.txt` (mappar som inte byggs står i `DALHAL_EXCLUDE_DIRS`, nu
+  `Devices/API`), så en ny device-mapp ger inte längre "undefined reference ... RegistryDefine". Nya eller borttagna
+  `.cpp`-filer hanteras som förut av `tools/idf_srcwatch.py`. `CONFIGURE_DEPENDS` provades och togs bort igen: den
+  fick "Clean" i VS Code att köra ett bygge.
 
 ---
 

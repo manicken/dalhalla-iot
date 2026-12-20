@@ -118,15 +118,17 @@ namespace DALHAL {
         } else {
             cmdIsPresent = false;
         }
-        const char* startBracket = zcUid.FindChar('[');
-        const char* endBracket = zcUid.FindChar(']');
+        // the bracket is on the function when there is one ("dev#fn[3]"), else on the device ("arr[3]")
+        ZeroCopyString& zcBracketOwner = cmdIsPresent ? zcCmd : zcUid;
+        const char* startBracket = zcBracketOwner.FindChar('[');
+        const char* endBracket = zcBracketOwner.FindChar(']');
         if (startBracket != nullptr) { // do not really care if end bracket is found or not actually we only need the first to make the split
-            zcBracketParameter = zcUid.SplitOffTail(startBracket);
+            zcBracketParameter = zcBracketOwner.SplitOffTail(startBracket);
             if (endBracket != nullptr) {
                 zcBracketParameter.end = endBracket;
             }
             zcBracketParameter.Trim();
-            zcUid.Trim();
+            zcBracketOwner.Trim();
             isBracketOp = true;
         } else {
             isBracketOp = false;

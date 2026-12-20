@@ -39,6 +39,43 @@ This file lists what has been done, one chapter per day, newest first.
 
 ---
 
+## 2026-12-19
+
+### Added
+
+- [FX_LINK_PROTOCOL.md](FX_LINK_PROTOCOL.md) (draft, nothing built): the link from the ESP32 (DALHAL) to an RP2040
+  that drives 16 LED strands in parallel (a flagpole Christmas tree). UART at 2 Mbaud, COBS frames with CRC-16,
+  request/answer with safe repeats, FXB loading in chunks, params, settings (brightness, fps, current limit),
+  status, and the RP2040 firmware update over SWD from the ESP32.
+  Power limit (5.5): the first version is a fixed brightness cap in software (`maxBrightness`, a built-in cap from
+  the boot), as the original controller has; an estimated current per supply with optional current sensors is
+  described as a later step.
+- The RP2040 firmware itself is started in its own repo (pico-pio-multichannel-addressable-led): the built-in
+  rainbow with the fixed cap, the render loop on core1 and the link messages without the FX VM. It builds; the
+  effect core, the bit rotation and the framing pass a PC test; not run on hardware yet.
+- `FX_RP2040` device ([FX_RP2040.md](FX_RP2040.md)): the ESP32 side of the FX link. It sends the settings
+  (brightness, `maxbrightness`, fps, on) and the effect params (by name `#param/<name>/<value>` or by index
+  `#param[i]`), reads the status once a second, does a full sync after the link comes up or the RP2040 reboots, and
+  resets the RP2040 through RUN when the link stays down. pc_sim has a model of the RP2040 firmware
+  (`#simreboot`, `#simunplug`, `#simplug`); tested there: param discovery, the hard cap of 55 applied by the RP2040,
+  the resend after a reboot, link down/up, the hard reset. Not built for the firmware yet. The framing is in
+  `Drivers/FX_Link` (the same code as `link_frame.c` of the RP2040 firmware).
+
+### Fixed
+
+- API: `dev#fn[3]` (a bracket function of a device, e.g. `hal/write/value/tree#param[2]/100`) answered
+  `UnsupportedCommand`: the bracket was only looked for in the device part, after `#fn[3]` had been split off. It is
+  now looked for in the function when there is one. `arr[3]` is unchanged.
+
+### Changed
+
+- [FX_VM_SPEC.md](FX_VM_SPEC.md): channels. New runtime slots `C` and `NC` (the fixed slots are now 0..10, the
+  outputs `R G B W` 7..10), the pixel pass runs per channel, arrays and `prev` are indexed `C × N + I`. A section on
+  the RP2040 target (core1 renders and does the bit rotation, core0 runs the link, current limit, default effect)
+  and a tree rainbow example.
+
+---
+
 ## 2026-12-12
 
 ### Fixed
@@ -70,6 +107,14 @@ This file lists what has been done, one chapter per day, newest first.
   - the status is retained;
   - a published `homeassistant/status online` gives status and state again at once;
   - a planted ghost config is removed with its status topic, and the `_fb` sensor of a switch stays.
+
+### Build
+
+- ESP-IDF: `src/DALHAL/Devices` and `src/DALHAL/Drivers` are globbed as whole folders in
+  `targets/esp-idf/components/dalhal/CMakeLists.txt` (folders not built go in `DALHAL_EXCLUDE_DIRS`, now
+  `Devices/API`), so a new device folder no longer gives "undefined reference ... RegistryDefine". New or removed
+  `.cpp` files are still handled by `tools/idf_srcwatch.py`. `CONFIGURE_DEPENDS` was tried and taken out again: it
+  made "Clean" in VS Code run a build.
 
 ---
 
