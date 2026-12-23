@@ -7,10 +7,15 @@ Import("env")
 import os
 import subprocess
 import sys
-from SCons.Script import COMMAND_LINE_TARGETS
+from SCons.Script import ARGUMENTS, COMMAND_LINE_TARGETS
 
 project = os.path.join(env.subst("$PROJECT_DIR"), env.GetProjectOption("custom_subproject"))
 target_env = env.GetProjectOption("custom_subproject_env")
+
+# Clean / Full Clean: PlatformIO does not pass "clean" as a target, it runs SCons with --clean (+ FULLCLEAN=1),
+# so COMMAND_LINE_TARGETS is empty then; env.GetOption("clean") is the only reliable test.
+is_clean = bool(env.GetOption("clean"))
+full_clean = is_clean and ARGUMENTS.get("FULLCLEAN", "0") == "1"
 
 cmd = [env.subst("$PYTHONEXE"), "-m", "platformio", "run", "-d", project, "-e", target_env]
 
@@ -31,12 +36,14 @@ if set(["__idedata", "idedata"]) & set(COMMAND_LINE_TARGETS):
         sys.stdout.write(f.read() + "\n")
     env.Exit(0)
 
+if is_clean:
+    cmd += ["-t", "fullclean" if full_clean else "clean"]
 for t in COMMAND_LINE_TARGETS:
-    if t in ("upload", "clean", "size"):
+    if t in ("upload", "size"):
         cmd += ["-t", t]
 # UPLOAD_PORT: --upload-port (the port chosen in the VS Code status bar) or upload_port of the env
 upload_port = env.subst("$UPLOAD_PORT") or env.GetProjectOption("upload_port", "")
-if "upload" in COMMAND_LINE_TARGETS:
+if "upload" in COMMAND_LINE_TARGETS and not is_clean:
     if not upload_port:
         # without a port PlatformIO autodetects a serial port and flashes whatever board is plugged in there
         sys.stderr.write("subproject: no upload port for [env:%s] (choose one in the status bar or set upload_port,"
@@ -45,7 +52,7 @@ if "upload" in COMMAND_LINE_TARGETS:
     cmd += ["--upload-port", upload_port]
 # OTA (an IP as port): is it the right device (its build env = this env)? Asked before anything is built, for an
 # upload and for a plain build with an IP in upload_port (dalhal_target_check.py; offline = a warning only)
-if upload_port and "clean" not in COMMAND_LINE_TARGETS:
+if upload_port and not is_clean:
     sys.path.insert(0, os.path.join(env.subst("$PROJECT_DIR"), "tools"))
     import dalhal_target_check
     ok, msg = dalhal_target_check.check(upload_port, target_env,

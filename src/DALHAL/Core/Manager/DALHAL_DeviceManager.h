@@ -51,6 +51,8 @@
 //#define DALHAL_CONFIG_JSON_FILE            F(DALHAL_ROOT_URL "/cfg.json")
 
 namespace DALHAL {
+    namespace JsonSchema { struct SchemaStringUID_Path; } // forward declaration
+
     class DeviceManager {
     public:
         static void begin();
@@ -78,6 +80,9 @@ namespace DALHAL {
 
         // Device operations
         static DeviceFindResult findDevice(UIDPath& path, Device*& outDevice);
+        /** resolve a UID_Path field value: the device, or nullptr (logged) when it is missing or of a type
+            the field does not accept (field.refTypes); who = the type of the device that asks (for the log) */
+        static Device* FindRef(const char* path, const JsonSchema::SchemaStringUID_Path& field, const char* who);
         /** get the device event struct if the source device supports events, otherwise it returns nullptr, 
          * a special note the consumer MUST delete the DeviceEvent when done with it i.e using delete eventDevice
          */

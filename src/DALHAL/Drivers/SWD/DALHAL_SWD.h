@@ -163,9 +163,13 @@ namespace SWD {
         void ClearErrors();
         /** the last failure, for the log ("AP write TAR: FAULT") */
         const char* LastError() const { return lastError; }
+        /** the clock cycles of the port, and the WAIT answers (each one is a transfer done again) */
+        uint32_t Cycles() const { return port.Cycles(); }
+        uint32_t Waits() const { return waits; }
 
     private:
         Port& port;
+        uint32_t waits = 0;
         uint32_t select = 0xFFFFFFFF; // the SELECT register as written last (unknown after a connect)
         const char* lastError = "";
         Ack xfer(bool ap, bool read, uint8_t addr, uint32_t& data, const char* what);

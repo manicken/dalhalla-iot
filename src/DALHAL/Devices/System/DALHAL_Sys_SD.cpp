@@ -52,7 +52,12 @@ namespace DALHAL {
             constexpr JsonObjectSchema Root = {"SD_SDMMC", fields, nullptr, nullptr, EmptyPolicy::Warn, UnknownFieldPolicy::Warn};
         }
         namespace Sys_SD_SPI {
-            constexpr SchemaStringUID_Path spiField = {"spi", FieldPolicy::Required, Gui::Dropdown, "SPI"};
+#if defined(DALHAL_BACKEND_ESPIDF)
+            constexpr const Registry::DefineBase* spiTypes[] = { &DALHAL::Sys_SPI::RegistryDefine, nullptr };
+#else
+            constexpr const Registry::DefineBase* const* spiTypes = nullptr; // SD_SPI is registered with ESP-IDF only
+#endif
+            constexpr SchemaStringUID_Path spiField = {"spi", FieldPolicy::Required, Gui::Dropdown, spiTypes};
             constexpr SchemaHardwarePin csField = {"cs", FieldPolicy::Required, GPIO_manager::PinFunc::OUT};
             constexpr SchemaUInt khzField = {"khz", FieldPolicy::Optional, (uint32_t)400, (uint32_t)40000, (uint32_t)20000};
             constexpr const SchemaTypeBase* fields[] = {

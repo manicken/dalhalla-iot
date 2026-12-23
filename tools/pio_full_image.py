@@ -68,10 +68,14 @@ if set(["__idedata", "idedata"]) & set(COMMAND_LINE_TARGETS):
         sys.stdout.write(f.read() + "\n")
     env.Exit(0)
 
-if "clean" in COMMAND_LINE_TARGETS:
+# Clean / Full Clean: PlatformIO does not pass "clean" as a target, it runs SCons with --clean (+ FULLCLEAN=1),
+# so COMMAND_LINE_TARGETS is empty then; env.GetOption("clean") is the only reliable test.
+if env.GetOption("clean"):
+    from SCons.Script import ARGUMENTS
+    clean_t = "fullclean" if ARGUMENTS.get("FULLCLEAN", "0") == "1" else "clean"
     rc = 0
     for p in projects.values():
-        rc = pio(p, "-t", "clean") or rc
+        rc = pio(p, "-t", clean_t) or rc
     env.Exit(rc)
 
 

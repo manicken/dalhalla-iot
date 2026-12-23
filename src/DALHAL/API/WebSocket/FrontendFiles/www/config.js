@@ -171,7 +171,7 @@
       case 'Bool': return false;
       case 'UInt': case 'Int': case 'Float': case 'Number': return f.minValue || 0;
       case 'HardwarePin': return null; // must be chosen
-      case 'StringUID_Path': return f.refType ? (refPaths(f)[0] || '') : ''; // the first item of that type (often the only one)
+      case 'StringUID_Path': return refTypesOf(f) ? (refPaths(f)[0] || '') : ''; // the first item of that type (often the only one)
       case 'StringAnyOfByFuncConstrained': return (f.allowedValues || [''])[0];
       case 'StringListAnyOfArrayConstrained': return [(f.allowedValues || [''])[0]];
       case 'StringHexBytes': return Array(f.byteCount || 1).fill('00').join(':');
@@ -270,7 +270,15 @@
     return out;
   }
 
-  /** uid path -> type of every item with a uid (for references with a refType, e.g. a SPI bus) */
+  // ── references with refTypes (firmware: the registry types a UID_Path may point to; absent = any item) ──
+  /** the accepted type names of a reference field, null = any item */
+  const refTypesOf = (f) => (Array.isArray(f.refTypes) && f.refTypes.length ? f.refTypes : null);
+  /** true when an item of type t may be referenced by f */
+  const refTypeOk = (f, t) => { const l = refTypesOf(f); return !l || l.some((x) => x.toUpperCase() === String(t || '').toUpperCase()); };
+  /** the accepted types for messages, e.g. "SPI" or "SPI or SD_SPI" ('' = any item) */
+  const refLabel = (f) => { const l = refTypesOf(f); return l ? l.join(' or ') : ''; };
+
+  /** uid path -> type of every item with a uid (for references with refTypes, e.g. a SPI bus) */
   function uidTypes() {
     const map = new Map();
     walk(cfg, { kind: 'reg', regPath: ROOT_REG }, [], (item, arr, ctx, parents) => {
@@ -279,8 +287,8 @@
     });
     return map;
   }
-  /** the uid paths of the items of this type (all when no type) */
-  const pathsOfType = (type) => [...uidTypes()].filter(([, t]) => !type || t.toUpperCase() === type.toUpperCase()).map(([p]) => p);
+  /** the uid paths of the items a reference field accepts (all when it has no refTypes) */
+  const pathsOfRef = (f) => [...uidTypes()].filter(([, t]) => refTypeOk(f, t)).map(([p]) => p);
 
   // ── references into /sys/cfg.json (refFile "sys"): a node of /hal/cfg.json that uses a shared bus of the system ──
   /** the system file as it is in the editor (System tab), null when it is not loaded */
@@ -291,12 +299,12 @@
     if (d) d.S.walk(d.cfg, (item, def, path) => { if (item.disabled !== true && typeof item.uid === 'string' && item.uid) map.set(path, item); });
     return map;
   }
-  /** the uid paths a reference may point to: items of refType in its file (refFile "sys": the System tab) */
+  /** the uid paths a reference may point to: items of its refTypes in its file (refFile "sys": the System tab) */
   function refPaths(f) {
-    if (f.refFile !== 'sys') return pathsOfType(f.refType);
+    if (f.refFile !== 'sys') return pathsOfRef(f);
     const out = [];
     for (const [p, item] of itemsOfDoc(sysDoc())) {
-      if (!f.refType || String(item.type || '').toUpperCase() === f.refType.toUpperCase()) out.push(p);
+      if (refTypeOk(f, item.type)) out.push(p);
     }
     return out;
   }
@@ -539,19 +547,19 @@
       case 'StringUID_Path':
         if (typeof v !== 'string') return ['must be a text', 'err'];
         // empty: a required one, or a reference that is there in its mode (e.g. "sys" of an I2C node)
-        if (!v && (f.required || f.refType)) return [f.refType ? `choose a ${f.refType}` : 'required', 'err'];
+        if (!v && (f.required || refTypesOf(f))) return [refTypesOf(f) ? `choose a ${refLabel(f)}` : 'required', 'err'];
         if (v && f.refFile === 'sys') { // a bus of /sys/cfg.json (System tab), as it is in the editor
           const d = sysDoc();
           if (!d) return ['the system config (/sys/cfg.json) is not loaded, this can not be checked', 'warn'];
           const it = itemsOfDoc(d).get(v);
-          if (!it) return [`"${v}" is not an item of /sys/cfg.json (System tab), it must be a ${f.refType || 'item'} there`, 'err'];
-          if (f.refType && String(it.type || '').toUpperCase() !== f.refType.toUpperCase()) return [`"${v}" in /sys/cfg.json is a ${it.type}, it must be a ${f.refType}`, 'err'];
+          if (!it) return [`"${v}" is not an item of /sys/cfg.json (System tab), it must be a ${refLabel(f) || 'item'} there`, 'err'];
+          if (!refTypeOk(f, it.type)) return [`"${v}" in /sys/cfg.json is a ${it.type}, it must be a ${refLabel(f)}`, 'err'];
           return null;
         }
-        if (v && f.refType && ctx && ctx.uidTypes) { // must be an item of that type (the firmware checks it when it creates the item)
+        if (v && refTypesOf(f) && ctx && ctx.uidTypes) { // must be an item of that type (the firmware checks it when it creates the item)
           const t = ctx.uidTypes.get(v.split('#')[0]);
-          if (t === undefined) return [`"${v}" is not a uid in this config, it must be a ${f.refType}`, 'err'];
-          if (t.toUpperCase() !== f.refType.toUpperCase()) return [`"${v}" is a ${t || 'item'}, it must be a ${f.refType}`, 'err'];
+          if (t === undefined) return [`"${v}" is not a uid in this config, it must be a ${refLabel(f)}`, 'err'];
+          if (!refTypeOk(f, t)) return [`"${v}" is a ${t || 'item'}, it must be a ${refLabel(f)}`, 'err'];
           return null;
         }
         if (v && ctx && ctx.uidPaths && !ctx.uidPaths.has(v.split('#')[0])) return [`"${v}" is not a uid in this config`, 'warn'];
@@ -1048,7 +1056,7 @@
     if (f.type === 'StringSizeConstrained') parts.push(f.minLength === f.maxLength ? `${f.minLength} characters` : `${f.minLength || 0}–${f.maxLength || '∞'} characters`);
     if (f.type === 'StringHexBytes') parts.push(`${f.byteCount || 1} hex byte${f.byteCount > 1 ? 's, e.g. ' + Array(f.byteCount).fill('00').join(':') : ', e.g. 3C'}`);
     if (f.type === 'StringUID') parts.push(`max ${UID_MAX} characters`);
-    if (f.type === 'StringUID_Path') parts.push(f.refFile === 'sys' ? `a ${f.refType || ''} bus of /sys/cfg.json (System tab)` : f.refType ? `the uid of a ${f.refType} item in this config` : 'uid or uid:uid:… of a device in this config');
+    if (f.type === 'StringUID_Path') parts.push(f.refFile === 'sys' ? `a ${refLabel(f)} bus of /sys/cfg.json (System tab)` : refTypesOf(f) ? `the uid of a ${refLabel(f)} item in this config` : 'uid or uid:uid:… of a device in this config');
     if (f.type === 'HardwarePin') parts.push(`GPIO, needs ${f.mode || '-'} · a negative number disables the pin use`);
     if (f.default !== undefined && f.default !== null && f.default !== '' && !f.required) parts.push(`default ${JSON.stringify(f.default)}`);
     return parts.join(' · ');
@@ -1100,10 +1108,10 @@
       input = boxes.length ? boxes[0].cb : newEl('span');
       row.append(newEl('div', { cls: 'fr-line' }, ...boxes.map((b) => newEl('label', { cls: 'fr-check' }, b.cb, newEl('span', { text: b.a }))), clearButton(obj, f, () => { boxes.forEach((b) => { b.cb.checked = false; }); })));
     } else if (f.type === 'StringUID_Path' && (f.gui || []).includes('Dropdown')) {
-      // a reference chosen from the items of its type (refType), e.g. the SPI bus of the W5500
+      // a reference chosen from the items of its types (refTypes), e.g. the SPI bus of the W5500
       input = newEl('select');
       const opts = refPaths(f);
-      const what = f.refType || 'item';
+      const what = refLabel(f) || 'item';
       const none = f.refFile === 'sys' ? `— no ${what} in /sys/cfg.json (System tab), add one there —` : `— no ${what} in this config, add one first —`;
       input.append(newEl('option', { value: '', text: opts.length ? (f.required ? `— choose a ${what} —` : '(not set)') : none }));
       for (const p of opts) input.append(newEl('option', { value: p, text: p }));
@@ -1132,8 +1140,8 @@
       input = newEl('input', { type: secret ? 'password' : 'text', spellcheck: 'false', autocomplete: secret ? 'new-password' : 'off' });
       if (f.type === 'StringUID') input.maxLength = UID_MAX;
       if (f.type === 'StringSizeConstrained' && f.maxLength) input.maxLength = f.maxLength;
-      if (f.type === 'StringUID_Path' && !f.refType) input.setAttribute('list', 'cfg-uidpaths');
-      if (f.type === 'StringUID_Path' && f.refType) { // autocomplete with the items of that type only
+      if (f.type === 'StringUID_Path' && !refTypesOf(f)) input.setAttribute('list', 'cfg-uidpaths');
+      if (f.type === 'StringUID_Path' && refTypesOf(f)) { // autocomplete with the items of that type only
         const dl = newEl('datalist', { id: `cfg-ref-${f.name}-${Math.random().toString(36).slice(2, 8)}` });
         for (const p of refPaths(f)) dl.append(newEl('option', { value: p }));
         row.append(dl);

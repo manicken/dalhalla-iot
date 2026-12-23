@@ -38,6 +38,8 @@
 
 namespace DALHAL {
 
+    namespace Registry { struct DefineBase; } // forward declaration (DALHAL_Registry.h)
+
     namespace JsonSchema {
 
         struct SchemaStringUID_Path : SchemaString {
@@ -50,19 +52,28 @@ namespace DALHAL {
             static const char* GetJavaScriptValidator();
 
         public:
-            /** the item type the path must point to ("SPI"), nullptr: any item; the editor offers only those
-                (autocomplete, or a list with Gui::Dropdown), the item that uses it checks it when it is created */
-            const char* refType = nullptr;
+            /** the item types the path may point to: a nullptr terminated list of registry defines, e.g.
+                  constexpr const Registry::DefineBase* spiTypes[] = { &Sys_SPI::RegistryDefine, nullptr };
+                nullptr = any item. The list must have at least one type (an empty list is a schema error): put the
+                field and its list under the same #if as the target type. The editor offers only those (autocomplete,
+                or a list with Gui::Dropdown); exported as "refTypes" (the type names); the item that uses it checks
+                it when it resolves the path (DeviceManager::FindRef) */
+            const Registry::DefineBase* const* refTypes = nullptr;
             /** the file the referenced item is in: nullptr the same file, "sys" /sys/cfg.json (a shared bus of the
                 system config used by a node of /hal/cfg.json); exported as "refFile" for the editor */
             const char* refFile = nullptr;
 
             constexpr SchemaStringUID_Path(const char* name, FieldPolicy policy)
                 : SchemaString(name, FieldType::StringUID_Path, policy, nullptr) {}
-            constexpr SchemaStringUID_Path(const char* name, FieldPolicy policy, FieldGuiFlagsType guiFlags, const char* refType)
-                : SchemaString(name, FieldType::StringUID_Path, policy, guiFlags, nullptr), refType(refType) {}
-            constexpr SchemaStringUID_Path(const char* name, FieldPolicy policy, FieldGuiFlagsType guiFlags, const char* refType, const char* refFile)
-                : SchemaString(name, FieldType::StringUID_Path, policy, guiFlags, nullptr), refType(refType), refFile(refFile) {}
+            constexpr SchemaStringUID_Path(const char* name, FieldPolicy policy, FieldGuiFlagsType guiFlags, const Registry::DefineBase* const* refTypes)
+                : SchemaString(name, FieldType::StringUID_Path, policy, guiFlags, nullptr), refTypes(refTypes) {}
+            constexpr SchemaStringUID_Path(const char* name, FieldPolicy policy, FieldGuiFlagsType guiFlags, const Registry::DefineBase* const* refTypes, const char* refFile)
+                : SchemaString(name, FieldType::StringUID_Path, policy, guiFlags, nullptr), refTypes(refTypes), refFile(refFile) {}
+
+            /** the type name of a registry define (its JSON schema root), nullptr when it has none */
+            static const char* TypeName(const Registry::DefineBase* define);
+            /** true when an item of this registry define may be referenced (always when refTypes is nullptr) */
+            bool Accepts(const Registry::DefineBase* define) const;
                 
         };
 

@@ -155,7 +155,11 @@ namespace DALHAL {
         StreamCallback _cb;
         CommandCallback cmdCb;
 
-        char _buf[DALHAL_API_STREAMWRITER_BUFFER_SIZE];
+        static constexpr size_t BUF_SIZE = DALHAL_API_STREAMWRITER_BUFFER_SIZE;
+        // _raw[0] is a spare byte in front of the buffer: a StreamCallback may write buf[-1] (the request id prefix
+        // of a WebSocket data frame, DALHAL_CommandExecutor.cpp) without a copy
+        char _raw[1 + BUF_SIZE];
+        char* const _buf = _raw + 1;
         size_t _pos;
 
         

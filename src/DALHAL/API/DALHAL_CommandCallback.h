@@ -30,8 +30,9 @@ namespace DALHAL {
     struct ZeroCopyString; // forward declaration
 
     enum class CmdCbType {
-        Control,
-        Data
+        Control, // a JSON object (or plain text) as one text frame
+        Data     // a piece of a chunked answer, only sent by BlockStreamer: response.start[-1] is a spare byte that
+                 // may be overwritten (the request id prefix of the WebSocket API, DALHAL_CommandExecutor.cpp)
     };
 
     using CommandCallback = std::function<bool(const ZeroCopyString& response, CmdCbType type)>;

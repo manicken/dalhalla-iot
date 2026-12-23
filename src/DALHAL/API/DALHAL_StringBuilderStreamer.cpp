@@ -58,7 +58,7 @@ namespace DALHAL {
 
         while (true)
         {
-            size_t remaining = sizeof(_buf) - _pos;
+            size_t remaining = BUF_SIZE - _pos;
 
             if (remaining == 0)
             {
@@ -81,7 +81,7 @@ namespace DALHAL {
             }
 
             // real "impossible to ever fit"
-            if ((size_t)n > sizeof(_buf))
+            if ((size_t)n > BUF_SIZE)
             {
                 va_end(args);
                 GlobalLogger.Error(F("SBS formatted message too large"));
@@ -106,7 +106,7 @@ namespace DALHAL {
     void StringBuilderStreamer::write(const char* data, size_t len) {
         while (len > 0) {
 
-            size_t space = sizeof(_buf) - _pos;
+            size_t space = BUF_SIZE - _pos;
             if (space == 0) flush();
 
             size_t toCopy = (len < space) ? len : space;
@@ -123,12 +123,12 @@ namespace DALHAL {
     void StringBuilderStreamer::write_char(char c) {
         if (c == '\0') return;
 
-        if (_pos >= sizeof(_buf)) flush();
+        if (_pos >= BUF_SIZE) flush();
         _buf[_pos++] = c;
     }
     void StringBuilderStreamer::write_2chars(char a, char b)
     {
-        if (_pos + 2 >= sizeof(_buf)) flush();
+        if (_pos + 2 >= BUF_SIZE) flush();
         _buf[_pos++] = a;
         _buf[_pos++] = b;
     }

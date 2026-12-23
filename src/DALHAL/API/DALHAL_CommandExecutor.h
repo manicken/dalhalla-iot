@@ -47,6 +47,13 @@ namespace DALHAL {
         CommandCallback cb;
     };
 
+    /** the answer of a command that goes on after the command returned (CommandExecutor::Detach) */
+    struct AsyncReply {
+        CommandCallback cb;   // sends to the client that asked, with the request id of the command
+        uint8_t id = 0;       // 0 = none
+        bool Active() const { return id != 0; }
+    };
+
     struct CommandNode {
         using FlagsType = uint8_t;
         struct Flags {
@@ -114,6 +121,23 @@ namespace DALHAL {
          * as that would be useful when passing it to other parsing functions
          */
         static bool execute(ZeroCopyString& zcStr, CommandCallback cb);
+
+        /**
+         * runs the queued WebSocket commands (g_pending). Every command gets a request id 1..255 (docs/API.md, request ids):
+         * {"type":"cmd","id":n} first, then its answers (text frames with "id":n, binary frames with the prefix byte n),
+         * then {"type":"done","id":n}. All ids busy: {"type":"cmd","id":0,"error":"busy","cmd":...}.
+         */
+        static void ProcessPending();
+
+        /**
+         * inside a command run by ProcessPending: the answer goes on later (e.g. after an answer of another chip);
+         * the id stays reserved until Release. False outside ProcessPending (serial commands, nested calls).
+         */
+        static bool Detach(AsyncReply& out);
+        /** the asynchronous answer is done: {"type":"done"} and the id is free again (also when the client is gone) */
+        static void Release(AsyncReply& reply);
+        /** cb with every frame marked with the request id (0 = no command, e.g. the log blocks of the PC build) */
+        static CommandCallback WithRequestId(const CommandCallback& raw, uint8_t id);
 
         struct ReadWriteCmdParameters {
             bool isHelpRequest;

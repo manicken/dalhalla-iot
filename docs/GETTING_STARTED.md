@@ -47,6 +47,7 @@ simulation.
 | **Config** | `/hal/cfg.json` as a device tree with a form for each item, made from the schema of the running firmware: field help, ranges, pin pickers that only offer suitable pins, live validation. *Save* writes the file and loads it without a restart |
 | **System** | `/sys/cfg.json` (SD card, SPI buses, W5500, boot display) with the same editor; applied by save + restart |
 | **Scripts** | the script files and `list.txt`, an editor that checks a script on the device before it is saved |
+| **Extensions** | the GUI extensions in `/api/ext`: install from a zip, turn off/on, download, remove ([EXTENSIONS.md](EXTENSIONS.md)) |
 | **Import/Export** | the whole setup (`cfg.json` and the scripts) as one zip. Passwords and API keys are left out of an export; an import keeps the ones already on the device |
 | **System Info** | build, chip, partitions, heap, uptime, LittleFS; the update button |
 | extensions | tabs that GUI extensions add, e.g. a REGO600 heat pump panel ([EXTENSIONS.md](EXTENSIONS.md)) |

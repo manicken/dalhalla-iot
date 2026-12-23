@@ -24,7 +24,9 @@
 /*
   pc_sim only: a model of the RP2040 firmware (pico-pio-multichannel-addressable-led, link.c) on the other end of
   the FX link, so FX_RP2040 is tested without hardware. The same answers as the firmware: the built-in rainbow
-  with its 5 params, the brightness cap (hard maximum 55), STATUS, the repeat of a lost answer.
+  with its 5 params, the brightness cap (hard maximum 55), STATUS, the repeat of a lost answer, and the FX VM
+  with the same loader and ops as the firmware (src/DALHAL/FX, a copy of fxvm.c): FX_BEGIN/DATA/END/DEFAULT,
+  OPS_GET; a loaded program is rendered at fps into a frame buffer (frameUsAvg is the real render time).
 */
 
 #pragma once
@@ -35,6 +37,8 @@
 
 #include <cstddef>
 #include <cstdint>
+
+#include <DALHAL/FX/fxvm.h>
 
 namespace DALHAL {
 
@@ -47,7 +51,8 @@ namespace DALHAL {
         void Receive(const uint8_t* data, size_t len);
         /** bytes to the ESP32 side */
         size_t Read(uint8_t* buf, size_t len);
-        void Loop() {}
+        void Loop();
+        ~FX_RP2040_Sim();
 
         void Reboot();
         void SetConnected(bool c) { connected = c; }
@@ -56,6 +61,8 @@ namespace DALHAL {
         static constexpr int PARAMS = 5;
         static constexpr uint8_t HARD_MAX = 55;
         static constexpr size_t OUT_SIZE = 4096;
+        static constexpr int CHANNELS = 16, LEDS = 100;
+        static constexpr uint32_t FXB_MAX = 16384, MAX_ALLOC = 48 * 1024;
 
         bool connected = true;
         Drivers::FX_Link::FrameReceiver rx;
@@ -70,6 +77,19 @@ namespace DALHAL {
         uint32_t bootMs = 0;
         uint8_t brightness = 255, maxBrightness = 32, fps = 50, flags = 1, settingsSet = 0;
         int32_t params[PARAMS];
+
+        // the FX VM (fxvm.h)
+        fxvm_loader_t loader;
+        bool xferActive = false;
+        uint32_t xferSize = 0, xferCrc = 0, xferNext = 0;
+        fxvm_prog_t* prog = nullptr;
+        uint8_t effectLoaded = 0;
+        uint32_t effectCrc = 0;
+        uint8_t* rgb = nullptr;        // CHANNELS * LEDS * 3, two buffers (the prev op)
+        int cur = 0;
+        uint32_t startMs = 0, lastFrameMs = 0;
+        uint16_t frameUsAvg = 0, frameUsMax = 0;
+        uint8_t lastErr[4] = {};
 
         void handle(uint8_t type, uint8_t seq, const uint8_t* p, int n);
         void answer(uint8_t type, uint8_t seq, const Drivers::FX_Link::Writer& w);

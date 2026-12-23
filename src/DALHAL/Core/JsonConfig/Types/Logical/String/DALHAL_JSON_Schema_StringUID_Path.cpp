@@ -24,6 +24,8 @@
 #include "DALHAL_JSON_Schema_StringUID_Path.h"
 
 #include <DALHAL/Core/JsonConfig/Types/Base/DALHAL_JSON_Schema_ValidatorResult.h>
+#include <DALHAL/Core/Types/DALHAL_Registry.h>
+#include <DALHAL/Core/JsonConfig/Types/Root/DALHAL_JSON_Schema_JsonObjectSchema.h>
 
 namespace DALHAL {
 
@@ -39,8 +41,33 @@ namespace DALHAL {
         };
         //volatile const void* keep_SchemaStringUID_Path = &DALHAL::JsonSchema::SchemaStringUID_Path::RegistryDefine;
 
+        const char* SchemaStringUID_Path::TypeName(const Registry::DefineBase* define) {
+            if (define == nullptr || define->jsonSchema == nullptr) return nullptr;
+            return define->jsonSchema->typeName;
+        }
+
+        bool SchemaStringUID_Path::Accepts(const Registry::DefineBase* define) const {
+            if (refTypes == nullptr) return true;
+            for (const Registry::DefineBase* const* t = refTypes; *t != nullptr; t++) if (*t == define) return true;
+            return false;
+        }
+
         void SchemaStringUID_Path::ValidateSchema(const SchemaTypeBase& fieldSchema, const char* sourceObjTypeName, bool& anyError) {
             SchemaString::ValidateSchema(fieldSchema, sourceObjTypeName, anyError);
+            const SchemaStringUID_Path& self = static_cast<const SchemaStringUID_Path&>(fieldSchema);
+            if (self.refTypes == nullptr) return; // any item
+            if (self.refTypes[0] == nullptr) {
+                // an empty filter can never be meant: the field must not exist when its target type is not in the build
+                GlobalLogger.Error(F("schema error - SchemaStringUID_Path - refTypes is an empty list (put the field under the #if of its target type): "), sourceObjTypeName);
+                anyError = true;
+                return;
+            }
+            for (const Registry::DefineBase* const* t = self.refTypes; *t != nullptr; t++) {
+                if (TypeName(*t) == nullptr) {
+                    GlobalLogger.Error(F("schema error - SchemaStringUID_Path - a refTypes entry has no JSON schema (no type name): "), sourceObjTypeName);
+                    anyError = true;
+                }
+            }
         }
 
         ValidatorResult SchemaStringUID_Path::ValidateJson(const SchemaTypeBase& fieldSchema, const char* sourceObjTypeName, const JsonVariant& jsonObj, bool& anyError) {
@@ -63,9 +90,19 @@ namespace DALHAL {
         void SchemaStringUID_Path::SchemaToJson(const SchemaTypeBase& fieldSchema, StringBuilderStreamer& sbs, SchemaEmitMode mode) {
             SchemaString::SchemaToJson(fieldSchema, sbs, mode);
             const SchemaStringUID_Path& self = static_cast<const SchemaStringUID_Path&>(fieldSchema);
-            if (self.refType != nullptr) {
+            if (self.refTypes != nullptr) {
                 sbs.write_json_value_separator();
-                sbs.write_jsonString(F("refType"), self.refType);
+                sbs.write_jsonMemberStart(F("refTypes"));
+                sbs.write_json_array_begin();
+                bool first = true;
+                for (const Registry::DefineBase* const* t = self.refTypes; *t != nullptr; t++) {
+                    const char* n = TypeName(*t);
+                    if (n == nullptr) continue;
+                    if (!first) sbs.write_json_value_separator();
+                    first = false;
+                    sbs.write_jsonQuoted(n);
+                }
+                sbs.write_json_array_end();
             }
             if (self.refFile != nullptr) {
                 sbs.write_json_value_separator();

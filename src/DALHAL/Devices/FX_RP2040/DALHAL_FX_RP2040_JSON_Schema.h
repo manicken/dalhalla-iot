@@ -33,10 +33,14 @@ namespace DALHAL {
 
         // forward declaration
         struct JsonObjectSchema;
+        struct SchemaStringUID_Path;
 
         namespace FX_RP2040 {
 
             extern const JsonObjectSchema Root;
+            /** "swd" (defined only with DALHAL_DEVICE_SWD_BRIDGE): the device resolves it with
+                DeviceManager::FindRef (type check by its refTypes) */
+            extern const SchemaStringUID_Path swdField;
 
             struct Extractors final {
                 /** the cfg values into the device (nothing is opened here, the device starts itself) */

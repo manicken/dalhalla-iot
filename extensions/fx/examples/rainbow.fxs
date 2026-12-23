@@ -1,0 +1,15 @@
+// The built-in rainbow of the RP2040 as an effect (the same params, the same bits).
+// hue = t * speed / 1000 + i * spread + c * rotate; one turn of hsv16 is 65536
+fx rainbow
+param speed  = 6554 [-65535..65535]   // hue steps per second
+param spread = 655  [-32768..32767]   // hue step from LED to LED along a strand
+param rotate = 0    [-32768..32767]   // hue step from strand to strand (turns the tree)
+param sat    = 255  [0..255]
+param val    = 255  [0..255]
+
+frame {
+    base = beat16(t, speed)
+}
+pixel {
+    r, g, b = hsv16(i * spread + c * rotate + base, sat, val)
+}

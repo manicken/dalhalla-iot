@@ -35,6 +35,7 @@
 
 //#include <DALHAL/Core/JsonConfig/DALHAL_JSON_Schema_Validator.h>
 #include <DALHAL/Core/JsonConfig/Types/Structures/DALHAL_JSON_Schema_ArrayOfRegistryItems.h>
+#include <DALHAL/Core/JsonConfig/Types/Logical/String/DALHAL_JSON_Schema_StringUID_Path.h>
 
 #include <DALHAL/ScriptEngine/Parser/DALHAL_SCRIPT_ENGINE_Parser_Triggers.h>
 
@@ -188,6 +189,25 @@ namespace DALHAL {
         return Device::findInArray(devices, deviceCount, path, nullptr, outDevice);
     }
     
+    Device* DeviceManager::FindRef(const char* path, const JsonSchema::SchemaStringUID_Path& field, const char* who) {
+        if (path == nullptr || path[0] == '\0') return nullptr;
+        UIDPath uidPath(path);
+        Device* dev = nullptr;
+        if (findDevice(uidPath, dev) != DeviceFindResult::Success || dev == nullptr) {
+            GlobalLogger.Error(F("no device with uid "), path);
+            GlobalLogger.Error(F("    asked by "), who);
+            return nullptr;
+        }
+        if (!field.Accepts(dev->GetRegistryDefine())) {
+            const char* typeName = JsonSchema::SchemaStringUID_Path::TypeName(dev->GetRegistryDefine());
+            GlobalLogger.Error(F("wrong device type for "), path);
+            GlobalLogger.Error(F("    the type is "), typeName ? typeName : "?");
+            GlobalLogger.Error(F("    asked by "), who);
+            return nullptr;
+        }
+        return dev;
+    }
+
     HALOperationResult DeviceManager::GetDeviceEvent(ZeroCopyString zcUidPath, ZeroCopyString zcFuncName, ReactiveEvent** reactiveEventOut)
     {
         UIDPath uidPath(zcUidPath);

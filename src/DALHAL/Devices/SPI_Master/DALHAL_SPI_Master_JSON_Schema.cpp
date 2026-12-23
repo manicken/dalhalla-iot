@@ -54,30 +54,42 @@ namespace DALHAL {
             constexpr SchemaHardwarePin sckField = {"sck", FieldPolicy::ModeDefine, GPIO_manager::PinFunc::OUT};
             constexpr SchemaHardwarePin mosiField = {"mosi", FieldPolicy::ModeDefine, GPIO_manager::PinFunc::OUT};
             constexpr SchemaHardwarePin misoField = {"miso", FieldPolicy::Optional, GPIO_manager::PinFunc::IN}; // not needed by a display
-            constexpr SchemaStringUID_Path sysField = {"sys", FieldPolicy::ModeDefine, Gui::Dropdown, "SPI", "sys"};
+#if defined(DALHAL_BACKEND_ESPIDF) // the SPI items of the system config exist only there
+            constexpr const Registry::DefineBase* sysTypes[] = { &DALHAL::Sys_SPI::RegistryDefine, nullptr };
+            constexpr SchemaStringUID_Path sysField = {"sys", FieldPolicy::ModeDefine, Gui::Dropdown, sysTypes, "sys"};
+#endif
             // ESP32 0 = VSPI, 1 = HSPI; ESP32-C3/C6 0 = FSPI (1 is reported when the bus is opened)
             constexpr SchemaUInt busindexField = {"busindex", FieldPolicy::Optional, (uint32_t)0, (uint32_t)1, (uint32_t)0};
 
             constexpr SchemaArrayOfRegistryItems itemsField = {"items", FieldPolicy::Required, EmptyPolicy::Error, &SPI_DeviceRegistry, "ROOT.SPI_Master"};
 
             constexpr ModeConjunctionDefine pinsModeConj[] = {
-                { &sckField, true }, { &mosiField, true }, { &sysField, false },
+                { &sckField, true }, { &mosiField, true },
+#if defined(DALHAL_BACKEND_ESPIDF)
+                { &sysField, false },
+#endif
                 { nullptr, false }
             };
+#if defined(DALHAL_BACKEND_ESPIDF)
             constexpr ModeConjunctionDefine sysModeConj[] = {
                 { &sysField, true }, { &sckField, false }, { &mosiField, false },
                 { &misoField, false }, { &busindexField, false }, // they belong to the system bus
                 { nullptr, false }
             };
+#endif
             constexpr const ModeSelector modes[] = {
                 {"own pins", pinsModeConj, Extractors::Apply_PinsMode},
+#if defined(DALHAL_BACKEND_ESPIDF)
                 {"system bus", sysModeConj, Extractors::Apply_SysMode},
+#endif
                 {nullptr, nullptr, nullptr}
             };
 
             constexpr const SchemaTypeBase* fields[] = {
                 &CommonBase::disabled_type_uidreq_note_group, // DALHAL_CommonSchemas_Base
+#if defined(DALHAL_BACKEND_ESPIDF)
                 &sysField,
+#endif
                 &sckField,
                 &mosiField,
                 &misoField,
@@ -122,9 +134,9 @@ namespace DALHAL {
 
             void Extractors::Apply_SysMode(const DALHAL::DeviceCreateContext& context, void* o) {
                 auto* out = static_cast<DALHAL::SPI_Master*>(o);
-                const char* sysUid = sysField.ExtractFrom(*(context.jsonObjItem));
                 out->systemBus = true;
 #if defined(DALHAL_BACKEND_ESPIDF)
+                const char* sysUid = sysField.ExtractFrom(*(context.jsonObjItem));
                 Device* d = FindSystemSpiBus(sysUid);
                 if (d == nullptr) { GlobalLogger.Error(F("SPI - \"sys\" is not a SPI item of /sys/cfg.json: "), sysUid ? sysUid : ""); return; }
                 const Sys_SPI* sys = static_cast<const Sys_SPI*>(d);
@@ -137,7 +149,7 @@ namespace DALHAL {
                 out->busOpened = true;
                 out->spi = new SPIClass(host);
 #else
-                GlobalLogger.Error(F("SPI - \"sys\" needs the system config (/sys/cfg.json, ESP-IDF): "), sysUid ? sysUid : "");
+                (void)context; // no "system bus" mode without the system config
 #endif
             }
 

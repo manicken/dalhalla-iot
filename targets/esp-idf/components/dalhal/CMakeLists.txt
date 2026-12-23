@@ -4,49 +4,27 @@ get_filename_component(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUT
 # the same library copies as the PC CMake build (installed by building the root esp32dev env once)
 set(LIBDEPS "${REPO_ROOT}/.pio/libdeps/esp32dev")
 
-# the parts of src/ that are built on ESP-IDF; Devices and Drivers are globbed as a whole,
-# so a new device or driver folder is picked up automatically (they are guarded by DALHAL_DEVICE_* anyway)
-set(DALHAL_SRC_DIRS
-    src/DALHAL/API
-    src/DALHAL/Core
-    src/DALHAL/ScriptEngine
-    src/DALHAL/Support
-    src/DALHAL/Devices
-    src/DALHAL/Drivers
-    src/App
-    src/System/Network
-    src/System/Platform
-    ports/common
-    ports/esp-idf
-)
-# folders below DALHAL_SRC_DIRS that are not built on ESP-IDF (yet)
-set(DALHAL_EXCLUDE_DIRS
-    src/DALHAL/Devices/API
-)
-
+# As in the Arduino build: everything under src/ is built (.cpp and .c), plus the Arduino core subset in ports/.
+# A new file or folder anywhere in src/ is picked up without touching this file: tools/idf_srcwatch.py (pre-script)
+# makes CMake glob again when the file list changed (no CONFIGURE_DEPENDS, it made PlatformIO's "clean" run a build).
 set(DALHAL_SRCS)
-foreach(dir ${DALHAL_SRC_DIRS})
-    # no CONFIGURE_DEPENDS (it made PlatformIO's "clean" run a build): a new/removed .cpp is handled by
-    # tools/idf_srcwatch.py (pre-script, removes CMakeCache.txt when the file list changed)
-    file(GLOB_RECURSE dir_srcs "${REPO_ROOT}/${dir}/*.cpp")
+foreach(dir src ports/common ports/esp-idf)
+    file(GLOB_RECURSE dir_srcs "${REPO_ROOT}/${dir}/*.cpp" "${REPO_ROOT}/${dir}/*.c")
     list(APPEND DALHAL_SRCS ${dir_srcs})
 endforeach()
-foreach(dir ${DALHAL_EXCLUDE_DIRS})
-    list(FILTER DALHAL_SRCS EXCLUDE REGEX "^${REPO_ROOT}/${dir}/")
+# The only files in src/ that are NOT built here: the Arduino core versions (ESP-IDF has its own in ports/esp-idf
+# and targets/esp-idf/main; they test ESP32, which ESP-IDF also defines), REST devices (not ported yet), PC tests.
+set(DALHAL_EXCLUDE_REGEX
+    "/src/main\\.cpp$"
+    "/src/System/(FS_Http|HttpServer|OTA|System)\\.cpp$"
+    "/src/DALHAL/Devices/API/"
+    "_Parser_Tests\\.cpp$"
+)
+foreach(re ${DALHAL_EXCLUDE_REGEX})
+    list(FILTER DALHAL_SRCS EXCLUDE REGEX "${re}")
 endforeach()
-# PC only test code
-list(FILTER DALHAL_SRCS EXCLUDE REGEX ".*_Parser_Tests\\.cpp$")
-# single files from folders that are not built as a whole yet
+# library sources (outside the repo source folders)
 list(APPEND DALHAL_SRCS
-    "${REPO_ROOT}/src/DALHAL/DALHAL.cpp"
-    "${REPO_ROOT}/src/Support/LittleFS_ext.cpp"
-    "${REPO_ROOT}/src/Support/FS_Json.cpp"
-    "${REPO_ROOT}/src/Support/NTP.cpp"
-    "${REPO_ROOT}/src/Support/mimetable.cpp"
-    "${REPO_ROOT}/src/System/WiFiConnectionManager.cpp"
-    "${REPO_ROOT}/src/System/DeviceUID.cpp"
-    "${REPO_ROOT}/src/System/Info.cpp"
-    "${REPO_ROOT}/src/System/RecoveryUpdater.cpp"
     "${REPO_ROOT}/lib/PubSubClient/src/PubSubClient.cpp"
     "${REPO_ROOT}/lib/PubSubClient/src/PubSubClient_ErrorStrings.cpp"
     # WS2812FX with its effects, on Adafruit_NeoPixel; the pixel output (espShow) is Drivers/WS2812 on the

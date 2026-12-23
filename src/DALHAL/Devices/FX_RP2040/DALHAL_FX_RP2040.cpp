@@ -29,13 +29,19 @@
 #include <Arduino.h> // millis, pinMode, digitalWrite
 #include <cstring>
 #include <cstdio>
+#include <cstdlib>
+#if !defined(DALHAL_BACKEND_PC)
+#include <LittleFS.h>
+#endif
+#include <DALHAL/FX/fxvm.h> // fxvm_crc32
 
 #include <DALHAL/Support/DALHAL_Logger.h>
 #include <DALHAL/API/DALHAL_StringBuilderStreamer.h>
+#include <DALHAL/API/DALHAL_BlockStreamer.h>
 
 #include <DALHAL/Core/Manager/DALHAL_DeviceManager.h>
 #include <DALHAL/Core/Types/DALHAL_UID_Path.h>
-#include <DALHAL/Devices/SWD_Bridge/DALHAL_SWD_Bridge.h>
+#include <DALHAL/Devices/SWD_Bridge/DALHAL_SWD_Bridge.h> // defines DALHAL_DEVICE_SWD_BRIDGE when the SWD driver exists
 
 #include "DALHAL_FX_RP2040_JSON_Schema.h"
 #if defined(DALHAL_BACKEND_PC)
@@ -95,22 +101,141 @@ namespace DALHAL {
         return HALOperationResult::Success;
     }
 
+    // ---------------------------------------------------------------- FX VM effect
+
+    /** the whole .fxb into fxBuf (it is small, at most DALHAL_FX_RP2040_FXB_MAX), with its size and CRC-32 */
+    bool FX_RP2040::fxLoadFile() {
+        if (fxBuf != nullptr) return true;
+        uint32_t size = 0;
+#if defined(DALHAL_BACKEND_PC)
+        FILE* f = fopen(fxPath[0] == '/' ? fxPath + 1 : fxPath, "rb"); // the sim runs in the folder of the LittleFS files
+        if (f == nullptr) { fxFail("file not found"); return false; }
+        fseek(f, 0, SEEK_END);
+        size = (uint32_t)ftell(f);
+        fseek(f, 0, SEEK_SET);
+#else
+        File f = LittleFS.open(fxPath, "r");
+        if (!f) { fxFail("file not found"); return false; }
+        size = (uint32_t)f.size();
+#endif
+        bool ok = size > 0 && size <= DALHAL_FX_RP2040_FXB_MAX;
+        if (ok) {
+            fxBuf = (uint8_t*)malloc(size);
+            ok = fxBuf != nullptr;
+        }
+        uint32_t got = 0;
+#if defined(DALHAL_BACKEND_PC)
+        if (ok) got = (uint32_t)fread(fxBuf, 1, size, f);
+        fclose(f);
+#else
+        if (ok) got = (uint32_t)f.read(fxBuf, size);
+        f.close();
+#endif
+        if (!ok || got != size) {
+            fxDrop();
+            fxFail(size == 0 ? "the file is empty" : (size > DALHAL_FX_RP2040_FXB_MAX ? "the file is too big" : "the file could not be read"));
+            return false;
+        }
+        fxSize = size;
+        fxCrc = fxvm_crc32(0, fxBuf, size);
+        // the fps of the effect (FX_VM_SPEC.md 4, header byte 32; 0 = not set; older loaders ignore it)
+        fxFps = (size > 32 && fxBuf[0] == 'F' && fxBuf[1] == 'X' && fxBuf[2] == 'B') ? fxBuf[32] : 0;
+        if (fxFps > 100) fxFps = 100;
+        return true;
+    }
+
+    void FX_RP2040::fxDrop() {
+        free(fxBuf);
+        fxBuf = nullptr;
+    }
+
+    void FX_RP2040::fxFail(const char* msg) {
+        fxDrop();
+        fxApplyFps = false; // the old effect runs on: its fps stays
+        fxState = FxState::Failed;
+        strncpy(fxError, msg, sizeof(fxError) - 1);
+        fxError[sizeof(fxError) - 1] = '\0';
+        GlobalLogger.Error(F("FX_RP2040 - effect not loaded: "), fxError);
+        GlobalLogger.Error(F("    file "), fxPath);
+    }
+
+    /** a new effect (cfg, #fx) runs on the RP2040: its fps, else the cfg fps, is asked from now on (only when it
+        was chosen, not when the same effect is sent again after a reboot of the RP2040: an #fps written meanwhile,
+        e.g. from HASS, stays). The SETTINGS answer gives the StateChange that HASS entities read the new value with. */
+    void FX_RP2040::fxApplyEffectFps() {
+        if (!fxApplyFps) return;
+        fxApplyFps = false;
+        const uint8_t f = fxFps != 0 ? fxFps : cfgFps;
+        if (f == fps) return;
+        fps = f;
+        needSettings = true;
+        char s[24];
+        snprintf(s, sizeof(s), "%u%s", (unsigned)f, fxFps != 0 ? " (of the effect)" : " (cfg)");
+        GlobalLogger.Info(F("FX_RP2040 - fps "), s);
+    }
+
+    /** a new effect runs on the RP2040: read its params again; the values written here are dropped, except when
+        the same effect was only sent again (fxKeepParams) */
+    void FX_RP2040::paramsNewEffect() {
+        nParam = 0;
+        discoverIndex = 0;
+        paramsToSend = 0;
+        for (int i = 0; i < DALHAL_FX_RP2040_MAX_PARAMS; i++) {
+            if (!fxKeepParams) params[i].set = false;
+            if (params[i].set) paramsToSend |= (uint8_t)(1u << i);
+        }
+    }
+
+    /* static */ // "<path>", e.g. hal/write/string/tree#fx/fx/rainbow.fxb (the leading / is optional)
+    HALOperationResult FX_RP2040::writeString_fx(Device* device, const ZeroCopyString& zcStrParameters, StringBuilderStreamer& sbs) {
+        FX_RP2040& self = static_cast<FX_RP2040&>(*device);
+        const size_t len = (size_t)(zcStrParameters.end - zcStrParameters.start);
+        const bool slash = len > 0 && zcStrParameters.start[0] == '/';
+        if (len == 0 || len + (slash ? 0 : 1) >= sizeof(self.fxPath)) return HALOperationResult::InvalidArgument;
+        char path[sizeof(self.fxPath)];
+        size_t o = 0;
+        if (!slash) path[o++] = '/';
+        memcpy(path + o, zcStrParameters.start, len);
+        path[o + len] = '\0';
+        self.fxDrop();
+        memcpy(self.fxPath, path, sizeof(path));
+        self.fxError[0] = '\0';
+        self.fxName[0] = '\0';
+        self.fxKeepParams = false;
+        self.fxRestarts = 0;
+        if (!self.fxLoadFile()) return HALOperationResult::ExecutionFailed;
+        self.fxApplyFps = true;   // the error is logged and in the status
+        self.fxState = FxState::Pending;   // sent at the next free slot of the link
+        sbs.write_jsonString(F("fx"), self.fxPath);
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("size"), self.fxSize);
+        return HALOperationResult::Success;
+    }
+
+    HALOperationResult FX_RP2040::exec_fxdefault(Device* device) {
+        FX_RP2040& self = static_cast<FX_RP2040&>(*device);
+        self.fxDrop();
+        self.fxPath[0] = '\0';
+        self.fxName[0] = '\0';
+        self.fxError[0] = '\0';
+        self.fxState = FxState::None;
+        self.needFxDefault = true;
+        self.fxFps = 0;
+        self.fxApplyFps = true;   // the built-in effect: the cfg fps
+        self.fxApplyEffectFps();
+        return HALOperationResult::Success;
+    }
+
     // ---------------------------------------------------------------- SWD_BRIDGE
 
     /** true while the SWD_BRIDGE (cfg "swd") flashes the RP2040: no link and no RUN reset meanwhile; when it is
         done the link starts over (the RP2040 restarted) */
     bool FX_RP2040::swdPause() {
+#if defined(DALHAL_DEVICE_SWD_BRIDGE)
         if (swdUid[0] == '\0') return false;
         if (!swdLookedUp) { // all devices exist at the first loop
             swdLookedUp = true;
-            UIDPath path(swdUid);
-            Device* dev = nullptr;
-            if (DeviceManager::findDevice(path, dev) == DeviceFindResult::Success && dev != nullptr &&
-                dev->GetRegistryDefine() == &SWD_Bridge::RegistryDefine) {
-                swdBridge = static_cast<SWD_Bridge*>(dev);
-            } else {
-                GlobalLogger.Error(F("FX_RP2040 - swd: no SWD_BRIDGE with uid "), swdUid);
-            }
+            // FindRef checks the type against the schema's refTypes (SWD_BRIDGE) and logs when it fails
+            swdBridge = static_cast<SWD_Bridge*>(DeviceManager::FindRef(swdUid, JsonSchema::FX_RP2040::swdField, "FX_RP2040 swd"));
         }
         if (swdBridge == nullptr) return false;
         if (swdBridge->Busy()) {
@@ -130,6 +255,9 @@ namespace DALHAL {
             lastPingMs = 0;
         }
         return false;
+#else
+        return false; // no SWD_BRIDGE in this build
+#endif
     }
 
     HALOperationResult FX_RP2040::read_link(Device* device, HALValue& val) {
@@ -278,6 +406,7 @@ namespace DALHAL {
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("brightness"), (uint32_t)self.brightness);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("maxbrightness"), (uint32_t)self.maxBrightness);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("fps"), (uint32_t)self.fps);
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("cfgFps"), (uint32_t)self.cfgFps);
         sbs.write_json_value_separator(); sbs.write_jsonBool(F("on"), self.on);
         sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("applied"));
         sbs.write_json_object_begin();
@@ -304,6 +433,28 @@ namespace DALHAL {
         sbs.write_json_value_separator(); sbs.write_jsonString(F("resetReason"), resetReasonName(self.resetReason));
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("state"), (uint32_t)self.state);
         sbs.write_json_value_separator(); sbs.write_jsonBool(F("effectLoaded"), self.effectLoaded != 0);
+        {
+            static const char* const fxStates[] = { "none", "check", "pending", "sending", "loaded", "failed" };
+            sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("fx"));
+            sbs.write_json_object_begin();
+            sbs.write_jsonString(F("path"), self.fxPath);
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("state"), fxStates[(int)self.fxState]);
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("name"), self.fxName);
+            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("fps"), (uint32_t)self.fxFps); // 0 = the effect has none
+            if (self.fxState == FxState::Sending) {
+                sbs.write_json_value_separator(); sbs.write_jsonNumber(F("sent"), self.fxOff);
+                sbs.write_json_value_separator(); sbs.write_jsonNumber(F("size"), self.fxSize);
+            }
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("error"), self.fxError);
+            char crc[11];
+            snprintf(crc, sizeof(crc), "0x%08X", (unsigned)self.rpEffectCrc);
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("rpCrc"), crc);
+            sbs.write_json_object_end();
+            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("opCount"), (uint32_t)self.opCount);
+            // the op table of the RP2040 (FX_VM_SPEC.md 2.3): the GUI compiler compares it with its own
+            snprintf(crc, sizeof(crc), "0x%08X", (unsigned)self.opHash);
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("opHash"), crc);
+        }
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("frameUsAvg"), (uint32_t)self.frameUsAvg);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("frameUsMax"), (uint32_t)self.frameUsMax);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("realFps"), (uint32_t)self.realFps);
@@ -333,6 +484,7 @@ namespace DALHAL {
     constexpr FunctionEntry<FunctionTypes::Exec> FX_RP2040::execFunctions[] = {
         DALHAL_FUNCTION_ENTRY("reset", FX_RP2040::exec_reset, "hard reset of the RP2040 (RUN low 100 ms), needs runpin"),
         DALHAL_FUNCTION_ENTRY("statsreset", FX_RP2040::exec_statsreset, "reset the counters here and on the RP2040"),
+        DALHAL_FUNCTION_ENTRY("fxdefault", FX_RP2040::exec_fxdefault, "back to the built-in effect of the RP2040 (forgets #fx until the next one or a reload)"),
 #if defined(DALHAL_BACKEND_PC)
         DALHAL_FUNCTION_ENTRY("simreboot", exec_simreboot, "pc_sim: the simulated RP2040 reboots (new bootId, defaults)"),
         DALHAL_FUNCTION_ENTRY("simunplug", exec_simunplug, "pc_sim: the simulated RP2040 stops answering"),
@@ -370,14 +522,63 @@ namespace DALHAL {
         DALHAL_FUNCTION_ENTRY("param", FX_RP2040::bracketWrite_param, "an effect param by index"),
     };
 
+    /* static */
+    HALOperationResult FX_RP2040::readString_ops(Device* device, ZeroCopyString zcStrParameters, StringBuilderStreamer& sbs) {
+        (void)zcStrParameters;
+        FX_RP2040& self = static_cast<FX_RP2040&>(*device);
+        const char* error = nullptr;
+        if (!self.linkUp) error = "link down";
+        else if (self.opsReply.Active()) error = "busy: #ops runs already";
+        else if (!CommandExecutor::Detach(self.opsReply)) error = "needs the WebSocket API (an asynchronous answer)";
+        if (error != nullptr) {
+            sbs.write_jsonString(F("error"), error);
+            return HALOperationResult::Success;
+        }
+        self.opsNext = 0;
+        self.opsRows = 0;
+        sbs.write_jsonString(F("ops"), "pending");
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("tag"), "fx/ops");
+        return HALOperationResult::Success;
+    }
+
+    /** the first OPS_GET answer: the block starts */
+    void FX_RP2040::opsBegin(uint32_t count) {
+        opsStream = new BlockStreamer(opsReply.cb, "fx/ops", BlockStreamer::DataType::Json);
+        StringBuilderStreamer& sbs = opsStream->writer();
+        char hash[12];
+        snprintf(hash, sizeof(hash), "0x%08X", (unsigned)opHash);
+        sbs.write_json_object_begin();
+        sbs.write_jsonString(F("fw"), fwName);
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("fxbVersion"), (uint32_t)fxbVersion);
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("opCount"), count);
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("opHash"), hash);
+        sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("ops"));
+        sbs.write_json_array_begin();
+    }
+
+    /** the end of #ops: the block is closed (with the error, if any) and the request id is freed */
+    void FX_RP2040::opsFinish(const char* error) {
+        if (!opsReply.Active()) return;
+        if (opsStream == nullptr) opsBegin(opCount);
+        StringBuilderStreamer& sbs = opsStream->writer();
+        sbs.write_json_array_end();
+        if (error != nullptr) { sbs.write_json_value_separator(); sbs.write_jsonString(F("error"), error); }
+        sbs.write_json_object_end();
+        delete opsStream; // sends the rest and end_chunked
+        opsStream = nullptr;
+        CommandExecutor::Release(opsReply);
+    }
+
     __attribute__((used, externally_visible))
     constexpr FunctionEntry<FunctionTypes::ReadString> FX_RP2040::readStringFunctions[] = {
         DALHAL_PRIMARY_FUNCTION_ENTRY(FX_RP2040::readString_status, "JSON: link, RP2040 info, settings (asked/applied), effect params, status, counters"),
+        DALHAL_FUNCTION_ENTRY("ops", FX_RP2040::readString_ops, "the op table of the FX VM of the RP2040: answers ops pending, then streams the table as the block fx/ops with the same request id (WebSocket only)"),
     };
 
     __attribute__((used, externally_visible))
     constexpr FunctionEntry<FunctionTypes::WriteString> FX_RP2040::writeStringFunctions[] = {
         DALHAL_FUNCTION_ENTRY("param", FX_RP2040::writeString_param, "an effect param by name: <name>/<value>"),
+        DALHAL_FUNCTION_ENTRY("fx", FX_RP2040::writeString_fx, "load an FX VM effect: fx/<path of an .fxb in LittleFS>"),
     };
 
     constexpr DeviceFunctionTable FX_RP2040::FunctionTable = {
@@ -421,6 +622,13 @@ namespace DALHAL {
     void FX_RP2040::start() {
         if (runPin >= 0) pinMode(runPin, INPUT); // released: the pull-up of RUN on the RP2040 board
         needSettings = true;
+        cfgFps = fps;
+        fxApplyFps = fxPath[0] != '\0'; // the effect of the cfg: its fps when it runs
+        if (fxPath[0] != '\0' && fxPath[0] != '/') { // the cfg path without the leading /
+            memmove(fxPath + 1, fxPath, sizeof(fxPath) - 2);
+            fxPath[0] = '/';
+            fxPath[sizeof(fxPath) - 1] = '\0';
+        }
 #if defined(DALHAL_BACKEND_PC)
         sim = new FX_RP2040_Sim(this);
 #else
@@ -431,7 +639,9 @@ namespace DALHAL {
     }
 
     FX_RP2040::~FX_RP2040() {
+        opsFinish("device stopped");
         if (runPin >= 0) pinMode(runPin, INPUT);
+        fxDrop();
         delete port;
 #if defined(DALHAL_BACKEND_PC)
         delete sim;
@@ -493,6 +703,8 @@ namespace DALHAL {
             downSinceMs = millis();
             needInfo = true;
             discoverIndex = -1;
+            if (fxState == FxState::Sending) fxState = FxState::Pending; // sent again from the start
+            opsFinish("link down");
             GlobalLogger.Warn(F("FX_RP2040 - link down (no answer)"));
         }
 #if HAS_REACTIVE_STATE_CHANGE(FX_RP2040)
@@ -504,6 +716,12 @@ namespace DALHAL {
     void FX_RP2040::startSync() {
         discoverIndex = 0;
         needSettings = true;
+        // the effect: STATUS tells whether the RP2040 runs it already (effectCrc), else it is sent
+        // (Pending = a new #fx waits for the link: it stays a new effect)
+        if (fxPath[0] != '\0' && (fxState == FxState::None || fxState == FxState::Loaded || fxState == FxState::Check)) {
+            fxState = FxState::Check;
+            fxKeepParams = true;
+        }
         paramsToSend = 0;
         for (int i = 0; i < DALHAL_FX_RP2040_MAX_PARAMS; i++) if (params[i].set) paramsToSend |= (uint8_t)(1u << i);
     }
@@ -517,19 +735,33 @@ namespace DALHAL {
                 discoverIndex = -1;
                 return;
             }
+            if (reqType == L::OPS_GET) { // bad_index: past the last op, the table is complete
+                opsFinish(code == L::NAK_BAD_INDEX ? nullptr : "NAK of the RP2040");
+                return;
+            }
             naks++;
             lastNak[0] = code; lastNak[1] = (uint8_t)r.u8();
             const uint32_t rec = r.u16(); lastNak[2] = (uint8_t)rec; lastNak[3] = (uint8_t)(rec >> 8);
             if (reqType == L::PARAM_GET) discoverIndex = -1;
             char codeStr[4] = { (char)('0' + code / 100 % 10), (char)('0' + code / 10 % 10), (char)('0' + code % 10), 0 };
             GlobalLogger.Warn(F("FX_RP2040 - NAK of the RP2040, code "), codeStr);
+            if (reqType == L::FX_BEGIN || reqType == L::FX_DATA || reqType == L::FX_END) {
+                if (code == L::NAK_BAD_OFFSET && fxRestarts < 3) { fxRestarts++; fxState = FxState::Pending; return; }
+                char msg[96];
+                if (code == L::NAK_FXB_REJECTED)
+                    snprintf(msg, sizeof(msg), "rejected by the RP2040: check %u, record %u (FX_VM_SPEC.md 6)", (unsigned)lastNak[1], (unsigned)rec);
+                else if (code == L::NAK_TOO_BIG) snprintf(msg, sizeof(msg), "too big for the RP2040");
+                else if (code == L::NAK_CRC) snprintf(msg, sizeof(msg), "CRC error in the transfer");
+                else snprintf(msg, sizeof(msg), "NAK %u from the RP2040", (unsigned)code);
+                fxFail(msg);
+            }
             return;
         }
         switch (reqType) {
             case L::PING: {
                 protoVersion = (uint8_t)r.u8(); fxbVersion = (uint8_t)r.u8(); nChannels = (uint8_t)r.u8();
                 ledsPerCh = (uint16_t)r.u16();
-                r.u16(); r.u32(); // opCount, opHash: for the FX VM
+                opCount = (uint16_t)r.u16(); opHash = r.u32(); // the op table of its FX VM
                 fwVersion = r.u32();
                 r.str(fwName, sizeof(fwName));
                 needInfo = false;
@@ -550,17 +782,66 @@ namespace DALHAL {
                 if (discoverIndex >= DALHAL_FX_RP2040_MAX_PARAMS) { nParam = DALHAL_FX_RP2040_MAX_PARAMS; discoverIndex = -1; }
                 break;
             }
+            case L::OPS_GET: {
+                if (!opsReply.Active()) break; // #ops ended meanwhile (link down)
+                const uint32_t count = r.u16();
+                const uint32_t rows = r.u8();
+                if (opsStream == nullptr) opsBegin(count);
+                StringBuilderStreamer& sbs = opsStream->writer();
+                uint32_t last = opsNext;
+                for (uint32_t k = 0; k < rows; k++) {
+                    const uint32_t index = r.u8(), flags = r.u8(), fp = r.u16();
+                    char name[24], sig[24];
+                    r.str(name, sizeof(name));
+                    r.str(sig, sizeof(sig));
+                    if (opsRows++ != 0) sbs.write_json_value_separator();
+                    sbs.write_json_object_begin();
+                    sbs.write_jsonNumber(F("index"), index);
+                    sbs.write_json_value_separator(); sbs.write_jsonString(F("name"), name);
+                    sbs.write_json_value_separator(); sbs.write_jsonString(F("sig"), sig);
+                    sbs.write_json_value_separator(); sbs.write_jsonNumber(F("flags"), flags);
+                    sbs.write_json_value_separator(); sbs.write_jsonNumber(F("fp"), fp);
+                    sbs.write_json_object_end();
+                    last = index;
+                }
+                opsNext = (uint16_t)(last + 1);
+                if (rows == 0 || opsNext >= count) opsFinish(nullptr);
+                break;
+            }
             case L::PARAM_SET:
                 break; // the value as clamped by the RP2040 is not needed: the range is known from the discovery
+            case L::FX_BEGIN:
+                if (r.u32() < fxSize) fxFail("too big for the RP2040");
+                break;
+            case L::FX_DATA:
+                fxOff = r.u32(); // the next offset the RP2040 expects
+                break;
+            case L::FX_END: {
+                r.u8(); // nParam: read by the discovery
+                r.str(fxName, sizeof(fxName));
+                fxState = FxState::Loaded;
+                fxDrop();
+                GlobalLogger.Info(F("FX_RP2040 - effect loaded: "), fxName);
+                fxApplyEffectFps();
+                paramsNewEffect();
+                break;
+            }
+            case L::FX_DEFAULT:
+                fxKeepParams = false;
+                paramsNewEffect();
+                break;
             case L::SETTINGS:
                 appliedBrightness = (uint8_t)r.u8(); appliedMaxBrightness = (uint8_t)r.u8();
                 appliedFps = (uint8_t)r.u8(); appliedFlags = (uint8_t)r.u8();
                 settingsSet = 1;
+#if HAS_REACTIVE_STATE_CHANGE(FX_RP2040)
+                triggerStateChange(); // the settings run: HASS entities on brightness, fps, on read them again
+#endif
                 break;
             case L::STATUS: {
                 const uint16_t id = (uint16_t)r.u16();
                 resetReason = (uint8_t)r.u8(); state = (uint8_t)r.u8(); effectLoaded = (uint8_t)r.u8();
-                r.u32(); // effectCrc
+                rpEffectCrc = r.u32();
                 frameUsAvg = (uint16_t)r.u16(); frameUsMax = (uint16_t)r.u16(); realFps = (uint8_t)r.u8();
                 r.u8(); // limited
                 settingsSet = (uint8_t)r.u8();
@@ -576,6 +857,15 @@ namespace DALHAL {
                 }
                 haveBootId = true;
                 bootId = id;
+                if (fxState == FxState::Check) {
+                    if (fxLoadFile()) {
+                        if (effectLoaded && rpEffectCrc == fxCrc) { fxState = FxState::Loaded; fxDrop(); fxApplyEffectFps(); } // it runs already
+                        else fxState = FxState::Pending;
+                    }
+                } else if (fxState == FxState::Loaded && (!effectLoaded || rpEffectCrc != fxCrc)) {
+                    fxState = FxState::Check; // lost on the RP2040 without a reboot seen here: check and send again
+                    fxKeepParams = true;
+                }
                 break;
             }
             default:
@@ -592,6 +882,28 @@ namespace DALHAL {
             return;
         }
         if (needInfo) { sendRequest(L::PING, w); return; }
+        // the effect first: the params discovered before it would be the ones of the old effect
+        if (fxState == FxState::Check) { lastStatusMs = now ? now : 1; sendRequest(L::STATUS, w); return; }
+        if (needFxDefault) { needFxDefault = false; sendRequest(L::FX_DEFAULT, w); return; }
+        if (fxState == FxState::Pending) {
+            if (!fxLoadFile()) return;
+            fxOff = 0;
+            fxState = FxState::Sending;
+            w.u32(fxSize); w.u32(fxCrc);
+            sendRequest(L::FX_BEGIN, w);
+            return;
+        }
+        if (fxState == FxState::Sending) {
+            if (fxOff < fxSize) {
+                const uint32_t n = fxSize - fxOff < DALHAL_FX_RP2040_CHUNK ? fxSize - fxOff : DALHAL_FX_RP2040_CHUNK;
+                w.u32(fxOff);
+                for (uint32_t i = 0; i < n; i++) w.u8(fxBuf[fxOff + i]);
+                sendRequest(L::FX_DATA, w);
+            } else {
+                sendRequest(L::FX_END, w);
+            }
+            return;
+        }
         if (discoverIndex >= 0) { w.u8((uint32_t)discoverIndex); sendRequest(L::PARAM_GET, w); return; }
         if (needSettings) {
             needSettings = false;
@@ -610,6 +922,7 @@ namespace DALHAL {
             }
         }
         if (needStatsReset) { needStatsReset = false; sendRequest(L::STATS_RESET, w); return; }
+        if (opsReply.Active()) { w.u16(opsNext); sendRequest(L::OPS_GET, w); return; }
         if (lastStatusMs == 0 || (uint32_t)(now - lastStatusMs) >= DALHAL_FX_RP2040_STATUS_MS) {
             lastStatusMs = now ? now : 1;
             sendRequest(L::STATUS, w);
@@ -656,6 +969,7 @@ namespace DALHAL {
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("baud"), baud);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("runpin"), (int32_t)runPin);
         if (swdUid[0] != '\0') { sbs.write_json_value_separator(); sbs.write_jsonString(F("swd"), swdUid); }
+        if (fxPath[0] != '\0') { sbs.write_json_value_separator(); sbs.write_jsonString(F("fx"), fxPath); }
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("brightness"), (uint32_t)brightness);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("maxbrightness"), (uint32_t)maxBrightness);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("fps"), (uint32_t)fps);

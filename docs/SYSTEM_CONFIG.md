@@ -117,7 +117,7 @@ A JSON array of items, as `/hal/cfg.json`, validated against `SystemRegistry` wi
 
 Instance limits (registry, `Registry::Item` maxCount/countGroup): `SPI` at most as many as the chip has buses (2 on the ESP32, 1 on the C3/C6), `SD_SDMMC` + `SD_SPI` together 1 (group "SD": one card on /sd), `W5500` 1, `BootDisplay` 1. The firmware refuses a file with more (board defaults), the Config tab reports it and does not add or duplicate beyond the limit.
 
-A reference to a SPI item (`bus` of W5500, `spi` of SD_SPI) is a `StringUID_Path` with `refType` "SPI" and the gui flag `Dropdown`: the Config tab offers the SPI items of the file in a list and reports a uid that is missing or of another type.
+A reference to a SPI item (`bus` of W5500, `spi` of SD_SPI) is a `StringUID_Path` with `refTypes` ["SPI"] and the gui flag `Dropdown`: the Config tab offers the SPI items of the file in a list and reports a uid that is missing or of another type.
 
 Errors (invalid JSON, unknown type, a pin conflict inside the file) are logged and the board defaults are used. The `hal/meta/gpio` command lists the locked pins with their owner (`"locked": {"5": "W5500", ...}`).
 
@@ -139,7 +139,7 @@ A device on a SPI node has its own CS (and e.g. DC, RST) pins, the bus pins are 
 { "type": "SSD1306", "uid": "oled", "width": 128, "height": 64, "cs": 5, "dc": 17, "rst": 16, "mhz": 8, "items": [ ... ] }
 ```
 
-- `sys` is a `StringUID_Path` with `refType` "I2C" and `refFile` "sys": the Config tab offers the I2C items of the
+- `sys` is a `StringUID_Path` with `refTypes` ["I2C"] and `refFile` "sys": the Config tab offers the I2C items of the
   System tab (also unsaved ones) in a list and reports a missing or wrong bus. Choosing a system bus is the opt-in to
   share it: a bus that no node of `/hal/cfg.json` uses stays the system's alone (e.g. the SPI bus of a W5500).
 - In the system mode `freq` and `busindex` must not be there (they belong to the system bus), and no pins are reserved

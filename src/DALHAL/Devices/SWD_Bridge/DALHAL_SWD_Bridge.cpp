@@ -54,6 +54,19 @@ namespace DALHAL {
 
     static void hex32(char* out, size_t n, uint32_t v) { snprintf(out, n, "0x%08X", (unsigned)v); }
 
+    /** the timing of the last flash update as a JSON object: ms per phase, the file reading, the data blocks over SWD
+        with the real SWD clock, all SWD cycles and the WAIT answers */
+    static int formatTiming(char* out, size_t cap, const R::Flasher::Timing& t) {
+        using S = R::Flasher::State;
+        auto ph = [&](S s) { return (unsigned)t.phaseMs[(uint8_t)s]; };
+        return snprintf(out, cap,
+            "{\"rescue\":%u,\"connect\":%u,\"prepare\":%u,\"erase\":%u,\"program\":%u,\"finish\":%u,\"verify\":%u,\"restart\":%u,"
+            "\"fileMs\":%u,\"swdDataMs\":%u,\"swdDataKhz\":%u,\"swdCycles\":%u,\"swdWaits\":%u}",
+            ph(S::Rescue), ph(S::Connect), ph(S::Prepare), ph(S::Erase), ph(S::Program), ph(S::Finish), ph(S::Verify), ph(S::Restart),
+            (unsigned)t.fileMs, (unsigned)t.dataMs, (unsigned)(t.dataMs ? t.dataCycles / t.dataMs : 0),
+            (unsigned)t.cycles, (unsigned)t.waits);
+    }
+
     // ---------------------------------------------------------------- functions
 
     HALOperationResult SWD_Bridge::exec_abort(Device* device) {
@@ -146,6 +159,12 @@ namespace DALHAL {
             sbs.write_json_value_separator(); sbs.write_jsonNumber(F("done"), self.flasher.Done());
             sbs.write_json_value_separator(); sbs.write_jsonNumber(F("ms"), self.flasher.ElapsedMs());
             sbs.write_json_value_separator(); sbs.write_jsonString(F("error"), self.flasher.Error());
+            char tbuf[320];
+            const int tn = formatTiming(tbuf, sizeof(tbuf), self.flasher.GetTiming());
+            if (tn > 0 && (size_t)tn < sizeof(tbuf)) {
+                sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("timing"));
+                sbs.write(tbuf, (size_t)tn);
+            }
         }
         sbs.write_json_object_end();
 #if defined(DALHAL_BACKEND_PC)
@@ -231,9 +250,10 @@ namespace DALHAL {
     }
 
     /** the result of a flash update to all WebSocket clients:
-        {"type":"swd_flash","uid":"swd","state":"done|failed","path":"...","size":n,"done":n,"ms":n,"error":"..."} */
+        {"type":"swd_flash","uid":"swd","state":"done|failed","path":"...","size":n,"done":n,"ms":n,"error":"...",
+         "timing":{...}} */
     void SWD_Bridge::broadcastResult() {
-        char msg[320];
+        char msg[768];
         const std::string uidStr = decodeUID(uid);
         size_t p = (size_t)snprintf(msg, sizeof(msg), "{\"type\":\"swd_flash\",\"uid\":\"");
         p = appendJsonStr(msg, p, sizeof(msg), uidStr.c_str());
@@ -242,8 +262,11 @@ namespace DALHAL {
         p += (size_t)snprintf(msg + p, sizeof(msg) - p, "\",\"size\":%u,\"done\":%u,\"ms\":%u,\"error\":\"",
                               (unsigned)flasher.ImageSize(), (unsigned)flasher.Done(), (unsigned)flasher.ElapsedMs());
         p = appendJsonStr(msg, p, sizeof(msg), flasher.Error());
-        if (p + 3 > sizeof(msg)) return; // can not happen with the sizes above
-        msg[p++] = '"'; msg[p++] = '}'; msg[p] = '\0';
+        p += (size_t)snprintf(msg + p, sizeof(msg) - p, "\",\"timing\":");
+        const int tn = formatTiming(msg + p, sizeof(msg) - p, flasher.GetTiming());
+        if (tn <= 0 || p + (size_t)tn + 2 > sizeof(msg)) return; // can not happen with the sizes above
+        p += (size_t)tn;
+        msg[p++] = '}'; msg[p] = '\0';
         WebSocketAPI::Broadcast(msg);
     }
 

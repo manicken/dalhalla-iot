@@ -64,19 +64,7 @@ namespace DALHAL {
     void loop() {
 
         // process Async Requests queue
-        while (true) {
-            CommandExecutor_LOCK_QUEUE();
-            if (CommandExecutor::g_pending.empty()) {
-                CommandExecutor_UNLOCK_QUEUE();
-                break;
-            }
-            PendingRequest pr = std::move(CommandExecutor::g_pending.front());
-            CommandExecutor::g_pending.pop();
-            CommandExecutor_UNLOCK_QUEUE();
-
-            ZeroCopyString zcCmd(pr.command.c_str());
-            /*bool ok = */CommandExecutor::execute(zcCmd, pr.cb);
-        }
+        CommandExecutor::ProcessPending(); // the queued WebSocket commands, with request ids
 
         long currmillis = millis();
         if (currmillis-lastmillis > 1) {

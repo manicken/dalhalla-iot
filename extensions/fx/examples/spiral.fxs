@@ -1,0 +1,17 @@
+// A rotating spiral for the flagpole tree: a bright band that winds down around the pole.
+fx spiral
+param speed = 3000 [-65535..65535]  // turns: angle steps per second (65536 = one turn)
+param twist = 1200 [0..20000]       // how far the band turns from the top to the bottom
+param width = 60   [8..255]         // band width
+param hue   = 0    [0..255]
+param huespread = 2 [0..64]         // colour change along the band
+
+frame {
+    turn = beat16(t, speed)
+}
+pixel {
+    angle = c * 65536 / nc + i * twist - turn       // where this LED is, relative to the band
+    d = sin8(angle >> 8)                             // 0..255 around the pole
+    v = d > 255 - width ? (d - (255 - width)) * 255 / width : 0
+    r, g, b = hsv(hue + i * huespread, 255, v)
+}

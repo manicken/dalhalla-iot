@@ -26,6 +26,7 @@
 #if defined(DALHAL_DEVICE_FX_RP2040) && defined(DALHAL_BACKEND_PC)
 
 #include <Arduino.h> // millis
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 
@@ -44,8 +45,15 @@ namespace DALHAL {
 
     FX_RP2040_Sim::FX_RP2040_Sim(FX_RP2040* owner) {
         (void)owner;
+        rgb = (uint8_t*)calloc(2, (size_t)CHANNELS * LEDS * 3);
         Reboot();
         resetReason = 0; // power-on
+    }
+
+    FX_RP2040_Sim::~FX_RP2040_Sim() {
+        if (xferActive) fxvm_loader_abort(&loader);
+        fxvm_free(prog);
+        free(rgb);
     }
 
     void FX_RP2040_Sim::Reboot() {
@@ -57,6 +65,30 @@ namespace DALHAL {
         lastSeq = lastType = -1;
         lastTxLen = 0;
         outHead = outTail = 0;
+        // no storage: after a boot the built-in rainbow runs and no FXB is loaded
+        if (xferActive) { fxvm_loader_abort(&loader); xferActive = false; }
+        fxvm_free(prog);
+        prog = nullptr;
+        effectLoaded = 0; effectCrc = 0;
+        frameUsAvg = frameUsMax = 0;
+        memset(lastErr, 0, sizeof(lastErr));
+    }
+
+    /** renders the loaded program at fps (the built-in rainbow is not rendered: its answers are enough) */
+    void FX_RP2040_Sim::Loop() {
+        if (prog == nullptr || rgb == nullptr) return;
+        const uint32_t now = millis();
+        if ((uint32_t)(now - lastFrameMs) < 1000u / (fps ? fps : 1)) return;
+        const uint32_t dt = now - lastFrameMs;
+        lastFrameMs = now;
+        uint8_t* bufCur = rgb + (size_t)cur * CHANNELS * LEDS * 3;
+        uint8_t* bufPrev = rgb + (size_t)(cur ^ 1) * CHANNELS * LEDS * 3;
+        const auto t0 = std::chrono::steady_clock::now();
+        fxvm_render(prog, LEDS, CHANNELS, (int32_t)(now - startMs), (int32_t)dt, bufPrev, bufCur);
+        const uint32_t us = (uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+        cur ^= 1;
+        frameUsAvg = (uint16_t)(frameUsAvg ? (frameUsAvg * 15u + (us > 0xFFFF ? 0xFFFF : us)) / 16u : (us > 0xFFFF ? 0xFFFF : us));
+        if (us > frameUsMax) frameUsMax = (uint16_t)(us > 0xFFFF ? 0xFFFF : us);
     }
 
     void FX_RP2040_Sim::put(const uint8_t* data, int len) {
@@ -101,25 +133,100 @@ namespace DALHAL {
         L::Writer w;
         L::Reader r(p, n);
         const uint8_t ans = (uint8_t)(type | L::ANSWER);
-        auto nak = [&](uint8_t code, uint16_t record) {
-            L::Writer e; e.u8(code); e.u8(0); e.u16(record);
+        auto nak = [&](uint8_t code, uint8_t section, uint16_t record) {
+            L::Writer e; e.u8(code); e.u8(section); e.u16(record);
+            lastErr[0] = code; lastErr[1] = section; lastErr[2] = (uint8_t)record; lastErr[3] = (uint8_t)(record >> 8);
             answer(L::NAK, seq, e);
         };
         switch (type) {
             case L::PING:
                 if (n != 0) break;
-                w.u8(1); w.u8(0); w.u8(16); w.u16(100); w.u16(0); w.u32(0); w.u32(0x00000100u);
+                w.u8(1); w.u8(FXVM_VERSION); w.u8(CHANNELS); w.u16(LEDS);
+                w.u16(fxvm_op_count()); w.u32(fxvm_op_hash()); w.u32(0x00000200u);
                 putStr(w, "dalhal-fx-rp2040 (sim)");
+                answer(ans, seq, w);
+                return;
+            case L::OPS_GET: {
+                if (n != 2) break;
+                const uint32_t first = r.u16(), count = fxvm_op_count();
+                if (first >= count) { nak(L::NAK_BAD_INDEX, 0, (uint16_t)first); return; }
+                w.u16(count);
+                const int rowsAt = w.len;
+                w.u8(0);
+                uint8_t rows = 0;
+                for (uint32_t i = first; i < count; i++) {
+                    const fxvm_opdef_t* d = fxvm_op(i);
+                    if (!d) continue;
+                    if (w.len + 6 + (int)strlen(d->name) + (int)strlen(d->sig) > L::MAX_PAYLOAD) break;
+                    w.u8(i); w.u8(d->flags); w.u16(fxvm_op_fp(d->name, d->sig)); putStr(w, d->name); putStr(w, d->sig);
+                    rows++;
+                }
+                w.buf[rowsAt] = rows;
+                answer(ans, seq, w);
+                return;
+            }
+            case L::FX_BEGIN: {
+                if (n != 8) break;
+                const uint32_t size = r.u32();
+                if (xferActive) { fxvm_loader_abort(&loader); xferActive = false; }
+                if (size == 0 || size > FXB_MAX) { nak(L::NAK_TOO_BIG, 0, 0); return; }
+                fxvm_loader_begin(&loader, LEDS, CHANNELS, MAX_ALLOC);
+                xferActive = true; xferSize = size; xferCrc = r.u32(); xferNext = 0;
+                w.u32(FXB_MAX);
+                answer(ans, seq, w);
+                return;
+            }
+            case L::FX_DATA: {
+                if (n < 4) break;
+                if (!xferActive) { nak(L::NAK_NO_TRANSFER, 0, 0); return; }
+                const uint32_t off = r.u32(), len = (uint32_t)n - 4;
+                if (off != xferNext) { nak(L::NAK_BAD_OFFSET, 0, (uint16_t)xferNext); return; }
+                if (off + len > xferSize) { nak(L::NAK_BAD_LENGTH, 0, (uint16_t)n); return; }
+                const uint8_t e = fxvm_loader_feed(&loader, p + 4, len);
+                if (e) { xferActive = false; nak(L::NAK_FXB_REJECTED, e, loader.errRecord); return; }
+                xferNext += len;
+                w.u32(xferNext);
+                answer(ans, seq, w);
+                return;
+            }
+            case L::FX_END: {
+                if (n != 0) break;
+                if (!xferActive) { nak(L::NAK_NO_TRANSFER, 0, 0); return; }
+                xferActive = false;
+                if (xferNext != xferSize) { fxvm_loader_abort(&loader); nak(L::NAK_BAD_LENGTH, 0, (uint16_t)xferNext); return; }
+                fxvm_prog_t* np = fxvm_loader_end(&loader);
+                if (!np) { nak(L::NAK_FXB_REJECTED, loader.err, loader.errRecord); return; }
+                if (np->fileCrc != xferCrc) { fxvm_free(np); nak(L::NAK_CRC, 0, 0); return; }
+                fxvm_free(prog);
+                prog = np;
+                effectLoaded = 1; effectCrc = np->fileCrc;
+                startMs = lastFrameMs = millis();
+                frameUsAvg = frameUsMax = 0;
+                w.u8(np->nParam); putStr(w, np->name);
+                answer(ans, seq, w);
+                return;
+            }
+            case L::FX_DEFAULT:
+                if (n != 0) break;
+                if (xferActive) { fxvm_loader_abort(&loader); xferActive = false; }
+                fxvm_free(prog);
+                prog = nullptr;
+                effectLoaded = 0; effectCrc = 0;
                 answer(ans, seq, w);
                 return;
             case L::PARAM_SET: {
                 if (n != 5) break;
                 const uint8_t idx = (uint8_t)r.u8();
-                if (idx >= PARAMS) { nak(L::NAK_BAD_INDEX, idx); return; }
                 int32_t v = (int32_t)r.u32();
-                if (v < simParams[idx].min) v = simParams[idx].min;
-                if (v > simParams[idx].max) v = simParams[idx].max;
-                params[idx] = v;
+                if (prog) {
+                    if (idx >= prog->nParam) { nak(L::NAK_BAD_INDEX, 0, idx); return; }
+                    v = fxvm_param_set(prog, idx, v);
+                } else {
+                    if (idx >= PARAMS) { nak(L::NAK_BAD_INDEX, 0, idx); return; }
+                    if (v < simParams[idx].min) v = simParams[idx].min;
+                    if (v > simParams[idx].max) v = simParams[idx].max;
+                    params[idx] = v;
+                }
                 w.u32((uint32_t)v);
                 answer(ans, seq, w);
                 return;
@@ -127,9 +234,16 @@ namespace DALHAL {
             case L::PARAM_GET: {
                 if (n != 1) break;
                 const uint8_t idx = (uint8_t)r.u8();
-                if (idx >= PARAMS) { nak(L::NAK_BAD_INDEX, idx); return; }
-                w.u32((uint32_t)params[idx]); w.u32((uint32_t)simParams[idx].min); w.u32((uint32_t)simParams[idx].max);
-                putStr(w, simParams[idx].name);
+                if (prog) {
+                    if (idx >= prog->nParam) { nak(L::NAK_BAD_INDEX, 0, idx); return; }
+                    const fxvm_param_t& d = prog->params[idx];
+                    w.u32((uint32_t)fxvm_param_get(prog, idx)); w.u32((uint32_t)d.min); w.u32((uint32_t)d.max);
+                    putStr(w, d.name);
+                } else {
+                    if (idx >= PARAMS) { nak(L::NAK_BAD_INDEX, 0, idx); return; }
+                    w.u32((uint32_t)params[idx]); w.u32((uint32_t)simParams[idx].min); w.u32((uint32_t)simParams[idx].max);
+                    putStr(w, simParams[idx].name);
+                }
                 answer(ans, seq, w);
                 return;
             }
@@ -148,21 +262,23 @@ namespace DALHAL {
             }
             case L::STATUS:
                 if (n != 0) break;
-                w.u16(bootId); w.u8(resetReason); w.u8(0); w.u8(0); w.u32(0);
-                w.u16(1800); w.u16(2100); w.u8(fps); w.u8(0); w.u8(settingsSet);
-                w.u16(0); w.u8(0); w.u8(0); w.u16(0);
+                w.u16(bootId); w.u8(resetReason); w.u8(prog ? 1 : 0); w.u8(effectLoaded); w.u32(effectCrc);
+                w.u16(prog ? frameUsAvg : 1800); w.u16(prog ? frameUsMax : 2100); w.u8(fps); w.u8(0); w.u8(settingsSet);
+                w.u16(0); for (int i = 0; i < 4; i++) w.u8(lastErr[i]);
                 w.u32((millis() - bootMs) / 1000);
                 answer(ans, seq, w);
                 return;
             case L::STATS_RESET:
                 if (n != 0) break;
+                frameUsMax = 0;
+                memset(lastErr, 0, sizeof(lastErr));
                 answer(ans, seq, w);
                 return;
             default:
-                nak(L::NAK_UNKNOWN_TYPE, 0);
+                nak(L::NAK_UNKNOWN_TYPE, 0, 0);
                 return;
         }
-        nak(L::NAK_BAD_LENGTH, (uint16_t)n);
+        nak(L::NAK_BAD_LENGTH, 0, (uint16_t)n);
     }
 
 }

@@ -34,6 +34,8 @@
 #include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_UInt.h>
 #include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_Bool.h>
 #include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_String.h>
+#include <DALHAL/Core/JsonConfig/Types/Logical/String/DALHAL_JSON_Schema_StringUID_Path.h>
+#include <DALHAL/Devices/SWD_Bridge/DALHAL_SWD_Bridge.h> // defines DALHAL_DEVICE_SWD_BRIDGE when the SWD driver exists
 #include <DALHAL/Core/JsonConfig/Types/Logical/DALHAL_JSON_Schema_HardwarePin.h>
 #include <DALHAL/Core/JsonConfig/Types/Root/DALHAL_JSON_Schema_JsonObjectSchema.h>
 
@@ -55,7 +57,12 @@ namespace DALHAL {
             // RUN of the RP2040: pulled low for a hard reset (else an input, the RP2040 board has the pull-up)
             constexpr SchemaHardwarePin runPinField = {"runpin", FieldPolicy::Optional, PinFunc::OUT};
             // the uid of an SWD_BRIDGE on the same RP2040: the link waits while it flashes
-            constexpr SchemaString swdField = {"swd", FieldPolicy::Optional};
+#if defined(DALHAL_DEVICE_SWD_BRIDGE)
+            constexpr const Registry::DefineBase* swdTypes[] = { &DALHAL::SWD_Bridge::RegistryDefine, nullptr };
+            constexpr SchemaStringUID_Path swdField = {"swd", FieldPolicy::Optional, Gui::Dropdown, swdTypes};
+#endif
+            // an FX VM effect (.fxb in LittleFS) sent to the RP2040, absent = its built-in effect
+            constexpr SchemaString fxField = {"fx", FieldPolicy::Optional};
             // the settings sent to the RP2040 (FX_LINK_PROTOCOL.md 5.2); the RP2040 caps maxbrightness itself too
             constexpr SchemaUInt brightnessField = {"brightness", FieldPolicy::Optional, (uint32_t)0, (uint32_t)255, (uint32_t)255};
             constexpr SchemaUInt maxBrightnessField = {"maxbrightness", FieldPolicy::Optional, (uint32_t)0, (uint32_t)255, (uint32_t)32};
@@ -69,7 +76,10 @@ namespace DALHAL {
                 &uartField,
                 &baudField,
                 &runPinField,
+#if defined(DALHAL_DEVICE_SWD_BRIDGE)
                 &swdField,
+#endif
+                &fxField,
                 &brightnessField,
                 &maxBrightnessField,
                 &fpsField,
@@ -94,8 +104,12 @@ namespace DALHAL {
                 out->uartPort = (uint8_t)uartField.ExtractFrom(j);
                 out->baud = baudField.ExtractFrom(j);
                 out->runPin = (int)runPinField.ExtractFrom(j); // -1 when absent
+#if defined(DALHAL_DEVICE_SWD_BRIDGE)
                 const char* swd = swdField.ExtractFrom(j);
                 if (swd != nullptr) { strncpy(out->swdUid, swd, sizeof(out->swdUid) - 1); out->swdUid[sizeof(out->swdUid) - 1] = '\0'; }
+#endif
+                const char* fx = fxField.ExtractFrom(j);
+                if (fx != nullptr) { strncpy(out->fxPath, fx, sizeof(out->fxPath) - 1); out->fxPath[sizeof(out->fxPath) - 1] = '\0'; }
                 out->brightness = (uint8_t)brightnessField.ExtractFrom(j);
                 out->maxBrightness = (uint8_t)maxBrightnessField.ExtractFrom(j);
                 out->fps = (uint8_t)fpsField.ExtractFrom(j);

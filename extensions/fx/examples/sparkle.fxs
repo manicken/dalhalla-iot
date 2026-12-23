@@ -1,0 +1,17 @@
+// White sparkles that fade out through the previous frame, on a dim background that changes colour slowly.
+fx sparkle
+param density  = 3    [0..255]     // chance of a new sparkle per LED and frame, of 256
+param fade     = 230  [0..255]     // what is left of a sparkle after one frame, of 256
+param huespeed = 2000 [0..65535]   // background hue steps per second
+
+frame {
+    hue = beat16(t, huespeed)
+}
+pixel {
+    pr, pg, pb, _ = prev(led)
+    br, bg, bb = hsv16(hue, 255, 40)
+    hit = random8() < density
+    r = hit ? 255 : max(scale8(pr, fade), br)
+    g = hit ? 255 : max(scale8(pg, fade), bg)
+    b = hit ? 255 : max(scale8(pb, fade), bb)
+}

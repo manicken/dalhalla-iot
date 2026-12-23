@@ -61,7 +61,8 @@ namespace DALHAL {
             // mode "system bus": "sys", the uid of an I2C item of this file (it stays open, the system's)
             constexpr SchemaHardwarePin sdaField = {"sda", FieldPolicy::ModeDefine, (GPIO_manager::PinFunc::I2C | GPIO_manager::PinFunc::OUT | GPIO_manager::PinFunc::IN)};
             constexpr SchemaHardwarePin sclField = {"scl", FieldPolicy::ModeDefine, (GPIO_manager::PinFunc::I2C | GPIO_manager::PinFunc::OUT | GPIO_manager::PinFunc::IN)};
-            constexpr SchemaStringUID_Path sysField = {"sys", FieldPolicy::ModeDefine, Gui::Dropdown, "I2C"};
+            constexpr const Registry::DefineBase* sysTypes[] = { &DALHAL::Sys_I2C::RegistryDefine, nullptr };
+            constexpr SchemaStringUID_Path sysField = {"sys", FieldPolicy::ModeDefine, Gui::Dropdown, sysTypes};
             constexpr SchemaUInt busField = {"bus", FieldPolicy::Optional, (uint32_t)0, (uint32_t)1, (uint32_t)0};
             constexpr SchemaUInt freqField = {"freq", FieldPolicy::Optional, (uint32_t)(10 * 1000), (uint32_t)(1000 * 1000), (uint32_t)(400 * 1000)};
 

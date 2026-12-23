@@ -229,7 +229,8 @@ The command tree parses text on every call. It is for people and outside program
 
 Answers that are larger than one line are sent as **BlockStreamer** frames (`start_chunked` … `end_chunked`, with a
 tag and a data type), written straight from the device to the output in small pieces, so a large JSON answer needs no
-large buffer. See [API.md](API.md).
+large buffer. On the WebSocket every frame carries the request id of its command, so a command can also answer
+later (asynchronously) without mixing with others. See [API.md](API.md).
 
 ## Direct device access inside the device (CDR / CDW / CDE / CDA)
 

@@ -1,0 +1,21 @@
+// Fire rising up every strand (the Fire2012 idea): heat per LED drifts up, cools, and gets new sparks at the
+// bottom. On the tree the strands hang from the top, so the bottom of a strand is its last LED (i = n - 1).
+// About 36 steps per LED: on 16 x 100 LEDs it needs fps 30 (see the estimate below the editor).
+fx fire
+fps 30                        // the heat moves one LED per frame: fire is made for 30 fps (set when it is loaded)
+param cooling  = 55 [20..100]   // more = shorter flames
+param sparking = 20 [0..255]    // chance of a spark per frame in each of the 7 lowest LEDs, of 256
+state heat : u8[leds]           // one per LED of all strands
+
+pixel {
+    j = n - 1 - i               // height: 0 = the bottom of the strand
+    k = c * n + j               // the heat of this LED
+    // the pass runs from the top down, so the two below still hold the last frame: the heat drifts up
+    h = j >= 2 ? (heat[k - 1] + heat[k - 2] * 2) / 3 : heat[k]
+    h = qsub8(h, random8() % (cooling * 10 / n + 2))    // cooling * 10 / n + 2 runs once per frame
+    s = j < 7 ? sparking : 0
+    h = random8() < s ? qadd8(h, randrange(160, 255)) : h
+    heat[k] = h
+    // colour: red -> orange -> yellow as it gets hotter
+    r, g, b = hsv(h >> 3, 255, min(255, h * 2))
+}

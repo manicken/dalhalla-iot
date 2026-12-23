@@ -1,0 +1,19 @@
+/* ── Extensions tab (extensions.js loads this file); the panels use .xp-panel of css/transfer.css ── */
+#tab-extensions { overflow: auto; }
+#ex-main { display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; align-items: flex-start; }
+#ex-list { display: flex; flex-direction: column; gap: 6px; }
+.ex-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 8px; border: 1px solid var(--border-dim); border-radius: 4px; font-size: 13px; }
+.ex-row.off { opacity: 0.6; }
+.ex-name { flex: 1 1 160px; }
+.ex-info { color: var(--fg-subtle); font-size: 12px; }
+.ex-state { flex: 1 1 140px; font-size: 12px; color: var(--fg-subtle); }
+.ex-state.err { color: var(--c-red); }
+.ex-btns { display: flex; gap: 6px; }
+.cmd-btn.danger { color: var(--c-red); }
+#ex-drop { border: 2px dashed var(--border); border-radius: 4px; padding: 16px; text-align: center; font-size: 12px; color: var(--fg-subtle); }
+#ex-drop.over { border-color: var(--c-green); color: var(--c-green); }
+#ex-preview:empty { display: none; }
+#ex-preview { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+#ex-msg { padding: 0 16px 16px; font-size: 12px; }
+#ex-msg.ok { color: var(--c-green); }
+#ex-msg.err { color: var(--c-red); }

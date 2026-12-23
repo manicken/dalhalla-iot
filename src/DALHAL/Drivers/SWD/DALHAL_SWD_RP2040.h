@@ -31,7 +31,8 @@
     3. the ROM functions are looked up in the ROM table and called one by one (registers set, core resumed until it
        stops at the breakpoint): connect_internal_flash, flash_exit_xip, flash_range_erase,
        flash_range_program per RAM buffer, flash_flush_cache, flash_enter_cmd_xip
-    4. read back through XIP and compared with the file
+    4. verified per RAM buffer on the RP2040 itself: a small routine in RAM compares the flash (XIP) with the buffer
+       it was programmed from (VERIFY_CODE), only the result goes over SWD
     5. restart: RUN low (runpin) or the watchdog
   Flasher::Step() does a bounded piece of work per call (about 1 KB over SWD), so it runs from a device loop().
 */
@@ -60,6 +61,27 @@ namespace RP2040 {
     constexpr uint32_t SYSINFO_CHIP_ID = 0x40000000;
     constexpr uint32_t XIP_BASE = 0x10000000;
     constexpr uint32_t FLASH_MAX = 16u * 1024 * 1024;
+
+    /** the verify runs on the RP2040: this Thumb routine in RAM compares the flash (through XIP) with the RAM buffer
+        it was programmed from, r0 = flash address, r1 = RAM address, r2 = bytes (a multiple of 4);
+        returns r0 = 0 when equal, else the offset of the first differing word + 1. Called as the ROM functions. */
+    constexpr uint32_t VERIFY_ADDR = 0x20000010;
+    constexpr uint16_t VERIFY_CODE[] = {
+        0x2300, //       movs r3, #0
+        0x4293, // loop: cmp  r3, r2
+        0xD008, //       beq  equal
+        0x58C4, //       ldr  r4, [r0, r3]
+        0x58CD, //       ldr  r5, [r1, r3]
+        0x42AC, //       cmp  r4, r5
+        0xD101, //       bne  diff
+        0x3304, //       adds r3, #4
+        0xE7F7, //       b    loop
+        0x3301, // diff: adds r3, #1
+        0x0018, //       movs r0, r3
+        0x4770, //       bx   lr
+        0x2000, // equal: movs r0, #0
+        0x4770, //       bx   lr
+    };
 
     struct ProbeResult {
         Ack ack = Ack::NoResponse;
@@ -109,6 +131,17 @@ namespace RP2040 {
         };
         explicit Flasher(Dap& dap) : dap(dap) {}
 
+        /** where the time of the last flash update went */
+        struct Timing {
+            uint32_t phaseMs[11];  // per State (wall time, the loop gaps included)
+            uint32_t fileMs;       // reading the image file on the ESP32
+            uint32_t dataMs;       // the data blocks over SWD (to RAM, the read back)
+            uint32_t dataCycles;   // their SWD clock cycles: dataCycles / dataMs = the real SWD clock in kHz
+            uint32_t cycles;       // all SWD clock cycles
+            uint32_t waits;        // WAIT answers of the RP2040 (transfers done again)
+        };
+        const Timing& GetTiming() const { return timing; }
+
         /** opens the image and starts; runPin >= 0 is pulsed low at the end (else the watchdog restarts it) */
         bool Start(const char* path, int runPin);
         /** a bounded piece of work; true while it runs */
@@ -147,6 +180,18 @@ namespace RP2040 {
         uint32_t bufFill = 0;     // bytes in the RAM buffer of the RP2040
         uint32_t bufFlashOff = 0; // the flash offset of the buffer
         bool imageEnd = false;
+        // per RAM buffer: program, then flush + XIP on (Finish), then the verify routine (Verify); before the next
+        // buffer the flash is connected and taken out of XIP again
+        uint8_t progStep = 0;     // the pending call of Program: 1 connect, 2 exit XIP, 3 program
+        bool needReconnect = false;
+        uint32_t chunkOff = 0, chunkLen = 0; // the buffer being programmed / verified
+
+        Timing timing = {};
+        State curPhase = State::Idle;
+        uint32_t phaseStartMs = 0, cycles0 = 0, waits0 = 0;
+        /** adds the time to the phase that ended (call after every state change) */
+        void trackPhase();
+        bool stepInner();
 
         void fail(const char* why);
         bool ack(Ack a, const char* what);

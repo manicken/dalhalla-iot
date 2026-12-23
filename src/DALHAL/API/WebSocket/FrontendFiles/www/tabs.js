@@ -11,6 +11,7 @@ const TABS = {
   // the same editor page for /sys/cfg.json (config.js keeps the state of both files)
   system:  { page: 'config', script: 'config.js', api: () => window.ConfigTab },
   scripts: { script: 'scripts.js', api: () => window.ScriptsTab },
+  extensions: { script: 'extensions.js', api: () => window.ExtensionsTab },
   transfer: { script: 'transfer.js', api: () => window.TransferTab },
   info:    { script: 'sysinfo.js', api: () => window.SysInfoTab },
 };

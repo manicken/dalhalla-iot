@@ -48,18 +48,7 @@ namespace App {
 
         /** failsafe: only the command queue, no devices or scripts */
         static void execPendingCommands() {
-            while (true) {
-                CommandExecutor_LOCK_QUEUE();
-                if (DALHAL::CommandExecutor::g_pending.empty()) {
-                    CommandExecutor_UNLOCK_QUEUE();
-                    break;
-                }
-                DALHAL::PendingRequest pr = std::move(DALHAL::CommandExecutor::g_pending.front());
-                DALHAL::CommandExecutor::g_pending.pop();
-                CommandExecutor_UNLOCK_QUEUE();
-                DALHAL::ZeroCopyString zcCmd(pr.command.c_str());
-                DALHAL::CommandExecutor::execute(zcCmd, pr.cb);
-            }
+            DALHAL::CommandExecutor::ProcessPending(); // the queued WebSocket commands, with request ids
         }
 
         /**

@@ -149,7 +149,7 @@ const WifiModal = (() => {
 // (backdrop: true, closeOnEscape defaults to true when backdrop is true) —
 // nothing to wire up here.
 
-WifiModal.setSendFn((cmd) => ws.send(cmd)); // WebSocket transport
+WifiModal.setSendFn((cmd) => wsSendRaw(cmd)); // WebSocket transport
 customParsers.push((tag, text) => {
     if (tag.startsWith('wifi')) {
       WifiModal.receive(JSON.parse(text));

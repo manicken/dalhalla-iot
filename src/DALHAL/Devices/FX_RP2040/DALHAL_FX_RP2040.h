@@ -27,6 +27,7 @@
   settings and the effect params, and reads its status.
     { "type": "FX_RP2040", "uid": "tree", "rxpin": 16, "txpin": 17, "uart": 2, "baud": 2000000,
       "runpin": 4,                                     optional: RUN of the RP2040, a hard reset when the link is lost
+      "fx": "/fx/rainbow.fxb",                         optional: an FX VM effect (FXB) in LittleFS, sent to the RP2040
       "brightness": 255, "maxbrightness": 32, "fps": 50, "on": true }
   - one request at a time, 50 ms timeout, 3 tries; PING every second while the link is down
   - when the link comes up, and after every reboot of the RP2040 (bootId in STATUS changed): the params of the
@@ -34,7 +35,13 @@
   - STATUS once a second (the heartbeat)
   - "swd": "<uid of an SWD_BRIDGE>" (optional): while that bridge flashes the RP2040 the link and the RUN reset
     pause; afterwards the link starts over (docs/FX_RP2040.md, docs/SWD_BRIDGE.md)
-  - no FX VM yet: the RP2040 runs its built-in effect; loading FXB, POWER and TEST come later
+  - "fx": the .fxb is sent with FX_BEGIN/FX_DATA/FX_END when the link comes up and the RP2040 does not run it
+    already (STATUS effectCrc), after every reboot of the RP2040, and on #fx/<path>; #fxdefault goes back to the
+    built-in effect. A rejected FXB is not sent again until the next #fx/<path> (the error is in the status).
+  - #ops (read string): the op table of the FX VM of the RP2040, read with OPS_GET page by page and streamed to the
+    client that asked as one block "fx/ops" with the request id of the command (asynchronous answer,
+    CommandExecutor::Detach); nothing of it is kept here
+    POWER and TEST come later
   pc_sim has no UART: the device talks to a built-in RP2040 model (DALHAL_FX_RP2040_Sim.cpp).
 */
 
@@ -55,6 +62,7 @@
 #include <DALHAL/Core/Types/DALHAL_DeviceFunctionTable.h>
 #include <DALHAL/Drivers/UART/DALHAL_UART_Port.h>
 #include <DALHAL/Drivers/FX_Link/DALHAL_FX_LinkFrame.h>
+#include <DALHAL/API/DALHAL_CommandExecutor.h> // AsyncReply
 
 #include <DALHAL/Core/Reactive/DALHAL_ReactiveConfig.h>
 #if USING_REACTIVE(FX_RP2040)
@@ -66,11 +74,14 @@ using FX_RP2040_DeviceBase = DALHAL::Device;
 
 #define DALHAL_FX_RP2040_MAX_PARAMS 8
 #define DALHAL_FX_RP2040_PARAM_NAME 16
+#define DALHAL_FX_RP2040_FXB_MAX    16384   // the largest .fxb sent (the RP2040 firmware takes 16 KB)
+#define DALHAL_FX_RP2040_CHUNK      504     // FX_DATA bytes per request (FX_LINK_PROTOCOL.md 5.1)
 
 namespace DALHAL {
 
     namespace JsonSchema { namespace FX_RP2040 { struct Extractors; } } // forward declaration
     class SWD_Bridge;
+    class BlockStreamer;
 #if defined(DALHAL_BACKEND_PC)
     class FX_RP2040_Sim;
 #endif
@@ -118,7 +129,10 @@ namespace DALHAL {
         static HALOperationResult bracketRead_param(Device* device, const HALValue& subscript, HALValue& out);
         static HALOperationResult bracketWrite_param(Device* device, const HALValue& subscript, const HALValue& val);
         static HALOperationResult readString_status(Device* device, ZeroCopyString zcStrParameters, StringBuilderStreamer& sbs);
+        static HALOperationResult readString_ops(Device* device, ZeroCopyString zcStrParameters, StringBuilderStreamer& sbs);
         static HALOperationResult writeString_param(Device* device, const ZeroCopyString& zcStrParameters, StringBuilderStreamer& sbs);
+        static HALOperationResult writeString_fx(Device* device, const ZeroCopyString& zcStrParameters, StringBuilderStreamer& sbs);
+        static HALOperationResult exec_fxdefault(Device* device);
 
         // from the cfg (DALHAL_FX_RP2040_JSON_Schema.cpp)
         uint8_t uartPort = 0;
@@ -127,9 +141,11 @@ namespace DALHAL {
         uint32_t baud = 2000000;
         int runPin = -1;
         char swdUid[24] = {};          // the SWD_BRIDGE on the same RP2040, empty = none
+        char fxPath[64] = {};          // the FX VM effect (.fxb in LittleFS), empty = the built-in effect
         uint8_t brightness = 255;
         uint8_t maxBrightness = 32;
-        uint8_t fps = 50;
+        uint8_t fps = 50;              // asked now: cfg, then the fps of a loaded effect, #fps (e.g. from HASS)
+        uint8_t cfgFps = 50;           // the cfg value: for the built-in effect and effects without their own fps
         bool on = true;
 
         Drivers::UART_Port* port = nullptr;
@@ -165,6 +181,35 @@ namespace DALHAL {
         uint32_t downSinceMs = 0;
         uint32_t lastResetMs = 0;
         uint32_t resetUntilMs = 0;     // RUN held low until
+
+        // the FX VM effect: Check = ask STATUS whether the RP2040 runs it already, Pending = send it
+        enum class FxState : uint8_t { None, Check, Pending, Sending, Loaded, Failed };
+        FxState fxState = FxState::None;
+        uint8_t* fxBuf = nullptr;      // the .fxb while it is sent (at most DALHAL_FX_RP2040_FXB_MAX bytes)
+        uint32_t fxSize = 0, fxCrc = 0, fxOff = 0;
+        bool fxKeepParams = false;     // a resend (reboot of the RP2040): the params written here stay
+        bool needFxDefault = false;
+        uint8_t fxFps = 0;             // the fps of the effect file (FXB header byte 32), 0 = not set
+        bool fxApplyFps = false;       // a new effect was chosen (cfg, #fx): its fps is set when it runs
+        void fxApplyEffectFps();
+        uint8_t fxRestarts = 0;
+        char fxName[32] = {};
+        char fxError[64] = {};
+        uint32_t rpEffectCrc = 0;
+        uint16_t opCount = 0;
+        uint32_t opHash = 0;
+
+        // #ops: the op table streamed from OPS_GET answers to the client that asked (only while it runs)
+        AsyncReply opsReply;
+        BlockStreamer* opsStream = nullptr;
+        uint16_t opsNext = 0;          // first index of the next OPS_GET
+        uint16_t opsRows = 0;          // rows written so far
+        void opsBegin(uint32_t count);
+        void opsFinish(const char* error);
+        bool fxLoadFile();
+        void fxDrop();
+        void fxFail(const char* msg);
+        void paramsNewEffect();
 
         // from the RP2040
         uint8_t protoVersion = 0, fxbVersion = 0, nChannels = 0;

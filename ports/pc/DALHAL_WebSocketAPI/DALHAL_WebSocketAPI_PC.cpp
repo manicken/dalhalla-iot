@@ -144,12 +144,13 @@ namespace DALHAL {
             }
         }
 
-        void sendToClient(int clientId, const std::string& msg, DALHAL::CmdCbType type) {
+        /** false when the client is gone */
+        bool sendToClient(int clientId, const std::string& msg, DALHAL::CmdCbType type) {
             std::lock_guard<std::mutex> lock(clientsMutex_);
             auto it = clients_.find(clientId);
-            if (it != clients_.end()) {
-                sendWebSocketFrame(it->second, msg, type);
-            }
+            if (it == clients_.end()) return false;
+            sendWebSocketFrame(it->second, msg, type);
+            return true;
         }
 
     private:
@@ -283,6 +284,7 @@ namespace DALHAL {
                 // /fs?path=/file: GET reads, PUT writes (raw body), DELETE removes a file (the Config tab, extensions)
                 // /fs?op=mounts: one littlefs (the Files tab)
                 // /fs?op=mkdir&path=/dir: creates a folder (409 when it exists; the unzip of the Files tab)
+                // /fs?op=rename&from=&to=: renames a file or a folder (the Extensions tab)
                 // the other /fs operations are not simulated
                 if (path == "/fs") {
                     std::string query;
@@ -319,6 +321,17 @@ namespace DALHAL {
                         const bool ok = !existed && fs::create_directories(d, ec);
                         const char* msg = existed ? "exists" : ok ? "{\"ok\":true}" : "could not create";
                         sendHttpResponse(clientSocket, existed ? "409 Conflict" : ok ? "200 OK" : "500 Internal Server Error", ok ? "application/json" : "text/plain", (const uint8_t*)msg, strlen(msg), false);
+                        return;
+                    }
+                    if (param("op") == "rename") { // from, to (a file or a folder; the Extensions tab turns one off with it)
+                        const std::string from = param("from"), to = param("to");
+                        bool ok = !from.empty() && !to.empty() && from.find("..") == std::string::npos && to.find("..") == std::string::npos;
+                        const fs::path a = fsRoot / fs::path(ok ? from.substr(from[0] == '/' ? 1 : 0) : "");
+                        const fs::path b = fsRoot / fs::path(ok ? to.substr(to[0] == '/' ? 1 : 0) : "");
+                        if (ok && (!fs::exists(a, ec) || fs::exists(b, ec))) ok = false;
+                        if (ok) { fs::rename(a, b, ec); ok = !ec; }
+                        const char* msg = ok ? "{\"ok\":true}" : "rename failed";
+                        sendHttpResponse(clientSocket, ok ? "200 OK" : "409 Conflict", ok ? "application/json" : "text/plain", (const uint8_t*)msg, strlen(msg), false);
                         return;
                     }
                     if (param("op").empty() && !dirPath.empty() && dirPath.find("..") == std::string::npos) {
@@ -452,9 +465,7 @@ namespace DALHAL {
                             [clientId, this](const ZeroCopyString& body, CmdCbType type) -> bool {
                                 // sendToClient(int clientId, const std::string& msg, DALHAL::CmdCbType type)
                                 std::string cmd = body.ToString();
-                                sendToClient(clientId, cmd, type);
-                                              
-                                return true;
+                                return sendToClient(clientId, cmd, type);
                             }
                         });
                         CommandExecutor_UNLOCK_QUEUE();

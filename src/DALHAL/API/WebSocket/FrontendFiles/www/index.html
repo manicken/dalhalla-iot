@@ -28,6 +28,7 @@
       <a href="#config" data-tab="config">Config</a>
       <a href="#system" data-tab="system" title="/sys/cfg.json: SD card, SPI buses, W5500 (read at boot)">System</a>
       <a href="#scripts" data-tab="scripts">Scripts</a>
+      <a href="#extensions" data-tab="extensions" title="GUI extensions in /api/ext: install from a zip, turn on/off, remove">Extensions</a>
       <a href="#transfer" data-tab="transfer">Import/Export</a>
       <a href="#info" data-tab="info" title="build (date/time, git), chip, partition, heap, uptime">System Info</a>
     </nav>
@@ -207,6 +208,9 @@
   </div>
   <div id="scr-footer"><span id="scr-msg"></span><span id="scr-editor-kind"></span></div>
 </div>
+
+<!-- ── Tab: Extensions, the GUI extensions in /api/ext (extensions.js builds the page when the tab is first shown) ── -->
+<div id="tab-extensions" class="tab-page" hidden></div>
 
 <!-- ── Tab: Import/Export, cfg.json + the scripts as one zip (transfer.js is loaded when the tab is first shown) ── -->
 <div id="tab-transfer" class="tab-page" hidden>

@@ -25,6 +25,7 @@
 
 #include <DALHAL/API/DALHAL_CommandCallback.h>
 #include <DALHAL/API/DALHAL_BlockStreamer.h>
+#include <DALHAL/API/DALHAL_CommandExecutor.h> // WithRequestId
 #include <DALHAL/API/DALHAL_StringBuilderStreamer.h>
 
 #if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
@@ -311,7 +312,8 @@ void Logger::EmitLastEntry()
 {
     // actually this is a bad idea, as it's very slow and we need to make sure that the Logger is not misused
 #if !(defined(ESP8266) || defined(ESP32)) 
-    DALHAL::BlockStreamer bs(DALHAL::WebSocketAPI::BroadcastCb, "log entry", DALHAL::BlockStreamer::DataType::PlainText);
+    // request id 0: not the answer of a command (docs/API.md), never mixed with one
+    DALHAL::BlockStreamer bs(DALHAL::CommandExecutor::WithRequestId(DALHAL::WebSocketAPI::BroadcastCb, 0), "log entry", DALHAL::BlockStreamer::DataType::PlainText);
 
     getLastEntry().PrintTo(bs.writer());
 

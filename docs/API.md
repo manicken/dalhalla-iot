@@ -10,7 +10,7 @@ for every command; the GUI console turns it into buttons and autocomplete.
 
 | Transport | Address | Request | Answer |
 |---|---|---|---|
-| WebSocket | `ws://<device-ip>/ws` (port 80) | one text message per command | text messages (control) and binary messages (data), see below |
+| WebSocket | `ws://<device-ip>/ws` (port 80) | one text message per command | text messages (control) and binary messages (data), with request ids, see below |
 | Serial | USB-UART, or USB-Serial/JTAG on ESP32-C3/C6, 115200 baud | one line per command | lines, each ending with `\r\n` |
 
 The serial port also carries the log output; a client finds the answers by their frames.
@@ -32,6 +32,32 @@ An answer is streamed in pieces, so no answer needs a buffer of its full size on
   for `{"type":"start_chunked"}` anywhere in a line.
 
 Errors without an answer block come as one JSON object, e.g. `{"error":"...","cmd":"..."}`.
+
+### Request ids (WebSocket)
+
+Every command that comes over the WebSocket gets a request id, 1..255, so answers that come later (asynchronous
+ones) never mix with the answers of other commands:
+
+```text
+{"id":7,"type":"cmd"}                                  the oldest command this client sent got id 7
+{"id":7,"type":"start_chunked"}
+[7] ...data...                                         binary message: the first byte is the id
+{"id":7,"type":"end_chunked","tag":"hal/read/value","dataType":"json"}
+{"id":7,"type":"done"}                                 the command and all its answers are finished
+```
+
+- The device runs the commands of a client in the order they were sent, and `cmd` comes before any answer of a
+  command. So the n-th `cmd` belongs to the n-th command sent; the client does not choose ids.
+- Every text message of a command is a JSON object with `"id"`; every binary message starts with the id byte.
+- A command may answer with more than one block, and an asynchronous one (e.g. `hal/read/string/<uid>#ops` of an
+  FX_RP2040, which waits for another chip) answers at once, then streams more blocks with the same id while other
+  commands run, and sends `done` at the end. Code on the device: `CommandExecutor::Detach` / `Release`
+  (`AsyncReply`).
+- The ids go round (1, 2, ... 255, 1, ...), skipping ids still in use, so a freed id is the last to be used again.
+  When all 255 are in use, a command is refused: `{"type":"cmd","id":0,"error":"busy"}`.
+- Id 0 marks blocks that are not the answer of a command (the log entries of the PC build).
+- Plain text control messages (e.g. `wifi/set_b64/OK`) carry no id.
+- The serial port has no ids: its commands run one at a time and cannot answer asynchronously.
 
 ### Pushed messages (WebSocket)
 

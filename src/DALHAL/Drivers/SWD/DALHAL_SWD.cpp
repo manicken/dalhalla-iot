@@ -218,7 +218,10 @@ namespace SWD {
     Ack Dap::xfer(bool ap, bool read, uint8_t addr, uint32_t& data, const char* what) {
         const uint8_t req = Request(ap, read, addr);
         Ack a = Ack::WAIT;
-        for (int i = 0; i < WAIT_RETRIES && a == Ack::WAIT; i++) a = port.Transfer(req, data);
+        for (int i = 0; i < WAIT_RETRIES && a == Ack::WAIT; i++) {
+            a = port.Transfer(req, data);
+            if (a == Ack::WAIT) waits++;
+        }
         if (a != Ack::OK) {
             lastError = what;
             if (a == Ack::FAULT) ClearErrors();

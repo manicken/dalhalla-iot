@@ -92,7 +92,7 @@ The GUI runs the same checks while you edit.
 | `REGO600` | heat pump controller (Rego 600 series), registers as `items` | `rxpin`, `txpin`, `refreshtimesec`, `items` with `regname` |
 | `HAN` | electricity meter HAN/P1 port | `rxpin`, `uart`, `baud`, `invert` |
 | `REGO600_PANEL` | man in the middle on the REGO600 front panel I2C: virtual screen and buttons, ESP-IDF only ([REGO600_PANEL.md](REGO600_PANEL.md)) | `regosdapin`, `regosckpin`, `panelsdapin`, `panelsckpin`, `pulsepin` |
-| `FX_RP2040` | an RP2040 driving 16 LED strands (flagpole tree) over a UART link: brightness cap, effect params, status, ESP-IDF only ([FX_RP2040.md](FX_RP2040.md)) | `rxpin`, `txpin`, `runpin`, `maxbrightness`, `fps`, `swd` |
+| `FX_RP2040` | an RP2040 driving 16 LED strands (flagpole tree) over a UART link: brightness cap, effect params, status, ESP-IDF only ([FX_RP2040.md](FX_RP2040.md)) | `rxpin`, `txpin`, `runpin`, `fx`, `maxbrightness`, `fps`, `swd` |
 | `SWD_BRIDGE` | SWD port of the ESP32 to a microcontroller (RP2040): probe and firmware update over WiFi, ESP-IDF only ([SWD_BRIDGE.md](SWD_BRIDGE.md)) | `swclk`, `swdio`, `runpin`, `target` |
 | `UART_BRIDGE` | serial port reachable over TCP and WebSocket | `rxpin`, `txpin`, `uart`, `baud`, `tcpPort`, `ws`, `maxClients` |
 | **Services** | | |

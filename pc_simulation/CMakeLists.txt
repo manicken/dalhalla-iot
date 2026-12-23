@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(DalhalPC LANGUAGES CXX)
+project(DalhalPC LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -75,6 +75,7 @@ file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS
     ${CMAKE_CURRENT_SOURCE_DIR}/main_pc.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/commandLoop.cpp
     ${REPO_ROOT}/src/*.cpp
+    ${REPO_ROOT}/src/*.c
     ${REPO_ROOT}/ports/common/*.cpp
     ${REPO_ROOT}/ports/pc/*.cpp
     ${REPO_ROOT}/lib/PubSubClient/src/PubSubClient.cpp

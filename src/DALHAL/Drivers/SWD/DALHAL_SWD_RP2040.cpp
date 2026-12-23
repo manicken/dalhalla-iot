@@ -179,9 +179,21 @@ namespace RP2040 {
         return "?";
     }
 
+    void Flasher::trackPhase() {
+        const uint32_t now = millis();
+        if (state != curPhase) {
+            timing.phaseMs[(uint8_t)curPhase] += now - phaseStartMs;
+            curPhase = state;
+            phaseStartMs = now;
+        }
+        timing.cycles = dap.Cycles() - cycles0;
+        timing.waits = dap.Waits() - waits0;
+    }
+
     void Flasher::fail(const char* why) {
         error = why;
         state = State::Failed;
+        trackPhase();
         elapsedMs = millis() - startMs;
         reader.Close();
         callFn = 0;
@@ -209,10 +221,18 @@ namespace RP2040 {
         waitUntilMs = 0;
         done = bufFill = bufFlashOff = 0;
         imageEnd = false;
+        progStep = 0;
+        needReconnect = false;
+        chunkOff = chunkLen = 0;
         callFn = 0;
         prepStep = finishStep = 0;
         tries = 0;
         rescued = false;
+        timing = {};
+        curPhase = State::Rescue;
+        phaseStartMs = startMs;
+        cycles0 = dap.Cycles();
+        waits0 = dap.Waits();
         if (!reader.Open(path)) { fail(reader.Error()); return false; }
         eraseLen = (reader.Size() + 4095u) & ~4095u;
         error = "";
@@ -291,31 +311,42 @@ namespace RP2040 {
     }
 
     bool Flasher::stepProgram() {
-        if (callFn != 0) { // flash_range_program of the buffer
+        if (callFn != 0) {
             const int r = pollCall();
             if (r <= 0) return r == 0;
-            bufFlashOff += (bufFill + 255u) & ~255u;
+            if (progStep == 1) { progStep = 2; return startCall(fnExitXip, 0, 0, 0, 0, 1000); }
+            if (progStep == 2) { progStep = 3; return startCall(fnProgram, bufFlashOff, BUF_ADDR, chunkLen, 0, 10000); }
+            // flash_range_program returned: flush, XIP on and verify this buffer
+            progStep = 0;
+            chunkOff = bufFlashOff;
+            bufFlashOff += chunkLen;
             bufFill = 0;
-            if (imageEnd) state = State::Finish;
+            state = State::Finish;
+            finishStep = 0;
             return true;
         }
         if (!imageEnd && bufFill < BUF_SIZE) {
             uint8_t buf[STEP_BYTES];
+            const uint32_t tf = millis();
             uint32_t n = reader.Read(buf, STEP_BYTES);
+            timing.fileMs += millis() - tf;
             if (reader.Error()[0] != '\0') { fail(reader.Error()); return false; }
             if (n == 0) {
                 imageEnd = true;
             } else {
                 const uint32_t n4 = (n + 3u) & ~3u;
                 for (uint32_t i = n; i < n4; i++) buf[i] = 0xFF;
+                const uint32_t td = millis(), cd = dap.Cycles();
                 if (!ack(dap.WriteBlock(BUF_ADDR + bufFill, buf, n4), "write to RAM")) return false;
+                timing.dataMs += millis() - td;
+                timing.dataCycles += dap.Cycles() - cd;
                 bufFill += n4;
                 done += n;
                 if (done >= reader.Size()) imageEnd = true;
                 if (bufFill < BUF_SIZE && !imageEnd) return true;
             }
         }
-        if (bufFill == 0) { state = State::Finish; return true; }
+        if (bufFill == 0) { state = State::Restart; tries = 0; return true; } // all written and verified
         // pad the buffer to a whole flash page (256 bytes) with the erased value
         const uint32_t padded = (bufFill + 255u) & ~255u;
         if (padded > bufFill) {
@@ -323,26 +354,31 @@ namespace RP2040 {
             memset(ff, 0xFF, sizeof(ff));
             if (!ack(dap.WriteBlock(BUF_ADDR + bufFill, ff, padded - bufFill), "write to RAM")) return false;
         }
-        return startCall(fnProgram, bufFlashOff, BUF_ADDR, padded, 0, 10000);
+        chunkLen = padded;
+        if (needReconnect) { // the previous buffer left the flash in XIP mode
+            needReconnect = false;
+            progStep = 1;
+            return startCall(fnConnect, 0, 0, 0, 0, 1000);
+        }
+        progStep = 3;
+        return startCall(fnProgram, bufFlashOff, BUF_ADDR, chunkLen, 0, 10000);
     }
 
+    /** the verify routine on the RP2040 compares the flash of this buffer with the RAM buffer */
     bool Flasher::stepVerify() {
-        uint8_t want[STEP_BYTES];
-        uint8_t got[STEP_BYTES];
-        const uint32_t n = reader.Read(want, STEP_BYTES);
-        if (reader.Error()[0] != '\0') { fail(reader.Error()); return false; }
-        if (n == 0) { state = State::Restart; tries = 0; return true; }
-        const uint32_t n4 = (n + 3u) & ~3u;
-        if (!ack(dap.ReadBlock(XIP_BASE + done, got, n4), "read back")) return false;
-        for (uint32_t i = 0; i < n; i++) {
-            if (got[i] != want[i]) {
-                static char msg[80];
-                snprintf(msg, sizeof(msg), "verify: differs at offset 0x%06X (0x%02X, expected 0x%02X)", (unsigned)(done + i), got[i], want[i]);
-                fail(msg);
-                return false;
-            }
+        if (callFn == 0) return startCall(VERIFY_ADDR | 1, XIP_BASE + chunkOff, BUF_ADDR, chunkLen, 0, 5000);
+        const int r = pollCall();
+        if (r <= 0) return r == 0;
+        uint32_t res = 0;
+        if (!ack(dap.ReadReg(0, res), "verify: result")) return false;
+        if (res != 0) {
+            static char msg[64];
+            snprintf(msg, sizeof(msg), "verify: the flash differs at offset 0x%06X", (unsigned)(chunkOff + res - 1));
+            fail(msg);
+            return false;
         }
-        done += n;
+        if (imageEnd) { state = State::Restart; tries = 0; }
+        else { needReconnect = true; state = State::Program; }
         return true;
     }
 
@@ -404,6 +440,12 @@ namespace RP2040 {
 
     bool Flasher::Step() {
         if (!Busy()) return false;
+        const bool r = stepInner();
+        trackPhase();
+        return r;
+    }
+
+    bool Flasher::stepInner() {
         if (waitUntilMs != 0 && state != State::Restart) {
             if ((int32_t)(millis() - waitUntilMs) < 0) return true;
             waitUntilMs = 0;
@@ -451,6 +493,9 @@ namespace RP2040 {
                     if (!lookupRom()) return false;
                     static const uint8_t bkpt[] = { 0x00, 0xBE, 0x00, 0xBE }; // bkpt #0
                     if (!ack(dap.WriteBlock(TRAP_ADDR, bkpt, 4), "write the breakpoint")) return false;
+                    uint8_t code[sizeof(VERIFY_CODE)];
+                    for (size_t i = 0; i < sizeof(VERIFY_CODE) / 2; i++) { code[i * 2] = (uint8_t)VERIFY_CODE[i]; code[i * 2 + 1] = (uint8_t)(VERIFY_CODE[i] >> 8); }
+                    if (!ack(dap.WriteBlock(VERIFY_ADDR, code, sizeof(code)), "write the verify routine")) return false;
                     return startCall(fnConnect, 0, 0, 0, 0, 1000);
                 }
                 if (prepStep == 1) return startCall(fnExitXip, 0, 0, 0, 0, 1000);
@@ -474,10 +519,7 @@ namespace RP2040 {
                 }
                 if (finishStep == 0) return startCall(fnFlush, 0, 0, 0, 0, 1000);
                 if (finishStep == 1) return startCall(fnEnterXip, 0, 0, 0, 0, 1000);
-                // read back what was written
-                if (!reader.Open(path)) { fail(reader.Error()); return false; }
-                done = 0;
-                state = State::Verify;
+                state = State::Verify; // the flash is readable again (XIP): compare it with the RAM buffer
                 return true;
             }
             case State::Verify:

@@ -1,0 +1,14 @@
+// Soft coloured twinkles: every LED glows up and down on its own phase (value noise over time).
+fx twinkle
+param speed = 300 [1..5000]   // how fast they change (noise cells per 256 s)
+param sat   = 200 [0..255]
+param level = 255 [0..255]
+
+frame {
+    z = mulshr(t, speed, 10)         // t * speed / 1024 with a 64-bit product: never wraps in practice
+}
+pixel {
+    v = noise8(led * 97, z)          // its own phase per LED
+    v = scale8(gamma8(v), level)
+    r, g, b = hsv(hash(led, 1) & 255, sat, v)
+}

@@ -9,7 +9,11 @@ function toggleTheme() {
 // ── WebSocket ─────────────────────────────────────────────────────────────────
 let ws;
 const RECONNECT_MS = 2000;
-let chunks = [];
+// request ids (docs/API.md): the device marks every answer with the id of its command, so answers that come later
+// (asynchronous ones) never mix with others. {"type":"cmd","id":n} tells which id the oldest sent command got.
+const chunksById = new Map(); // id -> [Uint8Array] of the open chunked answer
+const sendFifo = [];          // sent commands still waiting for their {"type":"cmd"}: { cmd }
+const reqById = new Map();    // id -> the sent command, until {"type":"done"}
 const decoder = new TextDecoder('utf-8');
 const customParsers = []; // (tag, text) => true when it took a chunked json answer (wifi-config.js, extensions)
 // listeners of extensions (ext-loader.js): connect(), disconnect(), log(entry) of a device message
@@ -21,19 +25,27 @@ function wsRunHooks(name, arg) {
 // ── wsRequest: a command whose answer is wanted by code (e.g. a tab), not shown in the console log ──
 // The device answers only the client that asked, every chunked answer has a tag (BlockStreamer),
 // an unknown/failed command answers {"error":..,"cmd":..} as one text frame.
-const wsWaiters = []; // { cmd, tag, resolve, reject, timer }
+const wsWaiters = []; // { cmd, tag, rec, resolve, reject, timer }
+
+/** every command goes out through here (the order is how the request ids are matched) */
+function wsSendRaw(cmd, rec) {
+  rec = rec || { cmd };
+  sendFifo.push(rec);
+  ws.send(cmd);
+  return rec;
+}
 
 /** sends cmd, resolves with the text of the next chunked answer with the given tag */
 function wsRequest(cmd, tag, timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) { reject(new Error('WebSocket not connected')); return; }
-    const w = { cmd, tag, resolve, reject };
+    const w = { cmd, tag, rec: { cmd }, resolve, reject };
     w.timer = setTimeout(() => {
       wsWaiters.splice(wsWaiters.indexOf(w), 1);
       reject(new Error(`no answer to ${cmd}`));
     }, timeoutMs);
     wsWaiters.push(w);
-    ws.send(cmd);
+    wsSendRaw(cmd, w.rec);
   });
 }
 
@@ -72,15 +84,32 @@ function connect() {
       let jsonData;
       try {
         jsonData = JSON.parse(evt.data);
-        if (jsonData.type === 'start_chunked') {
-          chunks = [];
+        if (jsonData.type === 'cmd') { // the oldest sent command got this id (0 = refused)
+          const rec = sendFifo.shift();
+          if (rec && jsonData.id) reqById.set(jsonData.id, rec);
+          if (jsonData.error) {
+            if (!rec || !wsDeliver((w) => w.rec === rec, (w) => w.reject(new Error(`${jsonData.error}: ${rec.cmd}`))))
+              logText(`device ${jsonData.error}: ${rec ? rec.cmd : '?'}\n`);
+          }
+          return;
+        } else if (jsonData.type === 'done') { // the command and all its answers are finished
+          const rec = reqById.get(jsonData.id);
+          reqById.delete(jsonData.id);
+          chunksById.delete(jsonData.id);
+          if (rec) while (wsDeliver((w) => w.rec === rec, (w) => w.reject(new Error(`no ${w.tag} answer to ${w.cmd}`))));
+          return;
+        } else if (jsonData.type === 'start_chunked') {
+          chunksById.set(jsonData.id, []);
         } else if (jsonData.type === 'end_chunked') {
+          const chunks = chunksById.get(jsonData.id) || [];
+          chunksById.delete(jsonData.id);
           const total = chunks.reduce((s, c) => s + c.length, 0);
           const merged = new Uint8Array(total);
           let offset = 0;
           for (const c of chunks) { merged.set(c, offset); offset += c.length; }
           const text = decoder.decode(merged);
-          if (wsDeliver((w) => w.tag === jsonData.tag, (w) => w.resolve(text))) return;
+          const rec = reqById.get(jsonData.id);
+          if (wsDeliver((w) => w.tag === jsonData.tag && (!rec || w.rec === rec), (w) => w.resolve(text))) return;
           if (jsonData.dataType === 'json') {
             try { 
               let parsedJson = JSON.parse(text);
@@ -112,12 +141,16 @@ function connect() {
         logText(evt.data);
       }
     } else {
-      chunks.push(new Uint8Array(evt.data));
+      const bytes = new Uint8Array(evt.data); // [request id, data...]
+      const id = bytes[0];
+      if (!chunksById.has(id)) chunksById.set(id, []);
+      chunksById.get(id).push(bytes.subarray(1));
     }
   };
 
   ws.onclose = () => {
     for (const w of wsWaiters.splice(0)) { clearTimeout(w.timer); w.reject(new Error('WebSocket closed')); }
+    sendFifo.length = 0; reqById.clear(); chunksById.clear();
     setWsStatus(false, `Disconnected — reconnecting in ${RECONNECT_MS/1000}s…`);
     wsRunHooks('disconnect');
     logText('Disconnected, reconnecting…\n');
@@ -131,7 +164,7 @@ function wsSend(cmd) {
   const trimmed = cmd.trim().replace(/\/$/, '');
   if (!trimmed) return;
   if (ws && ws.readyState === WebSocket.OPEN) {
-    ws.send(trimmed);
+    wsSendRaw(trimmed);
     termPrintLine('> ' + trimmed, 'line-prompt');
   } else {
     termPrintLine('Not connected', 'line-err');

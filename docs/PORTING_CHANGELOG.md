@@ -39,6 +39,104 @@ This file lists what has been done, one chapter per day, newest first.
 
 ---
 
+## 2026-12-22
+
+### Added
+
+- `tools/dalhal_flash.py`: flash a target through a SWD_BRIDGE from a PC in one command (upload over HTTP, flash
+  over the WebSocket API, wait for the result, show the device log). Settings in `dalhal.json` in the firmware
+  project (`host`, `swd`; `swd` is found by itself when the device has only one). Standard library only. The RP2040
+  FX firmware has a copy and the VS Code tasks *Flash via DALHAL* and *Probe via DALHAL*. Works on hardware (.29).
+- SWD_BRIDGE: a `timing` object in the flash result (broadcast and status) with ms per phase (rescue, connect,
+  prepare, erase, program, finish, verify, restart), the file reading time, the time and the real clock (kHz) of the
+  data blocks over SWD, all SWD cycles and the WAIT answers. It shows where the 3 s of a flash on hardware go.
+- FX VM (FX_VM_SPEC.md version 1): `src/DALHAL/FX/fxvm.c` (+ `fxvm.h`, `fxvm_tables.h`), plain C, the same files
+  as in the RP2040 firmware (v0.2): push loader with all checks of section 6, one allocation, 62 ops (core, led
+  math, color, random, arrays; exact definitions in section 7.1), runtime with the previous frame and a run guard.
+  The FXB rainbow gives the same bits as the built-in one. pc_sim compiles `src/*.c` now (C enabled in its CMake).
+  The IDF component builds all of `src/` now (`*.cpp` and `*.c`, a short exclude list), as the Arduino build did.
+- FX_RP2040: effects. cfg `fx` (an `.fxb` in LittleFS), `#fx/<path>`, `#fxdefault`; the file is sent with
+  `FX_BEGIN`/`FX_DATA`/`FX_END` when the link comes up and the RP2040 does not run it already (`effectCrc`), after
+  every reboot of the RP2040 (params written here are kept), and on `#fx`. The status has an `fx` object (path,
+  state, name, error) and `opCount`. A rejected FXB keeps the old effect and is not sent again until the next `#fx`.
+  The pc_sim model of the RP2040 runs the real VM (`OPS_GET`, `FX_*`, renders at fps). Tested in pc_sim: load from
+  cfg, switch, params by name, resend after a reboot, a rejected FXB (check 8), a missing file, `#fxdefault`.
+  On hardware (.29, RP2040 v0.2, 16 x 100 LEDs at 50 fps): rainbow.fxb 6.0 ms per frame (built-in 4.5 ms),
+  sparkle.fxb 10.2 ms (the VM about 7 ms of it, under the run guard limit), param by name, bad.fxb rejected with
+  the old effect kept, `#fxdefault`: all OK.
+- Extensions tab (`www/extensions.js`, `css/extensions.css`): the installed extensions in `/api/ext` with file count,
+  size and load state, turn off/on (rename to/from `_<name>`), download as `<name>.zip`, remove. Install takes a zip in
+  any layout: the folder (`<name>/main.js ...`), the files at the top (the name comes from the zip name) or the full
+  path (`api/ext/<name>/...`); other files are left out, an installed extension (also one that is off) is replaced.
+  pc_sim `/fs` got `op=rename` (the firmware already had it). Tested in pc_sim: all three layouts, off/on, download,
+  replace while off, remove.
+- `tools/pack_fs_zips.py`: reproducible zips (sorted, fixed time stamp). `extensions/<name>.zip` keeps the
+  `<name>/...` layout of the repo (installed with the Extensions tab), new `fxExamples/fx-examples.zip` has the full
+  path (`fx/rainbow.fxb`, `fx/sparkle.fxb`, `fx/bad.fxb`) and is unpacked in the root of LittleFS with the Files tab.
+  EXTENSIONS.md and FX_RP2040.md describe the install.
+- FX tab (`extensions/fx`, FX_EFFECTS.md): write LED effects as text (`.fxs`) and run them on an FX_RP2040.
+  `fxc.js` compiles the language to FXB (params, consts, state arrays with `leds` lengths, `order reverse`, C
+  operators, every op as a function, several results `r, g, b = hsv(...)`); constant expressions are folded and
+  pixel expressions that are the same for every LED are moved to the end of `frame`. `fxvm.js` is the VM in
+  JavaScript (loader checks, alloc size, all ops) for the live preview (tree from above or strands side by side),
+  bit exact against `fxvm.c`. The tab shows the steps per LED and the estimated time per frame on the RP2040 (about
+  0.35 µs per step per LED, measured), param sliders (live to the device), send to device, built-in, keep in cfg.
+  Examples: rainbow and sparkle (give exactly the old hand-made `.fxb`), fire, spiral, twinkle. Tested in pc_sim
+  with a headless browser.
+- `tools/fxtest`: `fxtest.js` compiles `.fxs` files and compares the JS VM with `fxvm.c` (`fxrun.c`) frame by frame
+  by CRC. All examples and `fxExamples/*.fxb` are bit exact (16 x 100 LEDs, 60 frames); `bad.fxb` is rejected by
+  both with check 8.
+- FX_RP2040: `opHash` in the status (the fingerprint of the op table), the FX tab warns when it differs.
+- WebSocket API: request ids (API.md). Every queued command gets an id 1..255 (round robin, a 256-byte table):
+  `{"type":"cmd","id":n}` first, then its text frames with `"id":n` and its binary frames with the prefix byte n,
+  then `{"type":"done","id":n}`. Answers can now come later without mixing with other commands:
+  `CommandExecutor::Detach`/`Release` (`AsyncReply`) for asynchronous answers. The prefix costs no copy (a spare byte
+  in front of the StringBuilderStreamer buffer). All command loops (DALHAL, pc_sim, failsafe) use
+  `CommandExecutor::ProcessPending()`. The GUI (`main.js`) keeps one data buffer per id and matches answers by id;
+  a command that ends without the wanted answer is rejected at once (`done`) instead of after the timeout.
+  `dalhal_flash.py` (both copies) understands the ids. The log blocks of the PC build use id 0.
+- FX_RP2040 `#ops`: the op table of the RP2040, read with `OPS_GET` page by page and streamed to the client as the
+  block `fx/ops` (asynchronous, nothing kept on the ESP32). The FX tab reads it when `opHash` differs and shows which
+  ops differ. Tested in pc_sim: commands sent back to back (each answer under its own id, `#ops` arrives after the
+  others under its first id), the table equal to the one of `fxvm.js` (62 ops), `#ops` twice (busy), the GUI with
+  four parallel requests.
+- FX tab: a 3D view of the flagpole tree (the default view): a cone of strands from the pole top to the ground,
+  drag to turn, wheel to zoom, double click for the start view; settings width and top (% of the height) and rotate
+  (off by default), kept in the browser. Canvas 2D, no library. Tested in pc_sim.
+- FX effects with their own fps: `fps 30` in the `.fxs` (FXB header byte 32, was reserved; loaders ignore it, the
+  RP2040 firmware needs no change). FX_RP2040 asks that fps when a new effect is chosen and runs (cfg `fx` at start,
+  `#fx`), the cfg `fps` for effects without one and for `#fxdefault`; `#fps` (HASS) overrides it until the next
+  effect, also over a reboot of the RP2040. Status: `cfgFps`, `fx.fps`. `StateChange` also fires when the RP2040 has
+  applied the settings, so HASS shows the fps that runs. The FX tab previews and estimates at the fps of the
+  effect; fire.fxs has `fps 30`. Tested in pc_sim: cfg start with fire (30), `#fx` fire (30), `#fps 40`, RP2040
+  reboot (stays 40), `#fx` rainbow (50 from cfg), `#fxdefault` (50). HASS not tested.
+
+### Changed
+
+- Build: VS Code/PlatformIO "Clean" ran a build instead of cleaning in all root envs (`idf_*`, `recovery_*`,
+  `full_*`, pc_sim). PlatformIO runs SCons with `--clean` and never passes `clean` as a target, so the scripts saw
+  no clean. `pio_subproject.py`, `pio_full_image.py`, `pio_native.py` and `pio_target_check.py` ask
+  `env.GetOption("clean")` now (Full Clean is passed on as `fullclean`). Confirmed in VS Code.
+- Build: `tools/idf_srcwatch.py` also hashes `targets/esp-idf/components/*/CMakeLists.txt`, so a changed source rule
+  is configured again (PlatformIO does not watch those files; `fxvm.c` was not linked).
+- SWD flash of the RP2040: the verify runs on the RP2040. A 28-byte Thumb routine in RP2040 RAM compares the flash
+  with the RAM buffer it was programmed from; only the result goes over SWD. Before, every word was read back through
+  XIP over SWD, with about 17,000 WAIT answers (the flash is in slow serial mode after the boot ROM). Images larger
+  than 64 KB are programmed and verified per buffer. On hardware (18 KB): verify 1702 → 358 ms, SWD cycles 1.03 M →
+  0.42 M, WAITs 17,650 → 860, the whole flash 2.9 s → 1.5 s. The pc_sim model runs the routine too.
+- `StringUID_Path` (references to other items): `refType` (one type name) is replaced by `refTypes`, a nullptr
+  terminated list of the registry defines the path may point to (nullptr = any item; an empty list is a schema
+  error, so the field and its list sit under the same `#if` as the target type). Exported as `"refTypes":[names]`;
+  the Config tab offers and checks only those types. New `DeviceManager::FindRef(path, field, who)` resolves a path
+  and checks the type, with a log line when the item is missing or of another type. Used by FX_RP2040 `swd` (only
+  SWD_BRIDGE), I2C_Master/BootDisplay `sys` (I2C), SPI_Master `sys`, SD_SPI `spi` and W5500 `bus` (SPI). The `sys`
+  mode of I2C_Master/SPI_Master now exists only in builds that have the system config.
+
+### Fixed
+
+- Extensions tab: the state of every extension was always "not loaded (reload the page)". It looked for
+  `window.DalhalExt`, but a top level `const` is not a property of `window`; now `typeof DalhalExt`. Tested in pc_sim.
+
 ## 2026-12-21
 
 ### Changed

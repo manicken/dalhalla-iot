@@ -22,6 +22,9 @@
 */
 
 #include "DALHAL_CommandExecutor.h"
+#include <cstdio>  // snprintf (request ids)
+#include <cstdlib> // malloc
+#include <cstring> // memcpy
 
 #include <DALHAL/Support/DALHAL_MACROS.h>
 
@@ -82,6 +85,102 @@ namespace DALHAL {
 
 #endif
     std::queue<PendingRequest> CommandExecutor::g_pending;
+
+    // ---------------------------------------------------------------- request ids (docs/API.md)
+    // Every queued WebSocket command gets an id 1..255, so answers that come later (AsyncReply) can never mix with
+    // others: text frames get "id":n, binary frames the prefix byte n. The ids go round (nextId), so an id that was
+    // just freed is the last to be used again (a late answer cannot land at a new command).
+
+    static uint8_t s_idUsed[256];          // 1 = in use; [0] is never used
+    static uint8_t s_nextId = 1;
+    static uint8_t s_curId = 0;            // the command that runs now (ProcessPending)
+    static bool s_curDetached = false;
+    static const CommandCallback* s_curCb = nullptr;
+
+    static uint8_t AllocId() {
+        for (uint32_t k = 0; k < 255; k++) {
+            const uint8_t id = s_nextId;
+            s_nextId = (s_nextId == 255) ? 1 : (uint8_t)(s_nextId + 1);
+            if (s_idUsed[id] == 0) { s_idUsed[id] = 1; return id; }
+        }
+        return 0;
+    }
+
+    /** a callback that marks every frame with the request id */
+    CommandCallback CommandExecutor::WithRequestId(const CommandCallback& raw, uint8_t id) {
+        return [raw, id](const ZeroCopyString& zc, CmdCbType type) -> bool {
+            const size_t len = zc.Length();
+            if (type == CmdCbType::Data) {
+                char* p = const_cast<char*>(zc.start) - 1; // the spare byte in front (CmdCbType::Data)
+                *p = (char)id;
+                return raw(ZeroCopyString(p, len + 1), type);
+            }
+            if (len < 2 || zc.start[0] != '{') return raw(zc, type); // plain text: no place for an id
+            // {"id":n, + the rest of the object
+            char head[16];
+            const int h = snprintf(head, sizeof(head), "{\"id\":%u%s", (unsigned)id, zc.start[1] == '}' ? "" : ",");
+            const size_t total = (size_t)h + len - 1;
+            char small[DALHAL_API_STREAMWRITER_HEADER_FOOTER_BUFFER_SIZE + 16];
+            char* out = total <= sizeof(small) ? small : (char*)malloc(total);
+            if (out == nullptr) return false;
+            memcpy(out, head, (size_t)h);
+            memcpy(out + h, zc.start + 1, len - 1);
+            const bool ok = raw(ZeroCopyString(out, total), type);
+            if (out != small) free(out);
+            return ok;
+        };
+    }
+
+    static void SendMarker(const CommandCallback& cb, const char* json) {
+        ZeroCopyString zc(json);
+        cb(zc, CmdCbType::Control);
+    }
+
+    void CommandExecutor::ProcessPending() {
+        while (true) {
+            CommandExecutor_LOCK_QUEUE();
+            if (g_pending.empty()) {
+                CommandExecutor_UNLOCK_QUEUE();
+                break;
+            }
+            PendingRequest pr = std::move(g_pending.front());
+            g_pending.pop();
+            CommandExecutor_UNLOCK_QUEUE();
+
+            const uint8_t id = AllocId();
+            if (id == 0) { // all 255 busy: refused; the client still takes it as the answer of this command
+                SendMarker(pr.cb, "{\"type\":\"cmd\",\"id\":0,\"error\":\"busy\"}");
+                continue;
+            }
+            CommandCallback cb = WithRequestId(pr.cb, id);
+            SendMarker(cb, "{\"type\":\"cmd\"}");
+            s_curId = id; s_curCb = &cb; s_curDetached = false;
+            ZeroCopyString zcCmd(pr.command.c_str());
+            execute(zcCmd, cb);
+            const bool detached = s_curDetached;
+            s_curId = 0; s_curCb = nullptr; s_curDetached = false;
+            if (!detached) {
+                SendMarker(cb, "{\"type\":\"done\"}");
+                s_idUsed[id] = 0;
+            }
+        }
+    }
+
+    bool CommandExecutor::Detach(AsyncReply& out) {
+        if (s_curCb == nullptr || s_curDetached) return false;
+        out.cb = *s_curCb;
+        out.id = s_curId;
+        s_curDetached = true;
+        return true;
+    }
+
+    void CommandExecutor::Release(AsyncReply& reply) {
+        if (reply.id == 0) return;
+        SendMarker(reply.cb, "{\"type\":\"done\"}"); // false when the client is gone: nothing to do
+        s_idUsed[reply.id] = 0;
+        reply.id = 0;
+        reply.cb = nullptr;
+    }
 
     // Command frame parsing is intentionally layered to preserve routing integrity.
     //

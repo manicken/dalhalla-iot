@@ -53,7 +53,10 @@ namespace DALHAL {
             // /sys/cfg.json (its pins and port are locked by the system, nothing is reserved here)
             constexpr SchemaHardwarePin sckpinField = {"sckpin", FieldPolicy::ModeDefine, (GPIO_manager::PinFunc::I2C | GPIO_manager::PinFunc::OUT | GPIO_manager::PinFunc::IN)}; // open drain, the clock is read back (clock stretching)
             constexpr SchemaHardwarePin sdapinField = {"sdapin", FieldPolicy::ModeDefine, (GPIO_manager::PinFunc::I2C | GPIO_manager::PinFunc::OUT | GPIO_manager::PinFunc::IN)};
-            constexpr SchemaStringUID_Path sysField = {"sys", FieldPolicy::ModeDefine, Gui::Dropdown, "I2C", "sys"};
+#if defined(DALHAL_PLATFORM_ESP32) // the system config (and its I2C items) exists only there
+            constexpr const Registry::DefineBase* sysTypes[] = { &DALHAL::Sys_I2C::RegistryDefine, nullptr };
+            constexpr SchemaStringUID_Path sysField = {"sys", FieldPolicy::ModeDefine, Gui::Dropdown, sysTypes, "sys"};
+#endif
 
             constexpr SchemaUInt freqField = {"freq", FieldPolicy::Optional, (uint32_t)(10*1000), (uint32_t)(1000*1000), (uint32_t)(100*1000)}; // Hz (min, max, default): 100k standard, 400k fast, 1M fast plus
             // the hardware I2C port (ESP32: 0 or 1, C3/C6/ESP8266: 0); two buses can not use the same port
@@ -62,23 +65,32 @@ namespace DALHAL {
             constexpr SchemaArrayOfRegistryItems itemsField = {"items", FieldPolicy::Required, EmptyPolicy::Error, &I2C_DeviceRegistry, "ROOT.I2C_Master"};
 
             constexpr ModeConjunctionDefine pinsModeConj[] = {
-                { &sckpinField, true }, { &sdapinField, true }, { &sysField, false },
+                { &sckpinField, true }, { &sdapinField, true },
+#if defined(DALHAL_PLATFORM_ESP32)
+                { &sysField, false },
+#endif
                 { nullptr, false }
             };
+#if defined(DALHAL_PLATFORM_ESP32)
             constexpr ModeConjunctionDefine sysModeConj[] = {
                 { &sysField, true }, { &sckpinField, false }, { &sdapinField, false },
                 { &freqField, false }, { &busindexField, false }, // they belong to the system bus
                 { nullptr, false }
             };
+#endif
             constexpr const ModeSelector modes[] = {
                 {"own pins", pinsModeConj, Extractors::Apply_PinsMode},
+#if defined(DALHAL_PLATFORM_ESP32)
                 {"system bus", sysModeConj, Extractors::Apply_SysMode},
+#endif
                 {nullptr, nullptr, nullptr}
             };
 
             constexpr const SchemaTypeBase* fields[] = {
                 &CommonBase::disabled_type_uidreq_note_group, // DALHAL_CommonSchemas_Base
+#if defined(DALHAL_PLATFORM_ESP32)
                 &sysField,
+#endif
                 &sckpinField,
                 &sdapinField,
                 &freqField,
@@ -109,10 +121,10 @@ namespace DALHAL {
 
             void Extractors::Apply_SysMode(const DALHAL::DeviceCreateContext& context, void* o) {
                 auto* out = static_cast<DALHAL::I2C_Master*>(o);
-                const char* sysUid = JsonSchema::I2C_Master::sysField.ExtractFrom(*(context.jsonObjItem));
                 out->ownsBus = false;
                 out->bus = nullptr;
 #if defined(DALHAL_PLATFORM_ESP32)
+                const char* sysUid = JsonSchema::I2C_Master::sysField.ExtractFrom(*(context.jsonObjItem));
                 Sys_I2C* sys = FindSystemI2CBus(sysUid);
                 if (sys == nullptr) { GlobalLogger.Error(F("I2C - \"sys\" is not an I2C item of /sys/cfg.json: "), sysUid ? sysUid : ""); return; }
                 if (sys->bus == nullptr) { GlobalLogger.Error(F("I2C - this I2C bus of /sys/cfg.json is not open: "), sysUid); return; }
@@ -122,7 +134,7 @@ namespace DALHAL {
                 out->port = (uint8_t)sys->bus->Port();
                 out->freq = sys->bus->Freq();
 #else
-                GlobalLogger.Error(F("I2C - \"sys\" needs the system config (/sys/cfg.json, ESP32): "), sysUid ? sysUid : "");
+                (void)context; // no "system bus" mode without the system config
 #endif
             }
 

@@ -44,7 +44,8 @@ namespace DALHAL {
 
     namespace JsonSchema {
         namespace Sys_W5500 {
-            constexpr SchemaStringUID_Path busField = {"bus", FieldPolicy::Required, Gui::Dropdown, "SPI"}; // the uid of a SPI item
+            constexpr const Registry::DefineBase* busTypes[] = { &DALHAL::Sys_SPI::RegistryDefine, nullptr };
+            constexpr SchemaStringUID_Path busField = {"bus", FieldPolicy::Required, Gui::Dropdown, busTypes}; // the uid of a SPI item
             constexpr SchemaHardwarePin csField = {"cs", FieldPolicy::Required, GPIO_manager::PinFunc::OUT};
             constexpr SchemaHardwarePin irqField = {"irq", FieldPolicy::Optional, GPIO_manager::PinFunc::IN}; // else polled
             constexpr SchemaHardwarePin rstField = {"rst", FieldPolicy::Optional, GPIO_manager::PinFunc::OUT};

@@ -17,8 +17,23 @@ The GUI (`ext-loader.js`) lists `/api/ext` when it starts and loads every `main.
   other extensions keep working.
 - `DalhalExt.list()` in the browser console shows what was found and its state.
 
-The sources live in the repo under `extensions/<name>/` (not built into the firmware). To install one, upload the
-files of the folder to `/api/ext/<name>/` with the Files tab.
+The sources live in the repo under `extensions/<name>/` (not built into the firmware), with `extensions/<name>.zip`
+next to each. To install one, open the **Extensions** tab and drop the zip on it (or *choose zip…*), then *install*
+and reload the page. The tab accepts three layouts:
+
+| Zip content | Installed as |
+|---|---|
+| `<name>/main.js ...` (the repo zips; several folders = several extensions) | `/api/ext/<name>/` |
+| `main.js ...` at the top | `/api/ext/<zip name>/` |
+| `api/ext/<name>/main.js ...` (the full path) | `/api/ext/<name>/` |
+
+Only folders with a `main.js` are installed, other files are left out. An extension with the same name is replaced as
+a whole (its old files are removed first, also when it is off). The tab also lists the installed extensions with their
+state, turns one off and on (the folder is renamed to and from `_<name>`), downloads one as `<name>.zip` and removes
+one. Without the tab: make `/api/ext/` in the Files tab, select it and unpack the zip there with `⇪ unzip`.
+
+After a change to an extension, build the zips again with `python tools/pack_fs_zips.py` (sorted entries and a fixed
+time stamp, so a zip changes in git only when its files do).
 
 ## main.js
 
@@ -79,6 +94,9 @@ overrides.
 
 ## Extensions in the repo
 
+- `extensions/fx`: write LED effects for an `FX_RP2040` (the FX language, [FX_EFFECTS.md](FX_EFFECTS.md)): editor
+  with live compile, a preview of the tree in the browser, param sliders, send to the device, keep in cfg. Needs
+  extension API 2 for "keep in cfg".
 - `extensions/rego600`: the front panel of the REGO600 heat pump controller (buttons, encoder, LCD with
   CharLCDSim from the 80c552-sim project, no external library). Needs a `REGO600` device.
 - `extensions/rego600panel`: the screen, LEDs and buttons of the REGO600 front panel through a `REGO600_PANEL`

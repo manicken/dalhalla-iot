@@ -62,5 +62,6 @@ def stop_running_sim():
         print("pio_native.py: could not stop the running simulator: %s" % e)
 
 _targets = set(COMMAND_LINE_TARGETS)  # noqa: F821  (provided by SCons)
-if not (_targets & {"idedata", "_idedata", "clean", "cleanall", "envdump", "compiledb"}):
+# clean: PlatformIO runs SCons with --clean, the target list is empty then
+if not env.GetOption("clean") and not (_targets & {"idedata", "_idedata", "__idedata", "envdump", "compiledb"}):
     stop_running_sim()

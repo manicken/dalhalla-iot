@@ -1,6 +1,8 @@
-# FX link: ESP32 (DALHAL) to the RP2040 LED driver (draft 0.1)
+# FX link: ESP32 (DALHAL) to the RP2040 LED driver (version 1)
 
-**Status:** design draft, nothing is built yet.
+**Status:** built on both sides (RP2040 firmware `link.c`, DALHAL device [FX_RP2040](FX_RP2040.md)), except `POWER`
+and `TEST`. `PING`, `SETTINGS`, the params and `STATUS` work on hardware. The effect transfer (`FX_*`) and `OPS_GET`
+are tested in pc_sim against the same VM code.
 
 The RP2040 LED driver (section 9.1 of [FX_VM_SPEC.md](FX_VM_SPEC.md)) gets its effects, params and settings from
 an ESP32 that runs DALHAL. The two boards sit next to each other. The RP2040 has no USB connection in the field;
@@ -65,7 +67,7 @@ gets no action: a bad CRC is counted and ignored (the ESP32 times out and sends 
 | type | name | request payload | answer payload |
 |---|---|---|---|
 | 0x01 | `PING` | — | `protoVersion u8, fxbVersion u8, nChannels u8, ledsPerCh u16, opCount u16, opHash u32, fwVersion u32, fwName str` |
-| 0x02 | `OPS_GET` | `first u16` | `opCount u16, rows u8, rows × (index u8, flags u8, fp u16, name str, sig str)` |
+| 0x02 | `OPS_GET` | `first u16` | `opCount u16, rows u8, rows × (index u8, flags u8, fp u16, name str, sig str)`: the ops from `first` on, reserved ones left out, as many as fit; the next request starts after the last row |
 | 0x10 | `FX_BEGIN` | `size u32, crc32 u32` | `maxSize u32` |
 | 0x11 | `FX_DATA` | `offset u32, bytes` | `next u32` |
 | 0x12 | `FX_END` | — | `nParam u8, name str` |
@@ -79,7 +81,8 @@ gets no action: a bad CRC is counted and ignored (the ESP32 times out and sends 
 | 0x31 | `STATS_RESET` | — | — |
 | 0xFF | `NAK` | (answer only) | `code u8, section u8, record u16` |
 
-`str` is `len u8, bytes` without a terminating zero.
+`str` is `len u8, bytes` without a terminating zero. `opHash` is defined in [FX_VM_SPEC.md](FX_VM_SPEC.md) 2.3; a
+compiler that has a cached op table with the same `opCount` and `opHash` needs no `OPS_GET`.
 
 ### 5.1 Loading an effect
 
@@ -214,7 +217,7 @@ settings, the params and the status, not the items marked later):
 - keeps the link up, sends the FXB and the settings when the RP2040 has rebooted, and resets the RP2040 with RUN
   when the link stays down;
 - the same commands as a WS2812 strip with an FXB (`#fx/<path>`, `#param/<name>/<value>`, `#status`), and
-  `hal/meta/fx/ops` for the GUI extension, answered from the RP2040's own op table;
+  `#ops` for the GUI extension (the RP2040's own op table, streamed from `OPS_GET`);
 - the firmware update of the RP2040 (section 7).
 
 ## 7. Firmware update over SWD

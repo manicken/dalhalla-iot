@@ -22,6 +22,7 @@
 */
 
 #include "DALHAL_SWD_SimTarget.h"
+#include "DALHAL_SWD_RP2040.h" // VERIFY_ADDR, VERIFY_CODE
 
 #if defined(DALHAL_BACKEND_PC)
 
@@ -404,6 +405,24 @@ namespace SWD {
                 break;
             case FN_FC: break;
             case FN_CX: xip = true; break;
+            case RP2040::VERIFY_ADDR: {
+                // the verify routine of the flasher: it must be in RAM as written, XIP on, then compare
+                for (size_t i = 0; i < sizeof(RP2040::VERIFY_CODE) / 2; i++) {
+                    const uint8_t* p = sram + (RP2040::VERIFY_ADDR - SRAM_BASE) + i * 2;
+                    if ((uint16_t)(p[0] | (p[1] << 8)) != RP2040::VERIFY_CODE[i]) { violate("verify routine: not in RAM"); return; }
+                }
+                if (!xip) { violate("verify routine with XIP off (the flash is not readable)"); return; }
+                if ((r2 & 3) || r0 < XIP_BASE || r0 - XIP_BASE + r2 > FLASH_SIZE || r1 < SRAM_BASE || r1 - SRAM_BASE + r2 > SRAM_SIZE) {
+                    violate("verify routine: bad arguments"); return;
+                }
+                uint32_t res = 0;
+                for (uint32_t i = 0; i < r2; i += 4) {
+                    if (memcmp(flash + (r0 - XIP_BASE) + i, sram + (r1 - SRAM_BASE) + i, 4) != 0) { res = i + 1; break; }
+                }
+                regs[0] = res;
+                runReads = 2;
+                break;
+            }
             default:
                 // not a ROM function: runs off somewhere (the restart loop, or a wrong address)
                 if (pc + 2 <= SRAM_BASE + SRAM_SIZE && pc >= SRAM_BASE && sram[pc - SRAM_BASE] == 0xFE && sram[pc - SRAM_BASE + 1] == 0xE7) return; // b .

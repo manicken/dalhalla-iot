@@ -58,6 +58,17 @@ A probe is the first test after wiring. If both DPIDR values read `0x0BC12477`, 
 
    `state` is `done` or `failed`; `error` says why it failed.
 
+   Both the broadcast and the status also have a `timing` object, which shows where the time went:
+
+   | field | |
+   |---|---|
+   | `rescue` … `restart` | ms per phase (wall time, the loop gaps included) |
+   | `fileMs` | reading the image file on the ESP32 |
+   | `swdDataMs` | the data blocks over SWD (into RP2040 RAM, and the read back for the verify) |
+   | `swdDataKhz` | the real SWD clock during those blocks |
+   | `swdCycles` | all SWD clock cycles |
+   | `swdWaits` | WAIT answers of the RP2040: transfers it was too busy to take, done again |
+
 How it is done:
 
 - **Rescue reset.** The ESP32 wakes the SWD port (dormant → SWD), selects the rescue DP and asks for a reset. The
@@ -73,14 +84,45 @@ How it is done:
 
   The data goes through a 64 KB buffer in RP2040 RAM.
 - **Erase and write.** The used range is erased in 64 KB blocks, then written in 256-byte pages.
-- **Verify.** Everything is read back through XIP and compared with the file.
+- **Verify on the RP2040.** The data stays in the 64 KB RAM buffer after it is programmed. A 28-byte Thumb routine
+  in RP2040 RAM compares the flash (through XIP) with that buffer and returns 0, or the offset of the first
+  difference. Only that result goes over SWD. Images larger than 64 KB are programmed and verified one buffer at a
+  time. The path file → RAM is covered by the parity and the ACK of every SWD write.
 - **Restart.** The ESP32 pulses RUN if `runpin` is set; otherwise it uses the watchdog.
 - **On failure or abort,** the target is restarted anyway so it does not stay halted. A broken image can always be
   flashed again.
 - **Cooperative.** The flash works up to 20 ms per loop, so the other devices keep running in between.
-- **Speed.** SWD is bit-banged with direct GPIO register access, at about 1.5 MHz
-  (`DALHAL_SWD_HALF_PERIOD_NS` 250, raise it for long wires). On hardware an 18 KB image takes 3 s (6 s before, at
-  about 300 kHz), including the erase and the verify.
+- **Speed.** SWD is bit-banged with direct GPIO register access (`DALHAL_SWD_HALF_PERIOD_NS` 250, raise it for long
+  wires); the measured clock is about 710 kHz. On hardware an 18 KB image takes 1.5 s, including the erase and the
+  verify. Most of what is left is the boot ROM writing the flash, as the RP2040 runs from its slow ring oscillator
+  then.
+
+## Flashing from a PC
+
+`tools/dalhal_flash.py` does the three steps above in one command: it uploads the image over HTTP, starts the flash
+over the WebSocket API and waits for the result (exit code 0 or 1). Only the Python standard library is needed.
+
+The settings come from `dalhal.json`, looked for in the current folder and the folders above it; put it in the root
+of the firmware project:
+
+```json
+{ "host": "192.168.50.29", "swd": "swd" }
+```
+
+| key | | |
+|---|---|---|
+| `host` | required | the DALHAL device, `:port` when not 80 |
+| `swd` | | uid of the SWD_BRIDGE; can be left out when the device has only one |
+| `dir` | | folder for the image on the device, default `/swd` (the file is `<dir>/<swd uid>.uf2`, replaced each time) |
+| `timeout` | | seconds to wait for the result, default 120; the flash is aborted after that |
+
+```
+python tools/dalhal_flash.py build/firmware.uf2      # .uf2 or .bin; an .elf takes the .uf2 next to it
+python tools/dalhal_flash.py --probe                 # the IDs of the target
+```
+
+`--host`, `--swd` and `--config <file>` override the file. A firmware project can keep a copy of the script and run
+it as a VS Code task; the RP2040 FX firmware has the tasks *Flash via DALHAL* (build + flash) and *Probe via DALHAL*.
 
 ## Other devices on the same target
 
@@ -113,5 +155,5 @@ The device is in `src/DALHAL/Devices/SWD_Bridge`.
 
 ## Not yet
 
-- debugging from a PC: CMSIS-DAP over TCP for OpenOCD/gdb, on the same port;
+- debugging from a PC: a GDB server on the device (gdb and Cortex-Debug connect directly);
 - other targets (e.g. STM32).

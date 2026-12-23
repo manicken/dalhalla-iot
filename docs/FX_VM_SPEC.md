@@ -1,6 +1,12 @@
-# FXB: LED effect bytecode (draft 0.1)
+# FXB: LED effect bytecode (version 1)
 
-**Status:** design draft, nothing is built yet. "FXB" is a working name.
+**Status:** the loader, the ops and the runtime are built (`fxvm.c`, plain C) and run in the RP2040 firmware and
+in the pc_sim model of the RP2040 (`src/DALHAL/FX`, the same files). They run on the RP2040 hardware (rainbow ≈ 3 ms,
+sparkle ≈ 7 ms per frame for 1600 LEDs at 125 MHz). The compiler and the verifier VM of the web UI are built
+(`extensions/fx`: `fxc.js`, `fxvm.js`, bit exact against `fxvm.c`, tested with `tools/fxtest`); the language is in
+[FX_EFFECTS.md](FX_EFFECTS.md). The op table query is built for the FX_RP2040 (`#ops`, section 3). Not built yet:
+the WS2812 device.
+"FXB" is a working name.
 
 FXB is a compact binary format for LED strip effects that DALHAL loads from LittleFS at runtime. A compiler in
 the web UI turns an effect source into FXB. The firmware checks the FXB and loads it into a chain of `{fn, ptrs}`
@@ -76,8 +82,8 @@ Index 0 is always reserved, so memory that is all zeros is never a valid program
 | `a` | array | u16 array id | `const FX_ArrayRef*` |
 | `c` | immediate | u16 value | the value itself, cast to `void*` |
 
-There is no float kind in version 1 (see section 8). The arity is the number of characters without the `=`; the
-maximum is 8, as in FPB.
+There is no float kind in version 1 (see section 10). The arity is the number of characters without the `=`; the
+maximum is 10 (`blend`: 3 written, 7 read).
 
 ### 2.2 Flags
 
@@ -94,6 +100,9 @@ maximum is 8, as in FPB.
 16 bit, the same as FPB, so the JS code can be shared:
 `h = FNV-1a 32 over name, 0x00, sig; fp = (h >> 16) ^ (h & 0xFFFF)`.
 
+The **op hash** of a whole table (`PING`, [FX_LINK_PROTOCOL.md](FX_LINK_PROTOCOL.md)) is FNV-1a 32 over
+`index u8, fp u16 little-endian` of every op that is not reserved, in index order.
+
 ### 2.4 Value conventions
 
 The ops work on int32, but most values follow these ranges, as in FastLED:
@@ -106,15 +115,17 @@ The ops work on int32, but most values follow these ranges, as in FastLED:
 
 ## 3. Op table query
 
-A BlockStreamer command, `hal/meta/fx/ops`, streamed one row at a time:
+`hal/read/string/<uid>#ops` of the device that runs the VM. On the FX_RP2040 it answers `{"ops":"pending"}` at once
+and then streams the table as the block `fx/ops`, with the request id of the command ([API.md](API.md)), while it
+reads it from the RP2040 (`OPS_GET`, page by page):
 
 ```
-header : fwName, fxbVersion, opCount
-groups : (name, firstIndex) ...
-ops    : (index, name, sig, flags, fp) ...    reserved rows are left out
+{"fw":..., "fxbVersion":1, "opCount":135, "opHash":"0xBA6B610C",
+ "ops":[{"index":1,"name":"mov","sig":"i=i","flags":1,"fp":20077}, ...]}    reserved rows are left out
 ```
 
-The compiler caches the table under `opCount` plus a hash of all fingerprints.
+`opHash` (FNV-1a over all fingerprints, also in the status) says whether the table is the one the compiler knows;
+the FX tab reads the table only when it differs, and shows which ops differ.
 
 ## 4. Container layout
 
@@ -141,7 +152,8 @@ is read from LittleFS in small chunks.
 | 22 | 2 | nameBytes | bytes in the names section |
 | 24 | 4 | codeBytes | bytes in `frame` plus `pixel` |
 | 28 | 4 | dataBytes | bytes in the data section |
-| 32 | 4 | — | reserved, 0 |
+| 32 | 1 | fps | the frames per second the effect is made for (1..100), 0 = not set. Not used by the loader or the VM: the device sets it when it loads the effect (FX_RP2040.md, *fps*). A loader that does not know it ignores it |
+| 33 | 3 | — | reserved, 0 |
 | 36 | 4 | crc32 | IEEE CRC-32 over every byte after the header |
 
 ### 4.2 Sections, in order
@@ -206,10 +218,15 @@ for c in 0 .. nc-1:
     slot[C] = c
     for i in 0 .. n-1  (or n-1 .. 0 when header bit 1 is set):
         slot[I] = i
+        slot[R] = slot[G] = slot[B] = slot[W] = 0
         run pixel
         pixel (c, i) = clamp255(slot[R]), clamp255(slot[G]), clamp255(slot[B]), clamp255(slot[W])
+slot[F] += 1
 show
 ```
+
+Before `frame`, `I` and `C` are 0. All other slots keep their values from frame to frame; constants and params are
+written by the loader only (params also by `PARAM_SET`).
 
 The reverse order is for effects that move state along the strip in place (heat rising in a fire, for example).
 It applies within each channel.
@@ -257,6 +274,8 @@ belongs to the strip, not to the effect, so it survives an effect switch.
 
 - **Parameters:** a 32-bit store into the param's slot, clamped to its range; used from the next frame. They can be
   set from the cfg, a WebSocket command and the script engine.
+- **Random numbers:** one xorshift32 generator per program (`x ^= x << 13; x ^= x >> 17; x ^= x << 5`), seeded
+  with `0x2545F491` when the program is loaded, so the browser preview gives the same numbers.
 - **Switching effect:** the new FXB is loaded into a new program in full. The strip swaps it in between two frames
   and frees the old one. If the load fails, the old effect keeps running and the error is logged.
 
@@ -271,7 +290,8 @@ reported to the GUI. A new effect, or a reload, starts it again.
 In this order; the first failure stops the load and is reported with the section and the record index (as FPB).
 
 1. Magic, version, `headerSize ≥ 40`.
-2. `opCount ≤` the firmware's table.
+2. `opCount ≤` the firmware's table. (Also in the header: `nArr` above 32 fails check 4, `iSlots` below 11 check
+   6.)
 3. Each used op: index in range, not `RESERVED` or `REMOVED`, the arity and the fingerprint match.
 4. Each array: a known type; `lenMul == 0` when it has initial data; the computed length is > 0 and below the limit.
 5. `N ≥ minLeds`, and the memory fits (slots, steps, arrays) before any allocation.
@@ -280,80 +300,91 @@ In this order; the first failure stops the load and is reported with the section
 8. Each instruction: the op is in the used-ops set, `n` equals its arity, every operand is in range for its kind,
    it does not write a runtime slot (0..6).
 9. The CRC matches, checked at the end of the stream before the program can be used.
+10. (`fxvm.c`) The stream is longer than the container, or ended before it was complete.
 
-## 7. Op groups, version 1 (draft)
+The record index of an error counts within its section; for check 6 the constants come first, then the params. For
+check 8 it is the instruction index, `frame` first, then `pixel`. A runtime slot may be read by any op.
 
-| group | first | ops |
-|---|---|---|
-| core | 1 | `mov add sub mul div mod neg abs min max clamp select lt le gt ge eq ne and or xor not shl shr` |
-| led math | 32 | `sin8 cos8 sin16 cos16 tri8 quad8 cubic8 scale8 scale16 lerp8 qadd8 qsub8 sqrt16 beat8 beat16` |
-| color | 64 | `hsv` (`iii=iii`), `wheel` (`iii=i`), `blend` (`iii=iiiiiii`), `pack` (`i=iii`), `unpack` (`iii=i`), `gamma8`, `prev` (`iiii=i`) |
-| random | 96 | `random8`, `random16`, `randrange` (`i=ii`), `hash` (`i=ii`, a stateless random number from a pixel index and a seed), `noise8` (`i=ii`, 2D value noise) |
-| arrays | 128 | `rd` (`i=ai`), `wr` (`=aii`), `rdw` / `wrw` (the index wraps around the length), `fill` (`=ai`), `shift` (`=ai`, moves the array by k places) |
-| fused | 160 | reserved for super-instructions found by measuring real effects |
+## 7. Op table, version 1
 
-Totality (rule 6): `rd` with an index out of range gives 0, `wr` out of range does nothing, `div` and `mod` by 0
-give 0, `INT32_MIN / -1` gives `INT32_MIN`, shift counts are masked with 31, and `wr` to a u8/u16 array stores the
-low bits.
+135 entries (`opCount`). The indices not listed are reserved. `fxvm.c` is the reference; this is what the JS
+verifier must compute.
 
-The expensive work (HSV conversion, sine, noise, blending) is done by native ops, so a typical effect needs about
-5–15 steps per pixel. Estimate for 300 LEDs at 50 fps: ESP32 below 2 ms per frame, C3 about 3 ms, ESP8266 enough
-for short strips. RP2040 (Cortex-M0+, 125 MHz) with 16 × 100 LEDs: roughly 5–10 ms per frame on one core, inside
-the 20 ms of 50 fps. This must be measured on the first build.
+| group | index: op `signature` |
+|---|---|
+| core | 1 `mov i=i`, 2 `add i=ii`, 3 `sub i=ii`, 4 `mul i=ii`, 5 `div i=ii`, 6 `mod i=ii`, 7 `neg i=i`, 8 `abs i=i`, 9 `min i=ii`, 10 `max i=ii`, 11 `clamp i=iii`, 12 `select i=iii`, 13 `lt`, 14 `le`, 15 `gt`, 16 `ge`, 17 `eq`, 18 `ne`, 19 `and`, 20 `or`, 21 `xor` (13–21 `i=ii`), 22 `not i=i`, 23 `shl i=ii`, 24 `shr i=ii`, 25 `shru i=ii`, 26 `mulshr i=iic`, 27 `ldi i=c` |
+| led math | 32 `sin8`, 33 `cos8`, 34 `sin16`, 35 `cos16`, 36 `tri8`, 37 `quad8`, 38 `cubic8` (32–38 `i=i`), 39 `scale8 i=ii`, 40 `scale16 i=ii`, 41 `lerp8 i=iii`, 42 `qadd8 i=ii`, 43 `qsub8 i=ii`, 44 `sqrt16 i=i`, 45 `beat8 i=ii`, 46 `beat16 i=ii` |
+| color | 64 `hsv iii=iii`, 65 `hsv16 iii=iii`, 66 `wheel iii=i`, 67 `blend iii=iiiiiii`, 68 `pack i=iii`, 69 `unpack iii=i`, 70 `gamma8 i=i`, 71 `prev iiii=i` |
+| random | 96 `random8 i=`, 97 `random16 i=`, 98 `randrange i=ii`, 99 `hash i=ii`, 100 `noise8 i=ii` |
+| arrays | 128 `rd i=ai`, 129 `wr =aii`, 130 `rdw i=ai`, 131 `wrw =aii`, 132 `fill =ai`, 133 `shift =ai`, 134 `len i=a` |
+| fused | 160 and up: reserved for super-instructions found by measuring real effects |
 
-## 8. Source language (sketch)
+Flags: `prev`, the random ops (except `hash`, `noise8`) and the array ops (except `len`) are `STATEFUL`; the array
+ops are `ARRAY`; all others are `PURE`.
 
-The compiler in the web UI is a separate project step; this only shows the level aimed at:
+### 7.1 Definitions
+
+`a`, `b`, `c` are the read operands in order, `x` the first; results are int32. "Wraps" = two's complement
+(through uint32). Every op reads all its inputs before it writes, so an output may be the same slot as an input.
+
+- **core:** `add sub mul neg` wrap. `div`: 0 when `b` is 0, `-a` (wrapping) when `b` is -1, else C division
+  (rounds toward 0). `mod`: 0 when `b` is 0 or -1, else C `%` (the sign of `a`). `abs`: `INT32_MIN` stays.
+  `clamp(x, lo, hi)` = `x < lo ? lo : x > hi ? hi : x`. `select(c, a, b)` = `c != 0 ? a : b`. `lt … ne` give 1 or 0.
+  `and or xor not` are bitwise. Shift counts are masked with 31: `shl` and `shru` are logical, `shr` arithmetic.
+  `mulshr(a, b, k)` = `(a × b) >> (k & 63)` with a 64-bit product and an arithmetic shift. `ldi` loads the
+  immediate (0..65535).
+- **8-bit values** are taken as `& 255`; `scale8(i, s)` = `(i × (1 + s)) >> 8`.
+- **led math:** `sin8(x)` = `SIN8[x & 255]`, `cos8(x)` = `SIN8[(x + 64) & 255]`. `sin16(x)`: `k = (x >> 8) & 255`,
+  `f = x & 255`, `SIN16[k] + floor((SIN16[k+1 & 255] - SIN16[k]) × f / 256)`; `cos16(x)` = `sin16(x + 16384)`.
+  The tables are in `fxvm_tables.h` (`SIN8` 0..255, `SIN16` ±32767, `GAMMA8` with γ 2.6). `tri8(x)` = `(x ≥ 128 ?
+  255 - x : x) << 1`. `quad8` and `cubic8` are FastLED's `ease8InOutQuad` / `ease8InOutCubic` of `tri8(x)`.
+  `scale16(i, s)` = `((i & 65535) × (1 + (s & 65535))) >> 16`. `lerp8(a, b, f)` = `a + floor((b - a) × f / 256)`.
+  `qadd8` = `min(a + b, 255)`, `qsub8` = `max(a - b, 0)`. `sqrt16(x)` = floor of the square root, 0 for x ≤ 0.
+  `beat8(t, speed)` / `beat16(t, speed)` = `trunc(t × speed / 1000)` (64 bit) `& 255` / `& 65535`: with `t` =
+  slot `T`, `speed` is the step per second (65536 = one turn of a 16-bit angle).
+- **color:** `hsv16(h, s, v)` with `h` 0..65535 = one turn (`s`, `v` & 255) is the integer formula of `fxvm.c`
+  (the same as the built-in rainbow); `hsv(h, s, v)` = `hsv16((h & 255) << 8, s, v)`. `wheel(x)`: red → green →
+  blue → red over 0..255 (the Adafruit wheel). `blend(r1, g1, b1, r2, g2, b2, f)` = `lerp8` per channel.
+  `pack(r, g, b)` = `r << 16 | g << 8 | b` (each & 255), `unpack` the reverse. `gamma8(x)` = `GAMMA8[x & 255]`.
+  `prev(idx)` = r, g, b of the last shown frame at LED `idx` = `C × N + I` (before brightness), `w` = 0; all 0 when
+  `idx` is out of range.
+- **random:** `random8` = `next() >> 24`, `random16` = `next() >> 16`, `randrange(lo, hi)` = `lo + ((next() >> 16)
+  × (hi - lo)) >> 16` (`lo` when `hi ≤ lo`). `hash(x, seed)` = `mix32(x ^ seed × 0x9E3779B9) & 65535` with `mix32`
+  = lowbias32. `noise8(x, y)`: value noise with `x`, `y` in Q8 (256 = one cell); the corners are
+  `mix32(cx × 0x8DA6B343 ^ cy × 0xD8163841) & 255`, blended with `lerp8` at the smoothstep `f² (768 - 2f) >> 16`.
+- **arrays:** `rd` out of range gives 0, `wr` out of range does nothing; `rdw` / `wrw` wrap the index (always
+  positive); a store keeps the low 8 / 16 bits of a u8 / u16 array. `fill(a, v)` sets every entry. `shift(a, k)`:
+  `a[i] = a[i - k]`, the places that open up become 0 (`k` > 0 moves towards higher indices). `len(a)` = its
+  length.
+
+The cost: the RP2040 render loop runs `frame` once and `pixel` 1600 times per frame. A typical effect has 5–15
+steps per pixel. Measured on the RP2040 at 125 MHz: about 0.35 µs per step per LED, so 5 steps ≈ 3 ms and 15 steps
+≈ 7 ms per frame for 1600 LEDs. In pc_sim (a PC, `-O0`) the rainbow takes about 0.1 ms per frame.
+
+## 8. Source language
+
+Built: the FX tab (`extensions/fx/fxc.js`) compiles `.fxs` text to FXB. The language, the GUI and the speed of the
+examples are in [FX_EFFECTS.md](FX_EFFECTS.md). In short:
 
 ```
 fx rainbow
 param speed = 2000 [10..65535]
-param sat   = 255  [0..255]
-
+state heat : u8[leds]                  // lenMul 1: one entry per LED over all channels
 frame {
-    base = beat16(speed) >> 8          // 0..255, once per frame
+    base = beat16(t, speed)            // once per frame
 }
 pixel {
-    h = base + i * 256 / n
-    r, g, b = hsv(h, sat, 255)
+    r, g, b = hsv16(base + i * 256, 255, 255)
 }
 ```
 
-```
-fx fire
-param cooling  = 55  [20..100]
-param sparking = 120 [50..200]
-state heat : u8[n]
-order reverse                          // header bit 1: heat moves up in place
-
-pixel {
-    heat[i] = qsub8(heat[i], random8() % (cooling * 10 / n + 2))
-    heat[i] = (heat[i-1] + heat[i-2] * 2) / 3    // the read of a missing pixel gives 0
-    heat[i] = select(i < 7 && random8() < sparking, qadd8(heat[i], randrange(160, 255)), heat[i])
-    r, g, b = heatcolor(heat[i])                 // could be a palette array, or a later color op
-}
-```
-
-```
-fx tree_rainbow                        // the flagpole tree: mirrored on every strand, rotate > 0 turns it
-param speed  = 2000 [10..65535]
-param rotate = 0    [0..1]
-
-frame {
-    base = beat16(speed) >> 8
-}
-pixel {
-    h = base + i * 256 / n + rotate * c * 256 / nc
-    r, g, b = hsv(h, 255, 255)
-}
-```
-
-Names in the sketch: `i n c nc t dt f` are the runtime slots, `r g b w` the outputs, `state` an array, and `[n]`
-an array with `lenMul` 1 (one entry per LED over all channels).
+Every op of section 7 is a function, operators map to the core ops, `&& || ?:` to `select`. Invariant pixel
+expressions are moved to the end of `frame` (`PURE`, 2.2).
 
 ## 9. Integration in DALHAL
 
-- **Code:** `src/DALHAL/FX/` holds the loader, the program and the ops (backend independent, plain C++). The
+- **Code:** `src/DALHAL/FX/` holds the loader, the program and the ops (`fxvm.h`, `fxvm.c`, `fxvm_tables.h`,
+  plain C, the same files as in the RP2040 firmware; today only the pc_sim model of the RP2040 uses them). The
   ESP-IDF RMT output (`Drivers/WS2812`) and the Arduino NeoPixel output stay as they are.
 - **WS2812 device:** a new optional field `fx` (a path in LittleFS, e.g. `/fx/rainbow.fxb`) and `params`. With
   `fx` the strip runs the FXB; without it the WS2812FX `mode` runs as today. Brightness, the color order, 400/800
@@ -361,7 +392,7 @@ an array with `lenMul` 1 (one entry per LED over all channels).
 - **Files:** sources in `/fx/*.fxs`, compiled files next to them as `/fx/*.fxb`. The web UI compiles when a source
   is saved. A source edited in the raw Files tab is not compiled; the strip then reports that its FXB is older than
   its source.
-- **Commands:** `hal/meta/fx/ops` (3); `hal/write/string/<uid>#fx/<path>`, `#param/<name>/<value>`; `#status`
+- **Commands:** `hal/read/string/<uid>#ops` (3); `hal/write/string/<uid>#fx/<path>`, `#param/<name>/<value>`; `#status`
   reads the effect name, the params, the frame time and the last error.
 - **Checks:** a device side check of an `.fxb` without loading it on a strip, as `hal/scripts/check` does for
   scripts (`hal/fx/check/<path>`), so the GUI shows the firmware's verdict before it saves.
@@ -383,8 +414,8 @@ buffered.
 - **It only loads and runs.** The ESP32 (DALHAL) stores the `.fxs`/`.fxb` files, the GUI extension compiles, and
   the ESP32 sends the FXB over the link. The RP2040 still runs every check in section 6: a broken transfer or an
   FXB made for another op table must never stop it.
-- **Op table:** the RP2040 firmware owns its own table. The GUI reads it through the ESP32 (`hal/meta/fx/ops` with
-  the uid of the RP2040 device; the ESP32 asks the RP2040 with `OPS_GET`).
+- **Op table:** the RP2040 firmware owns its own table. The GUI reads it through the ESP32 (`#ops` of the RP2040
+  device; the ESP32 asks the RP2040 with `OPS_GET` and streams the answers on).
 - **No storage of its own:** after a power cycle the RP2040 runs a built-in default effect (a rainbow) and reports
   "no effect loaded"; the ESP32 then sends the stored FXB again. The RP2040 flash is only written by a firmware
   update.
