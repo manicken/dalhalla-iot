@@ -276,8 +276,9 @@ pixel {
 
 			// ---- 3D view: the flagpole tree, every strand from the pole top (i = 0) straight down to the ground ----
 			const cam = { yaw: 0, pitch: 0.25, zoom: 1, drag: null, lastMove: 0 };
-			// the shape, kept in the browser: width = radius at the ground, top = radius at the pole top (% of the height)
-			const tree = Object.assign({ width: 42, top: 2, rotate: false },
+			// the shape, kept in the browser: width = radius at the ground, top = radius at the pole top (% of the height),
+			// spacing = cm between LEDs (0 = spread over the whole strand), height = the pole in m (used with spacing)
+			const tree = Object.assign({ width: 42, top: 2, spacing: 0, height: 6, rotate: false },
 				(() => { try { return JSON.parse(localStorage.getItem('fx.tree3d')) || {}; } catch (e) { return {}; } })());
 			const saveTree = () => { try { localStorage.setItem('fx.tree3d', JSON.stringify(tree)); } catch (e) { /* private mode */ } };
 			function draw3d(g, w, h) {
@@ -305,13 +306,17 @@ pixel {
 				g.stroke();
 				// the LEDs, added up like light (no depth sort needed)
 				g.globalCompositeOperation = 'lighter';
-				const base = Math.max(0.8, Math.min(scale * 0.006, (2 * Math.PI * TREE_R * scale / NC) * 0.12, scale / N * 0.35));
+				// LED spacing: the strand is (N-1) * spacing long, the slope is slant * height (both in the height unit)
+				const slant = Math.hypot(1, TREE_R - TOP_R);
+				const step = (tree.spacing > 0 && tree.height > 0) ? (tree.spacing / 100) / (tree.height * slant) : 1 / Math.max(1, N - 1);
+				const base = Math.max(0.8, Math.min(scale * 0.006, (2 * Math.PI * TREE_R * scale / NC) * 0.12, scale * step * 0.35));
 				for (let c = 0; c < NC; c++) {
 					const a = (c / NC) * 2 * Math.PI;
 					const ca = Math.cos(a), sa = Math.sin(a);
 					for (let i = 0; i < N; i++) {
-						const s = i / Math.max(1, N - 1), r = TOP_R + (TREE_R - TOP_R) * s;
-						const [x, y, f] = proj(ca * r, TREE_H / 2 - TREE_H * s, sa * r);
+						// s = 0..1 from the top to the ground; a strand longer than the slope goes on along the ground
+						const s = i * step, sc = Math.min(1, s), r = TOP_R + (TREE_R - TOP_R) * sc + (s - sc) * slant;
+						const [x, y, f] = proj(ca * r, TREE_H / 2 - TREE_H * sc, sa * r);
 						const o = (c * N + i) * 3, R = rgb[o], G = rgb[o + 1], B = rgb[o + 2];
 						const d = base * f;
 						if (R + G + B < 24) {   // off: a faint dot, so the shape of the tree shows
@@ -413,16 +418,17 @@ pixel {
 				parts.push(newEl('div', { text: `runs: ${running}` }));
 				if (fx.state && fx.state !== 'loaded' && fx.state !== 'none') parts.push(newEl('div', { text: `transfer: ${fx.state}` + (fx.size ? ` ${fx.sent || 0}/${fx.size}` : '') }));
 				if (fx.error) parts.push(newEl('div', { cls: 'fx-warn', text: fx.error }));
-				parts.push(newEl('div', { cls: 'fx-note', text: `${st.channels || '?'} × ${st.ledsPerChannel || '?'} LEDs, ${st.realFps || 0} fps, ${st.frameUsAvg || 0} µs per frame` }));
+				parts.push(newEl('div', { cls: 'fx-note', text: `${st.channels || '?'} × ${st.ledsPerChannel || '?'} LEDs${st.skip ? ` (${st.skip} skipped, the effect gets ${st.leds})` : ''}${st.reverse ? ', reversed' : ''}, ${st.realFps || 0} fps, ${st.frameUsAvg || 0} µs per frame` }));
 				if (st.opHash && st.opHash !== hex(FXVM.opHash())) {
 					parts.push(newEl('div', { cls: 'fx-warn', text: `the op table of the RP2040 (${st.opHash}) is not the one of this compiler (${hex(FXVM.opHash())}): update the extension or the RP2040 firmware` }));
 					if (opsDiff.key !== devUid + st.opHash) readOpsDiff(devUid, st.opHash);
 					parts.push(newEl('div', { cls: 'fx-note', text: opsDiff.text }));
 				}
 				els.devInfo.replaceChildren(...parts);
-				// the preview uses the size of the device
-				if (st.channels && st.ledsPerChannel && (st.channels !== NC || st.ledsPerChannel !== N)) {
-					NC = st.channels; N = st.ledsPerChannel; els.nc.value = NC; els.n.value = N; restart();
+				// the preview uses the size of the device: the LEDs the effect gets (leds = per strand minus skip)
+				const devN = st.leds || st.ledsPerChannel;
+				if (st.channels && devN && (st.channels !== NC || devN !== N)) {
+					NC = st.channels; N = devN; els.nc.value = NC; els.n.value = N; restart();
 				}
 				// the device runs this effect: take its param values
 				if (adopt && compiled && st.effectLoaded && fx.name === compiled.info.name && Array.isArray(st.params)) {
@@ -522,6 +528,8 @@ pixel {
 				const bar3d = newEl('div', { cls: 'fx-bar fx-note' },
 					newEl('span', { text: 'width' }), num3d('width', 5, 150, 'radius at the ground, % of the height'), newEl('span', { text: '%' }),
 					newEl('span', { text: 'top' }), num3d('top', 0, 100, 'radius at the pole top, % of the height'), newEl('span', { text: '%' }),
+					newEl('span', { text: 'spacing' }), num3d('spacing', 0, 100, 'cm between the LEDs, 0 = spread over the whole strand'), newEl('span', { text: 'cm' }),
+					newEl('span', { text: 'height' }), num3d('height', 1, 50, 'pole height in m (used with spacing)'), newEl('span', { text: 'm' }),
 					newEl('label', {}, rot, ' rotate'),
 					newEl('span', { text: 'drag = turn, wheel = zoom, double click = start view' }));
 				const showBar3d = () => { bar3d.style.display = view === '3d' ? '' : 'none'; };

@@ -68,6 +68,10 @@ namespace DALHAL {
             constexpr SchemaUInt maxBrightnessField = {"maxbrightness", FieldPolicy::Optional, (uint32_t)0, (uint32_t)255, (uint32_t)32};
             constexpr SchemaUInt fpsField = {"fps", FieldPolicy::Optional, (uint32_t)1, (uint32_t)100, (uint32_t)50};
             constexpr SchemaBool onField = {"on", FieldPolicy::Optional, true};
+            // the wiring: the first LEDs of every strand kept dark (e.g. lying on the ground to the pole), reverse =
+            // the strands are fed from the far end (the effect's i = 0 stays the top of the tree)
+            constexpr SchemaUInt skipField = {"skip", FieldPolicy::Optional, (uint32_t)0, (uint32_t)1000, (uint32_t)0};
+            constexpr SchemaBool reverseField = {"reverse", FieldPolicy::Optional, false};
 
             constexpr const SchemaTypeBase* fields[] = {
                 &CommonBase::disabled_type_uidreq_note_group, // DALHAL_CommonSchemas_Base
@@ -84,6 +88,8 @@ namespace DALHAL {
                 &maxBrightnessField,
                 &fpsField,
                 &onField,
+                &skipField,
+                &reverseField,
                 nullptr,
             };
 
@@ -114,6 +120,8 @@ namespace DALHAL {
                 out->maxBrightness = (uint8_t)maxBrightnessField.ExtractFrom(j);
                 out->fps = (uint8_t)fpsField.ExtractFrom(j);
                 out->on = onField.ExtractFrom(j);
+                out->skip = (uint16_t)skipField.ExtractFrom(j);
+                out->reverse = reverseField.ExtractFrom(j);
             }
 
         }

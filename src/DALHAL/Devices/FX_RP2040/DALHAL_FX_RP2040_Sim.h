@@ -76,6 +76,7 @@ namespace DALHAL {
         uint8_t resetReason = 0;
         uint32_t bootMs = 0;
         uint8_t brightness = 255, maxBrightness = 32, fps = 50, flags = 1, settingsSet = 0;
+        uint16_t skip = 0;             // the wiring: the effect renders LEDS - skip per strand
         int32_t params[PARAMS];
 
         // the FX VM (fxvm.h)

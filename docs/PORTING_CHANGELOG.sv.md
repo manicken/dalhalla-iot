@@ -39,6 +39,20 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-23
+
+### Tillagt
+
+- FX_RP2040-inställningarna för kopplingen `skip` och `reverse` (cfg): de första LED:erna på varje slinga hålls
+  släckta (t.ex. den del som ligger på marken från en kontroller vid stångens fot) och slingor matade från marken;
+  effektens i = 0 är fortfarande toppen, så effekterna behöver inte ändras. RP2040 gör omräkningen i bitrotationen
+  (`fx_bitplanes16`, effekten renderar n = LED per slinga − skip); `SETTINGS` får en valfri `skip u16` och flags
+  bit 1, formen med 4 byte används när de inte behövs (äldre RP2040-firmware). Status: `skip`, `reverse`, `leds`,
+  tillämpade värden; FX-fliken förhandsvisar med `leds`. Host-test (pico-repot) och pc_sim testat (även efter
+  omstart av RP2040); inte på HW än.
+
+---
+
 ## 2026-12-22
 
 ### Tillagt
@@ -102,8 +116,8 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   under sitt första id), tabellen lika med `fxvm.js` (62 op), `#ops` två gånger (busy), webbgränssnittet med fyra
   parallella förfrågningar.
 - FX-fliken: en 3D-vy av flaggstångsgranen (standardvyn): en kon av slingor från stångens topp till marken,
-  dra för att vrida, scrollhjul för zoom, dubbelklick för startvyn; inställningarna bredd och topp (% av höjden) och
-  rotation (av som standard), sparas i webbläsaren. Canvas 2D, inget bibliotek. Testat i pc_sim.
+  dra för att vrida, scrollhjul för zoom, dubbelklick för startvyn; inställningarna bredd och topp (% av höjden),
+  LED-avstånd (cm, med stånghöjden i m; 0 = utspridd över hela slingan) och rotation (av som standard), sparas i webbläsaren. Canvas 2D, inget bibliotek. Testat i pc_sim.
 - FX-effekter med egen fps: `fps 30` i `.fxs` (FXB-headerns byte 32, var reserverad; laddare ignorerar den,
   RP2040-firmwaren behöver ingen ändring). FX_RP2040 begär den fps:en när en ny effekt väljs och körs (cfg `fx` vid
   start, `#fx`), cfg-värdet `fps` för effekter utan egen och för `#fxdefault`; `#fps` (HASS) gäller tills nästa

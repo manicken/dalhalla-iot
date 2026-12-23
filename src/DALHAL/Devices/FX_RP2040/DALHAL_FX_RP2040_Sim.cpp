@@ -60,7 +60,7 @@ namespace DALHAL {
         bootId = (uint16_t)(rand() & 0xFFFF);
         resetReason = 2; // RUN pin
         bootMs = millis();
-        brightness = 255; maxBrightness = 32; fps = 50; flags = 1; settingsSet = 0;
+        brightness = 255; maxBrightness = 32; fps = 50; flags = 1; settingsSet = 0; skip = 0;
         for (int i = 0; i < PARAMS; i++) params[i] = simParams[i].def;
         lastSeq = lastType = -1;
         lastTxLen = 0;
@@ -84,7 +84,7 @@ namespace DALHAL {
         uint8_t* bufCur = rgb + (size_t)cur * CHANNELS * LEDS * 3;
         uint8_t* bufPrev = rgb + (size_t)(cur ^ 1) * CHANNELS * LEDS * 3;
         const auto t0 = std::chrono::steady_clock::now();
-        fxvm_render(prog, LEDS, CHANNELS, (int32_t)(now - startMs), (int32_t)dt, bufPrev, bufCur);
+        fxvm_render(prog, LEDS - skip, CHANNELS, (int32_t)(now - startMs), (int32_t)dt, bufPrev, bufCur);
         const uint32_t us = (uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
         cur ^= 1;
         frameUsAvg = (uint16_t)(frameUsAvg ? (frameUsAvg * 15u + (us > 0xFFFF ? 0xFFFF : us)) / 16u : (us > 0xFFFF ? 0xFFFF : us));
@@ -248,15 +248,18 @@ namespace DALHAL {
                 return;
             }
             case L::SETTINGS: {
-                if (n != 4) break;
+                if (n != 4 && n != 6) break; // 6: + skip u16 (flags bit 1 = reverse), as the RP2040 firmware
                 brightness = (uint8_t)r.u8();
                 const uint8_t m = (uint8_t)r.u8();
                 maxBrightness = m > HARD_MAX ? HARD_MAX : m;
                 const uint8_t f = (uint8_t)r.u8();
                 fps = f < 1 ? 1 : (f > 100 ? 100 : f);
-                flags = (uint8_t)(r.u8() & 1);
+                flags = (uint8_t)(r.u8() & 3);
+                skip = n == 6 ? (uint16_t)r.u16() : 0;
+                if (skip > LEDS - 1) skip = LEDS - 1;
                 settingsSet = 1;
                 w.u8(brightness); w.u8(maxBrightness); w.u8(fps); w.u8(flags);
+                if (n == 6) w.u16(skip);
                 answer(ans, seq, w);
                 return;
             }

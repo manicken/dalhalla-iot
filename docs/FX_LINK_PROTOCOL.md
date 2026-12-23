@@ -74,7 +74,7 @@ gets no action: a bad CRC is counted and ignored (the ESP32 times out and sends 
 | 0x13 | `FX_DEFAULT` | — | — |
 | 0x20 | `PARAM_SET` | `index u8, value i32` | `value i32` (after clamping to its range) |
 | 0x21 | `PARAM_GET` | `index u8` | `value i32, min i32, max i32, name str` |
-| 0x22 | `SETTINGS` | `brightness u8, maxBrightness u8, fps u8, flags u8` | the same, as applied |
+| 0x22 | `SETTINGS` | `brightness u8, maxBrightness u8, fps u8, flags u8` [`, skip u16`] | the same, as applied |
 | 0x23 | `POWER` | later, section 5.5.2 | |
 | 0x24 | `TEST` | later, section 5.5.2 | |
 | 0x30 | `STATUS` | — | section 5.3 |
@@ -105,7 +105,11 @@ A 4 KB FXB takes about 30 ms at 2 Mbaud, the answers included.
   - `brightness` 0..255, applied in the bit rotation, after the effect.
   - `maxBrightness`: the hard cap (5.5.1); `brightness` is clamped to it.
   - `fps` 1..100 (default 50).
-  - `flags` bit 0: output on (0 = all LEDs dark, the effect keeps running).
+  - `flags` bit 0: output on (0 = all LEDs dark, the effect keeps running); bit 1: reverse (the wiring: the
+    effect's i = 0 is the far end of the strand).
+  - `skip` (optional, then 6 bytes, the answer has it too): the first LEDs of every strand kept dark (the wiring),
+    the effect renders N = LEDs per strand − skip. The ESP32 sends the 4 byte form when skip = 0 and no reverse,
+    so older RP2040 firmware (4 bytes only) still works.
 - The settings are not stored on the RP2040. The ESP32 sends `SETTINGS` and the FXB after every reboot of the
   RP2040 (`bootId` changed in `STATUS`).
 

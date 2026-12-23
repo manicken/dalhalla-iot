@@ -28,7 +28,9 @@
     { "type": "FX_RP2040", "uid": "tree", "rxpin": 16, "txpin": 17, "uart": 2, "baud": 2000000,
       "runpin": 4,                                     optional: RUN of the RP2040, a hard reset when the link is lost
       "fx": "/fx/rainbow.fxb",                         optional: an FX VM effect (FXB) in LittleFS, sent to the RP2040
-      "brightness": 255, "maxbrightness": 32, "fps": 50, "on": true }
+      "brightness": 255, "maxbrightness": 32, "fps": 50, "on": true,
+      "skip": 0, "reverse": false }                    optional, the wiring: the first LEDs of every strand kept dark,
+                                                       reverse = fed from the ground (the effect's i = 0 stays the top)
   - one request at a time, 50 ms timeout, 3 tries; PING every second while the link is down
   - when the link comes up, and after every reboot of the RP2040 (bootId in STATUS changed): the params of the
     running effect are read (names, ranges), then the settings and the params written here are sent again
@@ -147,6 +149,8 @@ namespace DALHAL {
         uint8_t fps = 50;              // asked now: cfg, then the fps of a loaded effect, #fps (e.g. from HASS)
         uint8_t cfgFps = 50;           // the cfg value: for the built-in effect and effects without their own fps
         bool on = true;
+        uint16_t skip = 0;             // the wiring (cfg): LEDs at the start of every strand kept dark
+        bool reverse = false;          // the wiring (cfg): the strands are fed from the far end of the effect
 
         Drivers::UART_Port* port = nullptr;
 #if defined(DALHAL_BACKEND_PC)
@@ -223,6 +227,7 @@ namespace DALHAL {
         uint8_t lastErr[4] = {};
         uint32_t uptimeS = 0;
         uint8_t appliedBrightness = 0, appliedMaxBrightness = 0, appliedFps = 0, appliedFlags = 0;
+        uint16_t appliedSkip = 0;
         uint8_t nParam = 0;
         struct Param {
             char name[DALHAL_FX_RP2040_PARAM_NAME];

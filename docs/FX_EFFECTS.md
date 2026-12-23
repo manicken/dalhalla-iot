@@ -19,7 +19,9 @@ The tab is an extension: `extensions/fx.zip`. Install it with the Extensions tab
 - **Preview:** the same VM as the RP2040, in JavaScript, bit for bit. "Tree 3D" (the default) draws the flagpole tree
   as a cone: every strand runs from the pole top (i = 0) straight down to the ground. Drag to turn it, use the wheel
   to zoom, double click for the start view. Its settings (kept in the browser): `width` = radius at the ground and
-  `top` = radius at the pole top, both in % of the height, and `rotate` (off by default: turning the tree changes how
+  `top` = radius at the pole top, both in % of the height, `spacing` = cm between the LEDs (0 = spread over the whole
+  strand) with `height` = the pole in m (a strand shorter than the slope stops part way down, a longer one goes on along
+  the ground), and `rotate` (off by default: turning the tree changes how
   an effect that moves around the pole looks, such as spiral).
   "Tree from above" draws the strands as rays; "strands side by side" draws them as columns. N (LEDs per strand) and NC (strands) can be
   set; when a device is selected its size is used.

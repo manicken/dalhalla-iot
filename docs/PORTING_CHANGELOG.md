@@ -39,6 +39,19 @@ This file lists what has been done, one chapter per day, newest first.
 
 ---
 
+## 2026-12-23
+
+### Added
+
+- FX_RP2040 wiring settings `skip` and `reverse` (cfg): the first LEDs of every strand kept dark (e.g. lying on the
+  ground from a controller at the pole foot) and strands fed from the ground; the effect's i = 0 stays the top, so
+  effects need no change. The RP2040 maps it in the bit rotation (`fx_bitplanes16`, the effect renders n = LEDs
+  per strand − skip); `SETTINGS` gets an optional `skip u16` and flags bit 1, the 4 byte form is kept when unused
+  (older RP2040 firmware). Status: `skip`, `reverse`, `leds`, applied values; the FX tab previews with `leds`.
+  Host test (pico repo) and pc_sim tested (also after an RP2040 reboot); not on HW yet.
+
+---
+
 ## 2026-12-22
 
 ### Added
@@ -101,8 +114,8 @@ This file lists what has been done, one chapter per day, newest first.
   others under its first id), the table equal to the one of `fxvm.js` (62 ops), `#ops` twice (busy), the GUI with
   four parallel requests.
 - FX tab: a 3D view of the flagpole tree (the default view): a cone of strands from the pole top to the ground,
-  drag to turn, wheel to zoom, double click for the start view; settings width and top (% of the height) and rotate
-  (off by default), kept in the browser. Canvas 2D, no library. Tested in pc_sim.
+  drag to turn, wheel to zoom, double click for the start view; settings width and top (% of the height), LED spacing
+  (cm, with the pole height in m; 0 = spread over the whole strand) and rotate (off by default), kept in the browser. Canvas 2D, no library. Tested in pc_sim.
 - FX effects with their own fps: `fps 30` in the `.fxs` (FXB header byte 32, was reserved; loaders ignore it, the
   RP2040 firmware needs no change). FX_RP2040 asks that fps when a new effect is chosen and runs (cfg `fx` at start,
   `#fx`), the cfg `fps` for effects without one and for `#fxdefault`; `#fps` (HASS) overrides it until the next

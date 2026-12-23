@@ -408,6 +408,10 @@ namespace DALHAL {
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("fps"), (uint32_t)self.fps);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("cfgFps"), (uint32_t)self.cfgFps);
         sbs.write_json_value_separator(); sbs.write_jsonBool(F("on"), self.on);
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("skip"), (uint32_t)self.skip);
+        sbs.write_json_value_separator(); sbs.write_jsonBool(F("reverse"), self.reverse);
+        // the LEDs per strand the effect gets (n): the strands minus the skipped ones
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("leds"), (uint32_t)(self.ledsPerCh > self.skip ? self.ledsPerCh - self.skip : (self.ledsPerCh ? 1u : 0u)));
         sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("applied"));
         sbs.write_json_object_begin();
         sbs.write_jsonBool(F("set"), self.settingsSet != 0);
@@ -415,6 +419,8 @@ namespace DALHAL {
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("maxbrightness"), (uint32_t)self.appliedMaxBrightness);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("fps"), (uint32_t)self.appliedFps);
         sbs.write_json_value_separator(); sbs.write_jsonBool(F("on"), (self.appliedFlags & 1) != 0);
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("skip"), (uint32_t)self.appliedSkip);
+        sbs.write_json_value_separator(); sbs.write_jsonBool(F("reverse"), (self.appliedFlags & 2) != 0);
         sbs.write_json_object_end();
         sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("params"));
         sbs.write_json_array_begin();
@@ -833,6 +839,7 @@ namespace DALHAL {
             case L::SETTINGS:
                 appliedBrightness = (uint8_t)r.u8(); appliedMaxBrightness = (uint8_t)r.u8();
                 appliedFps = (uint8_t)r.u8(); appliedFlags = (uint8_t)r.u8();
+                appliedSkip = (uint16_t)r.u16(); // only in the long form (skip/reverse), else 0
                 settingsSet = 1;
 #if HAS_REACTIVE_STATE_CHANGE(FX_RP2040)
                 triggerStateChange(); // the settings run: HASS entities on brightness, fps, on read them again
@@ -907,7 +914,8 @@ namespace DALHAL {
         if (discoverIndex >= 0) { w.u8((uint32_t)discoverIndex); sendRequest(L::PARAM_GET, w); return; }
         if (needSettings) {
             needSettings = false;
-            w.u8(brightness); w.u8(maxBrightness); w.u8(fps); w.u8(on ? 1 : 0);
+            w.u8(brightness); w.u8(maxBrightness); w.u8(fps); w.u8((on ? 1 : 0) | (reverse ? 2 : 0));
+            if (skip != 0 || reverse) w.u16(skip); // the long form only when used: older RP2040 firmware takes 4 bytes
             sendRequest(L::SETTINGS, w);
             return;
         }
@@ -974,6 +982,8 @@ namespace DALHAL {
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("maxbrightness"), (uint32_t)maxBrightness);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("fps"), (uint32_t)fps);
         sbs.write_json_value_separator(); sbs.write_jsonBool(F("on"), on);
+        if (skip != 0) { sbs.write_json_value_separator(); sbs.write_jsonNumber(F("skip"), (uint32_t)skip); }
+        if (reverse) { sbs.write_json_value_separator(); sbs.write_jsonBool(F("reverse"), true); }
         sbs.write_json_value_separator(); sbs.write_jsonBool(F("link"), linkUp);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("linkDowns"), linkDowns);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("timeouts"), timeouts);
