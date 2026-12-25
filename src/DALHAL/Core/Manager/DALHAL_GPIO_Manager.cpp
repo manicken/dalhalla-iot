@@ -193,6 +193,54 @@ namespace DALHAL {
             // underside pin
             {23, (PinFunc::OUT | PinFunc::IN | PinFunc::UNDERSIDE | DALHAL_GPIO_MATRIX)},
 
+    #elif defined(ARDUINO_TEENSY41)
+            // Teensy 4.1 (i.MX RT1062): no GPIO matrix, I2C/UART/SPI only on their fixed pins (the DED_ bits, with the
+            // protocol bit), PWM (FlexPWM/QuadTimer) and analog (A0-A17) on the pins below; 3.3 V, not 5 V tolerant.
+            // Pins 42-47 are the SD card socket (SDIO), 48-54 the pads for the extra memory chips: not listed.
+            #define T4_IO (PinFunc::OUT | PinFunc::IN | DALHAL_GPIO_BITBANG)
+            {0, (T4_IO | PinFunc::PWM | PinFunc::UART | PinFunc::DED_UART | PinFunc::SPI | PinFunc::DED_SPI), "RX1/CS1"},
+            {1, (T4_IO | PinFunc::PWM | PinFunc::UART | PinFunc::DED_UART | PinFunc::SPI | PinFunc::DED_SPI), "TX1/MISO1"},
+            {2, (T4_IO | PinFunc::PWM)},
+            {3, (T4_IO | PinFunc::PWM)},
+            {4, (T4_IO | PinFunc::PWM)},
+            {5, (T4_IO | PinFunc::PWM)},
+            {6, (T4_IO | PinFunc::PWM)},
+            {7, (T4_IO | PinFunc::PWM | PinFunc::UART | PinFunc::DED_UART), "RX2"},
+            {8, (T4_IO | PinFunc::PWM | PinFunc::UART | PinFunc::DED_UART), "TX2"},
+            {9, (T4_IO | PinFunc::PWM)},
+            {10, (T4_IO | PinFunc::PWM | PinFunc::SPI | PinFunc::DED_SPI), "CS"},
+            {11, (T4_IO | PinFunc::PWM | PinFunc::SPI | PinFunc::DED_SPI), "MOSI"},
+            {12, (T4_IO | PinFunc::PWM | PinFunc::SPI | PinFunc::DED_SPI), "MISO"},
+            {13, (T4_IO | PinFunc::PWM | PinFunc::SPI | PinFunc::DED_SPI), "SCK/LED"},
+            {14, (T4_IO | PinFunc::PWM | PinFunc::AIN | PinFunc::UART | PinFunc::DED_UART), "A0/TX3"},
+            {15, (T4_IO | PinFunc::PWM | PinFunc::AIN | PinFunc::UART | PinFunc::DED_UART), "A1/RX3"},
+            {16, (T4_IO | PinFunc::AIN | PinFunc::UART | PinFunc::DED_UART | PinFunc::I2C | PinFunc::DED_I2C), "A2/RX4/SCL1"},
+            {17, (T4_IO | PinFunc::AIN | PinFunc::UART | PinFunc::DED_UART | PinFunc::I2C | PinFunc::DED_I2C), "A3/TX4/SDA1"},
+            {18, (T4_IO | PinFunc::PWM | PinFunc::AIN | PinFunc::I2C | PinFunc::DED_I2C), "A4/SDA"},
+            {19, (T4_IO | PinFunc::PWM | PinFunc::AIN | PinFunc::I2C | PinFunc::DED_I2C), "A5/SCL"},
+            {20, (T4_IO | PinFunc::AIN | PinFunc::UART | PinFunc::DED_UART), "A6/TX5"},
+            {21, (T4_IO | PinFunc::AIN | PinFunc::UART | PinFunc::DED_UART), "A7/RX5"},
+            {22, (T4_IO | PinFunc::PWM | PinFunc::AIN), "A8"},
+            {23, (T4_IO | PinFunc::PWM | PinFunc::AIN), "A9"},
+            {24, (T4_IO | PinFunc::PWM | PinFunc::AIN | PinFunc::UART | PinFunc::DED_UART | PinFunc::I2C | PinFunc::DED_I2C), "A10/TX6/SCL2"},
+            {25, (T4_IO | PinFunc::PWM | PinFunc::AIN | PinFunc::UART | PinFunc::DED_UART | PinFunc::I2C | PinFunc::DED_I2C), "A11/RX6/SDA2"},
+            {26, (T4_IO | PinFunc::AIN | PinFunc::SPI | PinFunc::DED_SPI), "A12/MOSI1"},
+            {27, (T4_IO | PinFunc::AIN | PinFunc::SPI | PinFunc::DED_SPI), "A13/SCK1"},
+            {28, (T4_IO | PinFunc::PWM | PinFunc::UART | PinFunc::DED_UART), "RX7"},
+            {29, (T4_IO | PinFunc::PWM | PinFunc::UART | PinFunc::DED_UART), "TX7"},
+            {30, (T4_IO)},
+            {31, (T4_IO)},
+            {32, (T4_IO)},
+            {33, (T4_IO | PinFunc::PWM)},
+            {34, (T4_IO | PinFunc::UART | PinFunc::DED_UART), "RX8"},
+            {35, (T4_IO | PinFunc::UART | PinFunc::DED_UART), "TX8"},
+            {36, (T4_IO | PinFunc::PWM)},
+            {37, (T4_IO | PinFunc::PWM)},
+            {38, (T4_IO | PinFunc::AIN), "A14"},
+            {39, (T4_IO | PinFunc::AIN | PinFunc::SPI | PinFunc::DED_SPI), "A15/MISO1(alt)"},
+            {40, (T4_IO | PinFunc::AIN), "A16"},
+            {41, (T4_IO | PinFunc::AIN), "A17"},
+            #undef T4_IO
     #endif
             //{255, 0x00} // terminator item
         }; // const gpio_pin available_gpio_list[] {
@@ -389,7 +437,7 @@ namespace DALHAL {
                 printf("Failed to tri-state GPIO manager pins: %d\n", res);
             }
 
-#elif defined(ESP8266)
+#elif defined(ESP8266) || defined(DALHAL_PLATFORM_TEENSY4)
 
             for (int i = 0; i < (int)available_gpio_list_size; ++i) {
                 const auto& g = available_gpio_list[i];
@@ -428,6 +476,8 @@ namespace DALHAL {
             sbs.write_jsonString(F("MCU"), F("ESP8266"));
     #elif defined(ESP32)
             sbs.write_jsonString(F("MCU"), F("ESP32"));
+    #elif defined(DALHAL_PLATFORM_TEENSY4)
+            sbs.write_jsonString(F("MCU"), F("TEENSY4"));
     #elif defined(_WIN32) || defined(__linux__)
             sbs.write_jsonString(F("MCU"), F("PC_SIM"));
     #else

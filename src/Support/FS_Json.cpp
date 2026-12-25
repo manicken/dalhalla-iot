@@ -23,7 +23,7 @@
 
 #include "FS_Json.h"
 
-#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266) || defined(DALHAL_PLATFORM_TEENSY4)
 
 #include <cstring>
 #include <cstdint>
@@ -39,6 +39,8 @@
 #else
 #include "esp_system.h" // esp_read_mac before IDF 5
 #endif
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+#include <QNEthernet.h> // Ethernet.macAddress
 #else
 #include <user_interface.h> // wifi_get_macaddr
 #endif
@@ -158,6 +160,8 @@ namespace FS_Json {
         uint8_t mac[6] = {};
 #if defined(DALHAL_PLATFORM_ESP32)
         esp_read_mac(mac, ESP_MAC_WIFI_STA);
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+        qindesign::network::Ethernet.macAddress(mac); // from the chip fuses
 #else
         wifi_get_macaddr(STATION_IF, mac);
 #endif

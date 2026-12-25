@@ -33,6 +33,11 @@
 #include <Arduino.h>
 #include <stdlib.h>
 #include <user_interface.h> // system_get_rst_info
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+#include <Arduino.h>
+#include <malloc.h>
+#include <CrashReport.h>
+extern "C" { extern unsigned long _heap_end; extern char* __brkval; }
 #elif defined(DALHAL_PLATFORM_PC)
 #include <cstdlib>
 #endif
@@ -180,6 +185,84 @@ namespace Platform {
 
     uint32_t FlashSizeHeader() {
         return ESP.getFlashChipSize();
+    }
+
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+
+    void Restart() {
+        Serial.flush();
+        SCB_AIRCR = 0x05FA0004; // SYSRESETREQ
+        while (true) {}
+    }
+
+    void Abort(const char* reason) {
+        Serial.println(reason);
+        Serial.flush();
+        __builtin_trap(); // a fault: the core saves a CrashReport and reboots, ResetWasCrash() sees it
+    }
+
+    const char* ChipName() {
+#if defined(ARDUINO_TEENSY41)
+        return "TEENSY41";
+#elif defined(ARDUINO_TEENSY_MICROMOD)
+        return "TEENSY-MM";
+#else
+        return "TEENSY40";
+#endif
+    }
+
+    /** the reset status register, read once (its bits are sticky, cleared here so the next reset is its own) */
+    static uint32_t ResetStatus() {
+        static bool read = false;
+        static uint32_t srsr = 0;
+        if (!read) {
+            read = true;
+            srsr = SRC_SRSR;
+            SRC_SRSR = srsr; // write 1 to clear
+        }
+        return srsr;
+    }
+
+    uint32_t FreeHeap() {
+        // malloc uses RAM2 (OCRAM): the free blocks + what is left above the heap top
+        struct mallinfo mi = mallinfo();
+        return (uint32_t)mi.fordblks + (uint32_t)((char*)&_heap_end - __brkval);
+    }
+
+    uint32_t LargestFreeBlock() {
+        return (uint32_t)((char*)&_heap_end - __brkval); // at least this much in one piece
+    }
+
+    bool ResetWasCrash(bool includeWatchdogs) {
+        if (CrashReport) return true; // a fault (the core keeps the info in RAM over the reboot)
+        const uint32_t srsr = ResetStatus();
+        if ((srsr & SRC_SRSR_LOCKUP_SYSRESETREQ) && SRC_GPR5 == 0x0BAD00F1) return true; // auto reboot after a fault
+        if (includeWatchdogs && (srsr & (SRC_SRSR_WDOG_RST_B | SRC_SRSR_WDOG3_RST_B))) return true;
+        return false;
+    }
+
+    const char* ResetReasonStr() {
+        const uint32_t srsr = ResetStatus();
+        if (srsr & (SRC_SRSR_WDOG_RST_B | SRC_SRSR_WDOG3_RST_B)) return "watchdog";
+        if (srsr & SRC_SRSR_TEMPSENSE_RST_B) return "temperature";
+        if (srsr & SRC_SRSR_LOCKUP_SYSRESETREQ) return SRC_GPR5 == 0x0BAD00F1 ? "panic" : "software";
+        if (srsr & SRC_SRSR_JTAG_SW_RST) return "debugger";
+        if (srsr & SRC_SRSR_IPP_RESET_B) return "power on";
+        return "unknown";
+    }
+
+    uint32_t FlashSize() {
+#if defined(ARDUINO_TEENSY41)
+        return 8u * 1024u * 1024u;
+#elif defined(ARDUINO_TEENSY_MICROMOD)
+        return 16u * 1024u * 1024u;
+#else
+        return 2u * 1024u * 1024u;
+#endif
+    }
+
+    uint32_t FlashSizeHeader() {
+        return FlashSize();
     }
 
 #elif defined(DALHAL_PLATFORM_PC)

@@ -30,6 +30,8 @@
 #endif
 #include "Links/WiFiLink.h" // always included, the WiFi failsafe AP is used as a backup way in on all ESP targets
 #include "Links/EthW5500Link.h"
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+#include "Links/EthNativeLink.h"
 #elif defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
 #include <WiFi.h>
 #endif
@@ -134,6 +136,50 @@ namespace Network {
 #endif
         WiFiLink::LoopFailsafe();
     }
+
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+
+    // one link: the built-in Ethernet (no WiFi, so no failsafe AP: failsafe uses the same link)
+    bool IsUp() { return EthNativeLink::IsUp(); }
+    IPAddress LocalIP() { return EthNativeLink::LocalIP(); }
+    bool HostByName(const char* host, IPAddress& out) { return EthNativeLink::HostByName(host, out); }
+
+    static EventCallback eventCallback = nullptr;
+    static bool wasUp = false;
+
+    static void CheckUpDown() {
+        bool up = IsUp();
+        if (up == wasUp) { return; }
+        wasUp = up;
+        if (eventCallback != nullptr) {
+            eventCallback(up ? Event::Up : Event::Down);
+        }
+    }
+
+    void SetEventCallback(EventCallback callback) { eventCallback = callback; }
+    void PreInit() {}
+
+    /** starts the link and waits for an IP at most DALHAL_ETH_TIMEOUT_MS (DHCP), the link continues after that */
+    void Begin() {
+#ifndef DALHAL_ETH_TIMEOUT_MS
+#define DALHAL_ETH_TIMEOUT_MS 8000
+#endif
+        EthNativeLink::Begin();
+        const uint32_t t = millis();
+        while (!IsUp() && (millis() - t) < DALHAL_ETH_TIMEOUT_MS) {
+            Loop();
+            delay(1);
+        }
+        CheckUpDown();
+    }
+
+    void Loop() {
+        EthNativeLink::Loop();
+        CheckUpDown();
+    }
+
+    void BeginFailsafe() { EthNativeLink::Begin(); }
+    void LoopFailsafe() { EthNativeLink::Loop(); }
 
 #elif defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
 

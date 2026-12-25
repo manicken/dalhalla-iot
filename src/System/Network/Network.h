@@ -34,9 +34,12 @@
 
 #include <Arduino.h>
 #include <IPAddress.h>
+#include <System/Platform/Platform.h>
 
 #if defined(ESP32) || defined(ESP8266) || defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
 #include <WiFiClient.h>
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+#include <QNEthernet.h>
 #endif
 
 namespace Network {
@@ -44,6 +47,9 @@ namespace Network {
 #if defined(ESP32) || defined(ESP8266) || defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
     /** WiFiClient is a plain lwIP socket on these platforms, so it also works over Ethernet links */
     using TcpClient = WiFiClient;
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+    /** QNEthernet: lwIP on the built-in MAC of the Teensy 4.1 (Links/EthNativeLink.h) */
+    using TcpClient = qindesign::network::EthernetClient;
 #else
 #error "Network::TcpClient is not defined for this platform"
 #endif
@@ -54,7 +60,7 @@ namespace Network {
     /** resolves host (or parses an IP literal) into out, returns false on failure */
     bool HostByName(const char* host, IPAddress& out);
 
-#if defined(ESP32) || defined(ESP8266)
+#if defined(ESP32) || defined(ESP8266) || defined(DALHAL_PLATFORM_TEENSY4)
     enum class Event {
         /** network went from down to up, network services should be (re)started */
         Up,

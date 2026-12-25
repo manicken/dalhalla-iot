@@ -28,6 +28,9 @@
 #include <hal/gpio_ll.h>
 #include <soc/gpio_struct.h>
 #include <stdio.h>
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+#include <Arduino.h>
+#include <utility> // std::index_sequence
 #endif
 
 namespace Platform {
@@ -98,6 +101,91 @@ namespace FastGpio {
     void PLATFORM_ISR_ATTR IsrWrite(Pin pin, bool level) {
         // inline register write (out_w1ts/out_w1tc, out1_* for pin >= 32), valid for all ESP32 variants
         gpio_ll_set_level(&GPIO, (gpio_num_t)pin, level ? 1 : 0);
+    }
+
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+
+    // Teensyduino's attachInterrupt has no argument: one small trampoline per pin calls handler(arg). In ITCM
+    // (PLATFORM_ISR_ATTR = FASTRUN), as src/ runs from flash. The GPIO register layout (DR, GDIR, PSR, ICR1, ICR2,
+    // IMR, ISR, EDGE) is the one of the core's interrupt.c; the pins are on the fast GPIO6-9 (digitalPinToBitMask).
+    constexpr uint32_t IMR_INDEX = 5;
+    constexpr uint32_t ISR_INDEX = 6;
+
+    struct Slot { IsrHandler handler; void* arg; };
+    static volatile Slot slots[CORE_NUM_DIGITAL];
+
+    template <int P>
+    PLATFORM_ISR_ATTR static void Trampoline() {
+        const IsrHandler h = slots[P].handler;
+        if (h != nullptr) h(slots[P].arg);
+    }
+
+    template <size_t... I>
+    static void (*const* MakeTable(std::index_sequence<I...>))() {
+        static void (*const table[])() = { &Trampoline<(int)I>... };
+        return table;
+    }
+    static void (*const* const trampolines)() = MakeTable(std::make_index_sequence<CORE_NUM_DIGITAL>{});
+
+    static bool Valid(Pin pin) { return pin >= 0 && pin < CORE_NUM_DIGITAL; }
+
+    void ConfigureOutput(Pin pin) {
+        if (!Valid(pin)) { return; }
+        DetachIsr(pin);
+        pinMode((uint8_t)pin, OUTPUT);
+    }
+
+    void Release(Pin pin) {
+        if (!Valid(pin)) { return; }
+        DetachIsr(pin);
+        pinMode((uint8_t)pin, INPUT);
+    }
+
+    void Write(Pin pin, bool level) {
+        if (!Valid(pin)) { return; }
+        digitalWrite((uint8_t)pin, level ? HIGH : LOW);
+    }
+
+    bool Read(Pin pin) {
+        if (!Valid(pin)) { return false; }
+        return digitalRead((uint8_t)pin) != 0;
+    }
+
+    bool AttachEdgeIsr(Pin pin, Edge edge, IsrHandler handler, void* arg) {
+        if (!Valid(pin) || handler == nullptr) { return false; }
+        detachInterrupt((uint8_t)pin);
+        pinMode((uint8_t)pin, INPUT); // no pulls
+        slots[pin].arg = arg;
+        slots[pin].handler = handler;
+        attachInterrupt((uint8_t)pin, trampolines[pin], (edge == Edge::Rising) ? RISING : FALLING); // enabled
+        return true;
+    }
+
+    void DetachIsr(Pin pin) {
+        if (!Valid(pin)) { return; }
+        detachInterrupt((uint8_t)pin);
+        slots[pin].handler = nullptr;
+    }
+
+    void IsrEnable(Pin pin) {
+        if (!Valid(pin) || slots[pin].handler == nullptr) { return; }
+        volatile uint32_t* gpio = portOutputRegister((uint8_t)pin);
+        const uint32_t mask = digitalPinToBitMask((uint8_t)pin);
+        gpio[ISR_INDEX] = mask;  // an edge from while it was disabled does not fire now
+        gpio[IMR_INDEX] |= mask;
+    }
+
+    void PLATFORM_ISR_ATTR IsrDisable(Pin pin) {
+        if (pin < 0 || pin >= CORE_NUM_DIGITAL) { return; }
+        volatile uint32_t* gpio = portOutputRegister((uint8_t)pin);
+        gpio[IMR_INDEX] &= ~digitalPinToBitMask((uint8_t)pin);
+    }
+
+    void PLATFORM_ISR_ATTR IsrWrite(Pin pin, bool level) {
+        if (pin < 0 || pin >= CORE_NUM_DIGITAL) { return; }
+        const uint32_t mask = digitalPinToBitMask((uint8_t)pin);
+        if (level) *portSetRegister((uint8_t)pin) = mask;   // DR_SET / DR_CLEAR: one store, no read-modify-write
+        else *portClearRegister((uint8_t)pin) = mask;
     }
 
 #else // ESP8266 (not implemented yet), PC

@@ -29,7 +29,7 @@
 
 #include <string>
 //#include <ArduinoJson.h>
-#include <WiFiClient.h>
+#include <System/Network/Network.h> // Network::TcpClient
 #include <PubSubClient.h>
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>

@@ -35,6 +35,8 @@ namespace Drivers { // global, as Drivers::REGO600
 
 #if (defined(ESP32) && SOC_I2C_NUM > 1) || defined(DALHAL_BACKEND_PC) // pc_sim: two ports as the classic ESP32
     static TwoWire* const wires[] = { &::Wire, &::Wire1 };
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+    static TwoWire* const wires[] = { &::Wire, &::Wire1, &::Wire2 }; // fixed pins: 18/19, 17/16, 25/24
 #else
     static TwoWire* const wires[] = { &::Wire };
 #endif
@@ -42,8 +44,8 @@ namespace Drivers { // global, as Drivers::REGO600
     static bool portUsed[WIRE_COUNT] = {};
 
     // the Arduino Wire buffer (ESP32 128, ESP8266 32 bytes): longer transfers are refused instead of cut
-#if defined(ESP32)
-    static constexpr size_t MAX_TRANSFER = 128;
+#if defined(ESP32) || defined(DALHAL_PLATFORM_TEENSY4)
+    static constexpr size_t MAX_TRANSFER = 128; // Teensy 4: 136
 #else
     static constexpr size_t MAX_TRANSFER = 32;
 #endif
@@ -86,6 +88,11 @@ namespace Drivers { // global, as Drivers::REGO600
         }
 #elif defined(ESP8266)
         w->begin(sdaPin, sclPin);
+        w->setClock(freq);
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+        w->setSDA(sdaPin); // a pin that is not one of the port's (or its alternates) is ignored by the core
+        w->setSCL(sclPin);
+        w->begin();
         w->setClock(freq);
 #else
         w->begin(sdaPin, sclPin, freq);

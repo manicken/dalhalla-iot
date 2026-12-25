@@ -59,6 +59,16 @@ namespace Drivers { // global, as Drivers::REGO600
     using SerialType = HardwareSerial;
     static SerialType* const serials[] = { &::Serial }; // Serial1 is TX only
     static constexpr int CONSOLE_PORT = -1; // the only full port, the devices may take it
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+    // Teensy 4: Serial is USB (another class, the console), port n = Serialn on its fixed pins (alternate pins with
+    // setRX/setTX, e.g. Serial1 rx 52 / tx 53 on the 4.1; a pin that is not one of the port's is ignored by the core)
+    using SerialType = HardwareSerialIMXRT;
+    static SerialType* const serials[] = { nullptr, &::Serial1, &::Serial2, &::Serial3, &::Serial4, &::Serial5, &::Serial6, &::Serial7
+#if defined(ARDUINO_TEENSY41)
+        , &::Serial8
+#endif
+    };
+    static constexpr int CONSOLE_PORT = 0;
 #endif
     static constexpr int SERIAL_COUNT = sizeof(serials) / sizeof(serials[0]);
     static bool portUsed[SERIAL_COUNT] = {};
@@ -107,6 +117,10 @@ namespace Drivers { // global, as Drivers::REGO600
         }
         s->begin(baud, SERIAL_8N1);
         if (swapped) s->swap();
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+        s->setRX(rxPin);
+        if (txPin != NO_PIN) s->setTX(txPin);
+        s->begin(baud, SERIAL_8N1);
 #endif
         portUsed[port] = true;
         UART_Port* p = new UART_Port(port, rxPin, txPin, baud);

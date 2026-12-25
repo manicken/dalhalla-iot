@@ -71,7 +71,12 @@ namespace DALHAL {
             Serial.print(F("WS client #"));
             Serial.print(client->id());
             Serial.print(F(" connected from "));
-            Serial.print(client->remoteIP().toString().c_str());
+            {
+                const IPAddress ip = client->remoteIP(); // no toString() on every core (Teensy)
+                char text[16];
+                snprintf(text, sizeof(text), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+                Serial.print(text);
+            }
             Serial.println();
             
             if (failsafeMode) {

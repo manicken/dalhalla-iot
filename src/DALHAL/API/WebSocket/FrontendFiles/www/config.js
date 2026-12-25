@@ -20,6 +20,9 @@
 // The scripts in /scripts are checked against the config too: the firmware loads the scripts again after every
 // config load, and a script that uses a device that is not there (removed, renamed, disabled) stops all scripts.
 // So save/apply is refused while an active script (list.txt) uses such a device; inactive scripts give warnings.
+// What is in the editors counts first: the script open in the Scripts tab is checked with its unsaved text, so a
+// device can be renamed here and in the script at the same time; save/apply then saves that script too (asked),
+// and the firmware loads both together (the Scripts tab checks the other way round against this unsaved config).
 
 (() => {
   // the files the editor can edit: the DALHAL config and the system config (read at boot only)
@@ -774,14 +777,28 @@
       try { listText = await http('GET', '/fs?fs=littlefs&path=' + encodeURIComponent('/scripts/list.txt')); } catch (e) { /* no list */ }
       const activeNames = ScriptTools.listNames(listText);
       const names = items.filter((i) => !i.dir && i.name !== 'list.txt').map((i) => i.name);
+      // the script open in the Scripts tab with unsaved changes: its text in the editor counts
+      const edited = window.ScriptsTab && window.ScriptsTab.editing ? window.ScriptsTab.editing() : null;
       scripts = [];
       for (const name of names) {
-        const text = await http('GET', '/fs?fs=littlefs&path=' + encodeURIComponent('/scripts/' + name));
-        scripts.push({ name, active: activeNames.includes(name), refs: ScriptTools.refs(text.replace(/\r\n/g, '\n')) });
+        const unsaved = !!(edited && edited.dirty && edited.name === name);
+        const text = unsaved ? edited.text : await http('GET', '/fs?fs=littlefs&path=' + encodeURIComponent('/scripts/' + name));
+        scripts.push({ name, unsaved, active: activeNames.includes(name), refs: ScriptTools.refs(text.replace(/\r\n/g, '\n')) });
       }
     } catch (e) {
       scripts = []; // no /scripts folder
     }
+  }
+
+  /** the active script open in the Scripts tab with unsaved changes is saved with the config (its text was checked
+      against this config, not the saved one): asked first; true = go on with the config */
+  async function saveEditedScript() {
+    const sc = scripts.find((s) => s.unsaved && s.active);
+    if (!sc) return true;
+    if (!confirm(`The active script ${sc.name} has unsaved changes in the Scripts tab, it was checked with them against this config.\n\n` +
+      `Save ${sc.name} too? (Cancel: nothing is saved)`)) { status('not saved', 'warn'); return false; }
+    try { await window.ScriptsTab.saveForConfig(); return true; }
+    catch (e) { status(`not saved: could not save ${sc.name}: ${e.message}`, 'err'); return false; }
   }
 
   /** true when no active script uses a device that this config does not create; else it says so */
@@ -790,7 +807,7 @@
     await loadScripts();
     validate();
     const bad = problems.filter((p) => p.script && p.level === 'err');
-    if (!bad.length) return true;
+    if (!bad.length) return saveEditedScript();
     status(`not saved: ${bad.length} use(s) in active scripts of devices that this config does not create ` +
       '(see the problem list). Change the scripts first, or make them inactive in the Scripts tab.', 'err');
     el('cfg-problem-list').hidden = false;
@@ -1902,6 +1919,14 @@
     },
     /** the GPIOs the enabled items of the edited file use (also unsaved changes), for the pinout window:
         { file, map: Map(pin -> ['uid.field', ...]) }, null before a file is loaded */
+    /** the /hal/cfg.json being edited (also unsaved, also while the System tab is shown), for the Scripts tab:
+        { cfg, dirty }, null before it is loaded */
+    halEdit: () => {
+      if (!SCHEMA) return null;
+      if (MODE === 'hal') return loadedOk ? { cfg, dirty: JSON.stringify(cfg) !== savedText } : null;
+      const d = docs.hal;
+      return d && d.loadedOk ? { cfg: d.cfg, dirty: docDirty(d) } : null;
+    },
     pinUsage: () => {
       if (!SCHEMA || !loadedOk) return null;
       const map = new Map();

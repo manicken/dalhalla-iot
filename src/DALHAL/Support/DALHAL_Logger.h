@@ -24,6 +24,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <System/Platform/Platform.h> // DALHAL_PLATFORM_*
 #include <DALHAL/Core/Types/DALHAL_ZeroCopyString.h>
 #include <DALHAL/API/DALHAL_StringBuilderStreamer.h>
 
@@ -114,6 +115,10 @@ class Logger {
   static constexpr size_t LOG_BUFFER_SIZE = 8;
 #elif (defined(_WIN32) || defined(__linux__) || defined(__APPLE__))
   static constexpr size_t LOG_BUFFER_SIZE = 2048; // could surely be much bigger but think this is enought
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+  static constexpr size_t LOG_BUFFER_SIZE = 256;  // 1 MB RAM
+#else
+  static constexpr size_t LOG_BUFFER_SIZE = 32;   // a new platform: small until it is given its own size
 #endif
     LogEntry buffer[LOG_BUFFER_SIZE];
     size_t head = 0;

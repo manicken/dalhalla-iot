@@ -21,7 +21,7 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-#if defined(ESP32) || defined(ESP8266)
+#if defined(ESP32) || defined(ESP8266) || defined(__IMXRT1062__) // __IMXRT1062__: Teensy 4 (ports/teensy/LittleFS)
 
 #include "LittleFS_ext.h"
 #include <LittleFS.h>

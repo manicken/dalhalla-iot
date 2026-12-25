@@ -39,6 +39,89 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-25
+
+### Tillagt
+
+- Teensy 4.1-port, första stegen (`env:teensy41`: Teensyduino-kärnan, `DALHAL_PLATFORM_TEENSY4`): GPIO-listan för
+  4.1 (ingen GPIO-matris: I2C/UART/SPI bara på sina pinnar, PWM, A0-A17), fallbacks i `#if`-kedjorna som bara kände
+  till ESP32/ESP8266/PC (loggerbuffert, GPIO-managerns meddelanden, CommandExecutors kölås), UART-port 1-8
+  (Serial1-8, port 0 = USB-konsolen), I2C Wire/Wire1/Wire2, WiFiConnectionManager bara där det finns WiFi, och den
+  inbyggda Ethernet som `System/Network/Links/EthNativeLink` med QNEthernet (lwIP, ingen socketgräns;
+  `Network::TcpClient` = dess EthernetClient, DHCP). Nytt `ports/teensy` (läggs till av `tools/pio_teensy.py`):
+  LittleFS så som DALHAL använder det (ett globalt `LittleFS` med `open(path, "r"/"w"/"a")` på `LittleFS_Program`,
+  2 MB), en Ticker som pollas från huvudloopen (inget RTOS, inga interrupt), HTTPClient på QNEthernet (som
+  `ports/esp-idf/HTTPClient`). HA-entiteterna inkluderar `Network.h` i stället för `WiFiClient.h`. Allt kompilerar
+  utom det som medvetet väntar: webbservern och WebSocket (ESPAsyncWebServer) och App-ingången (ArduinoOTA).
+  Obs: en trasig plattform i `~/.platformio/platforms` (här `raspberrypi` utan `platform.py`) får PlatformIO att
+  stoppa med UnknownPlatform när biblioteksberoenden löses upp (WS2812FX, Adafruit GFX) och i boardlistan; att ta
+  bort den löste det. pc_sim bygger; inte på HW.
+- Teensy 4.1 webbserver och OTA, firmwaren bygger och länkar nu: `ports/teensy/ESPAsyncWebServer` är den del av
+  ESPAsyncWebServer som DALHAL använder, på QNEthernet, pollad från huvudloopen (inte async; HTTP/1.1 en request per
+  anslutning, query-parametrar, body till body-handlern i delar, WebSocket med fragment, ping/pong/close, en ping var
+  30:e s och en död klient släpps efter 90 s), så HttpServer, FS_Http (Files-fliken), System (failsafe, /reset) och
+  WebSocket-API:t kompilerar oförändrade. `ports/teensy/ArduinoOTA`: OTA över HTTP, `curl --data-binary
+  @.pio/build/teensy41/firmware.hex http://<ip>/update`; HEX-filen tolkas medan den kommer och skrivs till ledig
+  flash ovanför den körande firmwaren, kontrolleras (checksummor, slutpost, FCFB + IVT för en Teensy 4-image, id:t
+  `DALHAL-OTA-T4`), kopieras sedan över den gamla imagen från RAM med interrupt avstängda och startar om (som
+  FlasherX; strömavbrott under de få sekunderna kopiering kräver programknappen + USB). `ArduinoOTA.handle()` pollar
+  även webbservern och Ticker. Dessutom: `Platform` för Teensy (omstart, CrashReport/resetorsak, heap,
+  flashstorlek), FS_Json/mimetable/System för Teensy, `src/App/Main_Teensy.cpp` (setup/loop),
+  `MEMP_NUM_TCP_PCB=16`, och ett länkskript som `tools/pio_teensy.py` gör som kör src/-kod och konstanter från flash
+  (Teensyduino lägger all kod i ITCM: mer än RAM1); RAM1 har nu 218 KB ledigt för stacken. pc_sim bygger; inte på HW.
+- Teensy NTP (`Support/NTP.cpp`): en liten SNTP-klient på QNEthernet UDP ställer i.MX RT:ns RTC (`time()` läser
+  den, med knappcell på VBAT går den även när kortet är avstängt). Pollas en gång per sekund av en Ticker, blockerar
+  aldrig; de två servrarna och `refreshtimesec` från NTP-posten i `/sys/cfg.json` som på ESP. Bygger; inte på HW.
+- Teensy: `PLATFORM_ISR_ATTR` (IRAM_ATTR på ESP) är `FASTRUN` (ITCM), eftersom src/-kod körs från flash; bygget
+  skriver `.pio/build/teensy41/firmware.map` (vad som ligger i ITCM / flash).
+- Teensy `Platform::FastGpio` (var en no-op): flankavbrott via Teensyduinos `attachInterrupt` med en
+  ITCM-trampolin per pinne (kärnan skickar inget argument), `IsrWrite` som en enda DR_SET/DR_CLEAR-skrivning,
+  `IsrDisable`/`IsrEnable` på GPIO IMR (väntande flank rensas först). Ändlägena i Actuator och LatchingRelay fungerar
+  nu på Teensy (hela ISR-vägen i ITCM). Bygger; inte på HW.
+- Teensy-uppladdning över nätverket: `pio run -e teensy41 -t upload --upload-port <ip>` (eller `upload_port` i
+  platformio.ini) POSTar firmware.hex till `/update` med nya `tools/teensy_http_upload.py` (standardbiblioteket,
+  förlopp, enhetens svar, väntar tills den svarar igen); utan IP/värdnamn den vanliga USB-uppladdningen.
+  Testat mot en lokal testserver; inte på HW.
+- Teensy-rättningar efter första körningen på HW: LittleFS skapar saknade föräldramappar när en fil öppnas för
+  skrivning, som på ESP (en första cfg på ett tomt filsystem misslyckades: ingen `/hal`); webbservern läser en body
+  så länge data finns (upp till ~20 ms per loopvarv, var 1 KB per varv: uppladdning över nätverket var mycket
+  långsam); OTA-bufferten raderas i 64 KB-block där det går. Bygger; snabbheten är inte mätt på HW än.
+- Teensy-uppladdning över nätverket tog fortfarande ~2 min på HW: lwIP:s mottagningsfönster är bara ~4 segment och
+  läsloopen slutade när bufferten var tom för ett ögonblick, så ett fönster per huvudloopvarv kom igenom. Body-loopen
+  väntar nu kort på nästa segment (~30 ms per varv), och `/update` läser hela firmwaren i ett svep
+  (`AsyncWebServer::setExclusiveBody`, bara Teensy). OTA-svaret och `tools/teensy_http_upload.py` visar mottagnings-,
+  flash- och omstartstider. Bygger; inte mätt på HW än.
+- Nästa mätning på HW (72 s mottagning, 0,9 s flash) pekade på TCP: QNEthernet kör lwIP:s timers bara var 125:e ms
+  och timern för fördröjd ACK var 250 ms, så en avsändare med Nagle (Python på Windows) väntade på en timer för
+  varje kvarhållet halvt segment. Nu: `TCP_TMR_INTERVAL=50`, `sys_check_timeouts()` varje webbservervarv och i
+  body-loopen, och uppladdningsskriptet använder TCP_NODELAY med 64 KB-skrivningar. Bygger; inte mätt på HW än.
+- Sedan 45 s. Nästa orsak hittad i QNEthernet: dess klientbuffert är exakt ett TCP-fönster och fönstret öppnas igen
+  när data kopieras in (inte när den läses), så en full buffert nekar ett segment och lwIP kastar de följande tills
+  dess (avsändaren sänder om). Nu `TCP_WND=(8*TCP_MSS)` och body-loopen flyttar paket ur mottagningsringen (5 platser)
+  efter varje läsning; `LWIP_STATS=1` och OTA-svaret visar TCP-segment in / kastade / ut och länkförluster under
+  uppladdningen. Bygger; inte mätt på HW än.
+- Sedan 19,6 s med 354 av 1839 segment kastade: bekräftat. `tools/pio_teensy.py` lappar nu QNEthernet (märkt
+  "DALHAL patch", idempotent, även vid färsk installation via en build middleware, en varning om biblioteket ändrats):
+  `altcp_recved` flyttas från recv-callbacken till `EthernetClient::read()`, så TCP-fönstret är det som verkligen är
+  ledigt och avsändaren saktar in i stället för att segment kastas. Bygger; inte mätt på HW än.
+  Mätt på HW: HEX-filen på 2 MB tas emot på 1,3 s (varav 1,0 s flash), 0 kastade segment (var 2 min från början).
+
+### Ändrat
+
+- Config- och Scripts-fliken: det som finns i editorerna gäller först. Config-fliken kontrollerar de aktiva
+  skripten med den osparade texten i skriptet som är öppet i Scripts-fliken, och spara/apply sparar då det skriptet
+  också (frågar först); Scripts-fliken tar sina enheter från konfigen i Config-fliken (osparade ändringar
+  inräknade) och sparar ett aktivt skript som använder en enhet som bara finns där (t.ex. omdöpt) efter den lokala
+  kontrollen, enheten kontrollerar det när konfigen appliceras. En enhet kan nu döpas om i båda editorerna utan att
+  skriptet först måste kommenteras bort. Testat i pc_sim (båda ordningarna: konfig först, skript först).
+
+### Rättat
+
+- `mime::getContentType` returnerade texten `"kDefault"` i stället för `application/octet-stream` när inget
+  matchade (i praktiken matchar den tomma sista tabellraden först, så det syntes aldrig).
+
+---
+
 ## 2026-12-23
 
 ### Tillagt

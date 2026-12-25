@@ -1,4 +1,6 @@
 #include "WiFiConnectionManager.h"
+// only where there is a WiFi API (not on Teensy 4: Ethernet only, System/Network/Links/EthNativeLink.h)
+#if defined(ESP32) || defined(ESP8266) || defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
 #include <System/Platform/Platform.h> // DALHAL_BACKEND_*
 
 #if defined(ESP8266)
@@ -413,3 +415,5 @@ void WiFiConnectionManager::setTimeouts(
 void WiFiConnectionManager::setEventCallback(EventCallback callback) {
     eventCallback = callback;
 }
+
+#endif

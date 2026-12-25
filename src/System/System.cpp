@@ -20,7 +20,7 @@
   You should have received a copy of the GNU General Public License 
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
-#if defined(ESP32) || defined(ESP8266)
+#if defined(ESP32) || defined(ESP8266) || defined(__IMXRT1062__)
 
 #include "System.h"
 #include <Arduino.h>

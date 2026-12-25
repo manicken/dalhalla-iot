@@ -12,6 +12,10 @@
 // (it checks the text first, the file is only written when it is valid), a script is only activated when it is
 // valid. An inactive script is a draft: it is saved, its errors are shown. The Config tab checks the other way round
 // (a device that an active script uses can not be removed or disabled).
+// What is in the editors counts first: the devices come from the config in the Config tab, unsaved changes included
+// (else /hal/cfg.json). The device checks a text against its running config, so a script that uses a device that
+// is only in the unsaved config (e.g. renamed there) is saved after the local check; the firmware checks it when
+// that config is applied (the Config tab then saves both, see config.js).
 
 (() => {
   const DIR = '/scripts';
@@ -26,6 +30,10 @@
   let dirty = false;
   let editor = null;
   const devices = new Map(); // uid path -> { type, functions: [{ text, kind, help }], events: [names] }
+  let regFn = null, regEv = null; // hal/meta/reg/functions + events (loaded once)
+  let fileCfg = null;             // /hal/cfg.json as saved on the device
+  let savedPaths = new Set();     // the uid paths of fileCfg (what the device knows after a restart / apply)
+  let indexedKey = '';            // the config the devices map was made from (JSON)
 
   const q = encodeURIComponent;
   const fileUrl = (name) => `/fs?fs=littlefs&path=${q(DIR + '/' + name)}`;
@@ -113,14 +121,42 @@
 
   async function loadDevices() {
     try {
-      const cfg = JSON.parse(await http('GET', `/fs?fs=littlefs&path=${q('/hal/cfg.json')}`));
-      const fn = JSON.parse(await wsRequest('hal/meta/reg/functions', 'registry', 20000));
-      const ev = JSON.parse(await wsRequest('hal/meta/reg/events', 'registry', 20000));
-      indexDevices(cfg, fn, ev);
-      el('scr-devcount').textContent = `${devices.size} devices for autocomplete`;
+      fileCfg = JSON.parse(await http('GET', `/fs?fs=littlefs&path=${q('/hal/cfg.json')}`));
+      regFn = JSON.parse(await wsRequest('hal/meta/reg/functions', 'registry', 20000));
+      regEv = JSON.parse(await wsRequest('hal/meta/reg/events', 'registry', 20000));
+      indexDevices(fileCfg, regFn, regEv);
+      savedPaths = new Set(devices.keys());
+      indexedKey = '';
+      refreshDevices();
     } catch (e) {
       el('scr-devcount').textContent = 'no autocomplete: ' + e.message;
     }
+  }
+
+  /** the config being edited in the Config tab (unsaved changes too), else the saved one */
+  function editedConfig() {
+    const e = window.ConfigTab && window.ConfigTab.halEdit ? window.ConfigTab.halEdit() : null;
+    return e ? e : { cfg: fileCfg, dirty: false };
+  }
+
+  /** the devices map follows the config in the Config tab (cheap when nothing changed) */
+  function refreshDevices() {
+    if (!regFn || !regEv) return;
+    const e = editedConfig();
+    if (!e.cfg) return;
+    const key = JSON.stringify(e.cfg);
+    if (key === indexedKey) return;
+    indexDevices(e.cfg, regFn, regEv);
+    indexedKey = key;
+    el('scr-devcount').textContent = `${devices.size} devices for autocomplete` + (e.dirty ? ' (unsaved config of the Config tab)' : '');
+  }
+
+  /** uid paths the text uses that exist in the edited config but not in the saved one (renamed / added there) */
+  function onlyInEditedConfig(text) {
+    if (!editedConfig().dirty) return [];
+    const out = new Set();
+    for (const { path } of ScriptTools.refs(text)) if (devices.has(path) && !savedPaths.has(path)) out.add(path);
+    return [...out];
   }
 
   // ═══════════════════════════════════════════════════════════════
@@ -179,6 +215,7 @@
   const completer = {
     identifierRegexps: [/[A-Za-z0-9_:#@]/],
     getCompletions(ed, session, pos, prefix, callback) {
+      refreshDevices();
       const before = session.getLine(pos.row).slice(0, pos.column - prefix.length);
       const out = [];
       const add = (value, meta, score, doc) => out.push({ value, caption: value, meta, score, docText: doc });
@@ -208,6 +245,7 @@
 
   /** checks while typing (warnings): uid paths, #names and @events that the device does not know */
   function lintText(text) {
+    refreshDevices();
     if (!devices.size) return [];
     const found = [];
     for (const { row, column, path, suffix } of ScriptTools.refs(text)) {
@@ -414,6 +452,19 @@
             'Fix it, or make it inactive to keep it as a draft.', true);
           return;
         }
+        const pending = onlyInEditedConfig(text);
+        if (pending.length) {
+          // the device would refuse it (its running config does not have these yet): the local check counts
+          deviceProblems = [];
+          showProblems();
+          await put(open, text);
+          dirty = false;
+          updateBar();
+          renderList();
+          msg(`saved ${DIR}/${open}, checked against the unsaved config of the Config tab (${pending.join(', ')} only there): ` +
+            'apply that config, the device then loads the scripts with it', false);
+          return;
+        }
         msg(`checking ${open} on the device before saving…`);
         if (!(await checkText(open, text))) {
           msg(`not saved: the device does not accept ${open}, it is active and the running version stays. ` +
@@ -434,6 +485,15 @@
 
   async function validate() {
     if (!open) return;
+    const pending = onlyInEditedConfig(editor.get());
+    if (pending.length) {
+      deviceProblems = [];
+      showProblems();
+      const errs = lintText(editor.get()).filter((p) => p.type === 'error').length;
+      msg(`${open} uses ${pending.join(', ')}, which is only in the unsaved config of the Config tab: checked against that config ` +
+        (errs ? `(${errs} error(s), see below)` : '(ok)') + ', the device checks it when the config is applied', errs > 0);
+      return;
+    }
     msg(`checking ${open} on the device…`);
     const ok = await checkText(open, editor.get()); // the text in the editor, saved or not
     msg(ok ? `${open} is valid` : `${open}: the device reports errors`, !ok);
@@ -550,7 +610,30 @@
 
   window.ScriptsTab = {
     // a later visit: files may have changed elsewhere (Files tab, another browser), the editor needs its size
-    onShow: async () => { if (editor) editor.resize(); if (!dirty) await loadList(); openFromHash(); },
+    onShow: async () => {
+      if (editor) editor.resize();
+      if (!dirty) await loadList();
+      if (regFn) { // the saved config may have changed (Config tab apply, an extension): what the device knows
+        try { fileCfg = JSON.parse(await http('GET', `/fs?fs=littlefs&path=${q('/hal/cfg.json')}`)); } catch (e) { /* keep */ }
+        indexDevices(fileCfg, regFn, regEv);
+        savedPaths = new Set(devices.keys());
+        indexedKey = '';
+      }
+      openFromHash();
+      showProblems();
+    },
+    /** the open script for the Config tab: { name, text, dirty }, null when none is open */
+    editing: () => (open && editor ? { name: open, text: editor.get(), dirty } : null),
+    /** saves the open script without the device check (the Config tab checked it against its config, which it
+        saves together with it); throws on a write error */
+    saveForConfig: async () => {
+      if (!open || !dirty) return;
+      await put(open, editor.get());
+      dirty = false;
+      updateBar();
+      renderList();
+      msg(`saved ${DIR}/${open} together with the config`);
+    },
     _lint: (text) => lintText(text),
     _changeList: changeList,
     _activeNames: activeNames,

@@ -39,6 +39,8 @@
 #endif
 #elif defined(DALHAL_PLATFORM_ESP8266)
 #define DALHAL_UART_PORT_COUNT 1
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+#define DALHAL_UART_PORT_COUNT 9  // port n = Serialn (1-8), port 0 = Serial = USB, the console
 #else
 #define DALHAL_UART_PORT_COUNT 3
 #endif

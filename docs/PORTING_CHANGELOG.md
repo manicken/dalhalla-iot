@@ -39,6 +39,89 @@ This file lists what has been done, one chapter per day, newest first.
 
 ---
 
+## 2026-12-25
+
+### Added
+
+- Teensy 4.1 port, first steps (`env:teensy41`: Teensyduino core, `DALHAL_PLATFORM_TEENSY4`): the GPIO list of the
+  4.1 (no GPIO matrix: I2C/UART/SPI only on their pins, PWM, A0-A17), fallbacks in the `#if` chains that only knew
+  ESP32/ESP8266/PC (logger buffer, GPIO manager messages, CommandExecutor queue lock), UART ports 1-8 (Serial1-8,
+  port 0 = USB console), I2C Wire/Wire1/Wire2, WiFiConnectionManager only where there is WiFi, and the built-in
+  Ethernet as `System/Network/Links/EthNativeLink` with QNEthernet (lwIP, no socket limit; `Network::TcpClient` =
+  its EthernetClient, DHCP). New `ports/teensy` (added by `tools/pio_teensy.py`): LittleFS the way DALHAL uses it
+  (a global `LittleFS` with `open(path, "r"/"w"/"a")` on `LittleFS_Program`, 2 MB), a Ticker polled from the main
+  loop (no RTOS, no interrupts), HTTPClient on QNEthernet (as `ports/esp-idf/HTTPClient`). The HA entities include
+  `Network.h` instead of `WiFiClient.h`. Everything compiles except what is left on purpose: the web server and
+  WebSocket (ESPAsyncWebServer) and the App entry (ArduinoOTA). Note: a broken platform in
+  `~/.platformio/platforms` (here `raspberrypi` without `platform.py`) makes PlatformIO stop with UnknownPlatform
+  when it resolves library dependencies (WS2812FX, Adafruit GFX) and in the boards list; removing it fixed it.
+  pc_sim builds; not on HW.
+- Teensy 4.1 web server and OTA, the firmware now builds and links: `ports/teensy/ESPAsyncWebServer` is the
+  ESPAsyncWebServer subset DALHAL uses on QNEthernet, polled from the main loop (not async; HTTP/1.1 one request per
+  connection, query parameters, bodies to the body handler in parts, WebSocket with fragments, ping/pong/close, a
+  ping every 30 s and a dead client dropped after 90 s), so HttpServer, FS_Http (the Files tab), System (failsafe,
+  /reset) and the WebSocket API compile unchanged. `ports/teensy/ArduinoOTA`: OTA over HTTP, `curl --data-binary
+  @.pio/build/teensy41/firmware.hex http://<ip>/update`; the HEX is parsed while it arrives and written to the free
+  flash above the running firmware, checked (checksums, end record, FCFB + IVT of a Teensy 4 image, the id
+  `DALHAL-OTA-T4`), then copied over the old image from RAM with interrupts off and restarted (the FlasherX way; a
+  power loss during the few seconds of copying needs the program button + USB). `ArduinoOTA.handle()` also polls
+  the web server and Ticker. Also: `Platform` for Teensy (restart, CrashReport/reset reason, heap, flash size),
+  FS_Json/mimetable/System for Teensy, `src/App/Main_Teensy.cpp` (setup/loop), `MEMP_NUM_TCP_PCB=16`, and a
+  linker script made by `tools/pio_teensy.py` that runs src/ code and constants from flash (Teensyduino puts all
+  code in ITCM: more than RAM1); RAM1 now has 218 KB free for the stack. pc_sim builds; not on HW.
+- Teensy NTP (`Support/NTP.cpp`): a small SNTP client on QNEthernet UDP sets the RTC of the i.MX RT (`time()`
+  reads it, with a coin cell on VBAT it keeps running while off). Polled once per second by a Ticker, never blocks;
+  the two servers and `refreshtimesec` of the NTP item of `/sys/cfg.json` as on ESP. Builds; not on HW.
+- Teensy: `PLATFORM_ISR_ATTR` (IRAM_ATTR on ESP) is `FASTRUN` (ITCM), as src/ code runs from flash; the build
+  writes `.pio/build/teensy41/firmware.map` (what is in ITCM / flash).
+- Teensy `Platform::FastGpio` (was a no-op): edge interrupts via Teensyduino `attachInterrupt` with one ITCM
+  trampoline per pin (the core passes no argument), `IsrWrite` as one DR_SET/DR_CLEAR store, `IsrDisable`/
+  `IsrEnable` on the GPIO IMR (pending edge cleared first). Actuator and LatchingRelay end stops work on Teensy now
+  (ISR path all in ITCM). Builds; not on HW.
+- Teensy upload over the network: `pio run -e teensy41 -t upload --upload-port <ip>` (or `upload_port` in
+  platformio.ini) POSTs firmware.hex to `/update` with the new `tools/teensy_http_upload.py` (standard library,
+  progress, the device's answer, waits until it answers again); without an IP/host name the normal USB upload.
+  Tested against a local test server; not on HW.
+- Teensy fixes after the first run on HW: LittleFS creates the missing parent folders when a file is opened for
+  writing, as on ESP (a first cfg on an empty filesystem failed: no `/hal`); the web server reads a body as long as
+  data is there (up to ~20 ms per loop pass, was 1 KB per pass: a network upload was very slow); the OTA buffer is
+  erased in 64 KB blocks where possible. Builds; the speed-up is not measured on HW yet.
+- Teensy network upload still took ~2 min on HW: lwIP's receive window is only ~4 segments and the read loop stopped
+  when the buffer was empty for a moment, so one window per main loop pass came through. The body loop now waits
+  briefly for the next segments (~30 ms per pass), and `/update` reads the whole firmware in one go
+  (`AsyncWebServer::setExclusiveBody`, Teensy only). The OTA answer and `tools/teensy_http_upload.py` show the
+  receive, flash and restart times. Builds; not measured on HW yet.
+- The next HW measurement (72 s receive, 0.9 s flash) pointed at TCP: QNEthernet runs lwIP's timers only every
+  125 ms and the delayed ACK timer was 250 ms, so a sender with Nagle (Python on Windows) waited for a timer for
+  every held back partial segment. Now: `TCP_TMR_INTERVAL=50`, `sys_check_timeouts()` every web server pass and in
+  the body loop, and the upload script uses TCP_NODELAY with 64 KB writes. Builds; not measured on HW yet.
+- Then 45 s. The next cause found in QNEthernet: its client buffer is exactly one TCP window and the window opens
+  again when data is copied into it (not when it is read), so a full buffer refuses a segment and lwIP drops the
+  following ones until then (the sender retransmits). Now `TCP_WND=(8*TCP_MSS)` and the body loop moves frames out
+  of the 5 slot receive ring after every read; `LWIP_STATS=1` and the OTA answer shows TCP segments in / dropped /
+  out and link drops of the upload. Builds; not measured on HW yet.
+- Then 19.6 s with 354 of 1839 segments dropped: confirmed. `tools/pio_teensy.py` now patches QNEthernet (marked
+  "DALHAL patch", idempotent, also on a fresh install through a build middleware, a warning if the library changed):
+  `altcp_recved` moves from its recv callback to `EthernetClient::read()`, so the TCP window is what is really free
+  and the sender slows down instead of segments being dropped. Builds; not measured on HW yet.
+  Measured on HW: the 2 MB HEX is received in 1.3 s (of it 1.0 s flash), 0 segments dropped (was 2 min at the start).
+
+### Changed
+
+- Config and Scripts tab: what is in the editors counts first. The Config tab checks the active scripts with the
+  unsaved text of the script open in the Scripts tab, and save/apply then saves that script too (asked); the
+  Scripts tab takes its devices from the config in the Config tab (unsaved changes included) and saves an active
+  script that uses a device that is only there (e.g. renamed) after the local check, the device checks it when the
+  config is applied. A device can now be renamed in both editors without commenting out the script first.
+  Tested in pc_sim (both orders: config first, script first).
+
+### Fixed
+
+- `mime::getContentType` returned the text `"kDefault"` instead of `application/octet-stream` when nothing
+  matched (in practice the empty last table entry matches first, so it was never seen).
+
+---
+
 ## 2026-12-23
 
 ### Added

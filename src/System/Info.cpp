@@ -309,9 +309,9 @@ namespace Info
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("max_block"), Platform::LargestFreeBlock());
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("flash_size"), Platform::FlashSize());
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("flash_size_header"), Platform::FlashSizeHeader());
-#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266) || defined(DALHAL_PLATFORM_TEENSY4)
         uint32_t fsTotal = 0, fsUsed = 0;
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_TEENSY4)
         fsTotal = (uint32_t)LittleFS.totalBytes();
         fsUsed = (uint32_t)LittleFS.usedBytes();
 #else

@@ -101,7 +101,10 @@ namespace DALHAL {
 // "Arduino any gpio support": the protocols Arduino does in software on any pin (ESP8266: Wire, SoftwareSerial,
 // OneWire, DHT). Only the Arduino backend has these drivers, so it is on there and off on ESP-IDF, where only real
 // hardware support counts; define DALHAL_GPIO_NO_BITBANG to have the strict hardware rules on Arduino too.
-#if defined(DALHAL_BACKEND_ARDUINO) && !defined(DALHAL_GPIO_NO_BITBANG)
+// Teensy 4: Wire and the serial ports are hardware on fixed pins, only the pulse timing (OneWire, DHT) is software
+#if defined(DALHAL_PLATFORM_TEENSY4) && !defined(DALHAL_GPIO_NO_BITBANG)
+#define DALHAL_GPIO_BITBANG  (GPIO_manager::PinFunc::PULSE)
+#elif defined(DALHAL_BACKEND_ARDUINO) && !defined(DALHAL_GPIO_NO_BITBANG)
 #define DALHAL_GPIO_BITBANG  (GPIO_manager::PinFunc::I2C | GPIO_manager::PinFunc::UART | GPIO_manager::PinFunc::PULSE)
 #else
 #define DALHAL_GPIO_BITBANG  0
@@ -144,6 +147,10 @@ namespace DALHAL {
         using BASE_MSG_TYPE = __FlashStringHelper;
         #define BASE_MSG_TYPE_FUNC(msg) F(msg)
         #define BASE_MSG_TYPE_GET_FUNC(msg) msg
+#else   // flash that is read like RAM (Teensy 4, RP2040 ...): a plain char*, F() of a variable is not possible there
+        using BASE_MSG_TYPE = char;
+        #define BASE_MSG_TYPE_FUNC(msg) msg
+        #define BASE_MSG_TYPE_GET_FUNC(msg) reinterpret_cast<const __FlashStringHelper*>(msg)
 #endif
 
         struct CheckPinResultError {

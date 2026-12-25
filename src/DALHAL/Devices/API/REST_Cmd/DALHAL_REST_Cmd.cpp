@@ -22,7 +22,7 @@
 */
 
 #include "DALHAL_REST_Cmd.h"
-#if defined(ESP32) || (defined(_WIN32) || defined(__linux__) || defined(__APPLE__))
+#if defined(ESP32) || defined(__IMXRT1062__) || (defined(_WIN32) || defined(__linux__) || defined(__APPLE__)) // __IMXRT1062__: Teensy 4 (ports/teensy)
 #include <HTTPClient.h>
 #elif defined(ESP8266)
 #include <ESP8266HTTPClient.h>

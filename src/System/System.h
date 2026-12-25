@@ -36,6 +36,8 @@
 #elif defined(ESP32)
 #define AUTOFORMAT_ON_FAIL true
 #define LITTLEFS_BEGIN_FUNC_CALL LittleFS.begin(AUTOFORMAT_ON_FAIL, "/LittleFS", 10, "spiffs")
+#elif defined(__IMXRT1062__)
+#define LITTLEFS_BEGIN_FUNC_CALL LittleFS.begin() // ports/teensy/LittleFS (formats an empty area itself)
 #endif
 
 class AsyncWebServer;

@@ -35,9 +35,11 @@
 #include <string>
 #include <System/Platform/Platform.h>
 
-#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266) || defined(DALHAL_PLATFORM_TEENSY4)
 
-#if defined(DALHAL_BACKEND_ARDUINO)
+#if defined(DALHAL_PLATFORM_TEENSY4)
+#include <LittleFS.h> // ports/teensy/LittleFS
+#elif defined(DALHAL_BACKEND_ARDUINO)
 #include <FS.h>
 #else
 #include <LittleFS.h> // ports/esp-idf/LittleFS
@@ -45,7 +47,9 @@
 
 namespace FS_Json {
 
-#if defined(DALHAL_BACKEND_ARDUINO)
+#if defined(DALHAL_PLATFORM_TEENSY4)
+    using FsType = DalhalLittleFS; // only LittleFS (no SD support yet)
+#elif defined(DALHAL_BACKEND_ARDUINO)
     using FsType = fs::FS;
 #else
     using FsType = VfsFS; // LittleFS and the FAT of the SD card

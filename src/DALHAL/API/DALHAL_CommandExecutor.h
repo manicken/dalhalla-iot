@@ -114,6 +114,10 @@ namespace DALHAL {
   //#define CommandExecutor_UNLOCK_QUEUE() interrupts()
   #define CommandExecutor_LOCK_QUEUE()   ETS_INTR_LOCK()
   #define CommandExecutor_UNLOCK_QUEUE() ETS_INTR_UNLOCK()
+#else
+  // one main loop without threads (Teensy 4): the web server and the queue run in the same loop, nothing to lock
+  #define CommandExecutor_LOCK_QUEUE()   do {} while (0)
+  #define CommandExecutor_UNLOCK_QUEUE() do {} while (0)
 #endif
 
         /** 

@@ -1,4 +1,4 @@
-#if defined(ESP32)
+#if defined(ESP32) || defined(__IMXRT1062__)
 #include "mimetable.h"
 
 //#include "pgmspace.h"
@@ -106,7 +106,7 @@ const Entry mimeTable[maxType]  =
             }
         }
         // Fall-through and just return default type
-        return "kDefault";
+        return kDefault;
     }
 
 }

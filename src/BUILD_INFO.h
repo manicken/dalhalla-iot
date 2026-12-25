@@ -1,1 +1,1 @@
-#define BUILD_VER_STR "0.92"
+#define BUILD_VER_STR "0.93"

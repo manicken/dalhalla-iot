@@ -27,7 +27,7 @@
   GPIO access with edge interrupts and ISR safe writes, used by devices that must react
   directly in the ISR (e.g. Actuator/LatchingRelay end stops that kill the motor drive).
 
-  Backends: ESP32 (ESP-IDF gpio driver + gpio_ll), PC (no-op).
+  Backends: ESP32 (ESP-IDF gpio driver + gpio_ll), Teensy 4 (Teensyduino attachInterrupt + GPIO registers), PC (no-op).
   ESP8266 is not implemented (no-op), as before the devices using this did nothing there.
 */
 
@@ -36,6 +36,9 @@
 #if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266)
 #include <Arduino.h> // IRAM_ATTR
 #define PLATFORM_ISR_ATTR IRAM_ATTR
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+#include <Arduino.h> // FASTRUN
+#define PLATFORM_ISR_ATTR FASTRUN // ITCM: src/ code runs from flash on Teensy (tools/pio_teensy.py), ISRs must not
 #else
 #define PLATFORM_ISR_ATTR
 #endif
@@ -43,7 +46,7 @@
 namespace Platform {
 namespace FastGpio {
 
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_TEENSY4)
     constexpr bool Available = true;
 #else
     /** false means the functions are no-ops, devices must then refuse to drive outputs */
@@ -72,7 +75,7 @@ namespace FastGpio {
     /** ISR safe */
     void PLATFORM_ISR_ATTR IsrDisable(Pin pin);
 
-    /** ISR safe minimal write (single register store on ESP32) */
+    /** ISR safe minimal write (single register store on ESP32 and Teensy) */
     void PLATFORM_ISR_ATTR IsrWrite(Pin pin, bool level);
 
 }
