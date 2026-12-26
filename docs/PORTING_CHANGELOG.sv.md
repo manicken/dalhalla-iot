@@ -106,6 +106,31 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   ledigt och avsändaren saktar in i stället för att segment kastas. Bygger; inte mätt på HW än.
   Mätt på HW: HEX-filen på 2 MB tas emot på 1,3 s (varav 1,0 s flash), 0 kastade segment (var 2 min från början).
 
+- Teensy 4.1, enheter: `ADC` (12 bitar, 0..4095 som på ESP32), `PWM_SERVO` (Teensy-backend för `Platform::Pwm`:
+  `analogWriteFrequency` per pinne, upplösningen sparas per pinne och sätts före varje skrivning), `FX_RP2040` och
+  `SWD_BRIDGE` (Teensy-backend för SWD-drivern: snabba GPIO set/clear/input-register, SWDIO-riktning via GDIR,
+  väntan på DWT-cykelräknaren). `UART_Port` på Teensy ger portarna mer buffert när en enhet ber om det
+  (`addMemoryForRead/Write`, kärnan har 64 byte rx), behövs för FX-länken på 2 Mbaud.
+  Testat på HW (inga kringkretsar anslutna): alla skapas, ADC läser, servo skriv/läs och gränskontroll, SWD-probe
+  svarar "no answer" utan att hänga, FX_RP2040 öppnar UART1 och räknar timeouts; WS2812, DHT, 1-Wire-buss, I2C med
+  en PCF8574x, BUTTON och DPOUT skapas och svarar som väntat utan hårdvara (DataNotReady / ExecutionFailed).
+  Inte på Teensy än: `UART_BRIDGE` (esp_http_server), `REGO600_PANEL` (I2C-slav), `SPI`.
+- Teensy 4.1: DHCP-värdnamn `dalhal-xxxxxx` (sista 3 MAC-byten), enhets-UID från MAC-adressen (var FFFFFFFFFFFF).
+- Värdnamn och mDNS på alla targets (`Network::Hostname`, `src/System/Network/Hostname.cpp`, `Mdns.cpp`): länkarna
+  skickar `dalhal-<sista 6 hex-siffrorna i MAC>` via DHCP (ESP: WiFi och W5500, båda backends; hittills hade
+  ESP-korten standardnamnet, "espressif" på ESP-IDF), mDNS svarar på `<värdnamn>.local` och annonserar webbservern
+  (`_http._tcp`, port 80). ESP-IDF: komponenten `espressif/mdns` (nytt beroende i
+  `targets/esp-idf/components/dalhal/idf_component.yml`, laddas ner vid första bygget). Systemposten `Network`
+  (`System/Sys_Network`) sätter `hostname` och `mdns` (på som standard); alla nätverksinställningar hamnar där.
+  Testat på Teensy: `dalhal-1cae0c.local` (ping + webbsida), `"hostname": "Teensytest"` -> `teensytest.local`,
+  ett felaktigt namn loggas och standardnamnet används, `"mdns": false`. ESP-byggena inte testade på HW än.
+- Systemposten `Heartbeat` (`System/Sys_Heartbeat`): varje kort behåller sin heartbeat-pinne, posten byter pinne,
+  nivå och tider (pinnen låses då som systempinne) eller stänger av (`"enabled": false`, pinnen är fri). Utan
+  posten ger kortets pinne vika för en enhet i `/hal/cfg.json` som använder den (förut styrdes den ändå).
+  Systemkonfigen (`/sys/cfg.json`, `system/syscfg`, `hal/meta/reg/syscfgschema`) finns nu även på Teensy, med
+  `Heartbeat` som enda post där. Testat på Teensy: ingen post (cfg med DOUT på pinne 13, standardpinnen, laddas),
+  post på pinne 2 (blinkar, låst, en DOUT på 2 i cfg nekas med Heartbeat som ägare), `"enabled": false` (av).
+
 ### Ändrat
 
 - Config- och Scripts-fliken: det som finns i editorerna gäller först. Config-fliken kontrollerar de aktiva
@@ -114,11 +139,24 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   inräknade) och sparar ett aktivt skript som använder en enhet som bara finns där (t.ex. omdöpt) efter den lokala
   kontrollen, enheten kontrollerar det när konfigen appliceras. En enhet kan nu döpas om i båda editorerna utan att
   skriptet först måste kommenteras bort. Testat i pc_sim (båda ordningarna: konfig först, skript först).
+- Posterna i /sys/cfg.json är uppdelade som enheterna i /hal/cfg.json: en mapp per post (`Sys_SPI`, `Sys_I2C`,
+  `Sys_NTP`, `Sys_SD` med sin bas och de två SD-typerna, `Sys_W5500`, `Sys_BootDisplay` med boot display-API:t)
+  med `.h`, `.cpp` och `_JSON_Schema.h/.cpp`, registret i `System/_Registry/`; den sammanslagna
+  `DALHAL_SystemDevices.h` är borta. Extraktorerna läser bara konfigen, posterna öppnar själva sin buss/sitt
+  kort/sin länk. Samma beteende; bygger i pc_sim, ESP32-byggena inte än.
 
 ### Rättat
 
 - `mime::getContentType` returnerade texten `"kDefault"` i stället för `application/octet-stream` när inget
   matchade (i praktiken matchar den tomma sista tabellraden först, så det syntes aldrig).
+
+- Teensy: heartbeat-LED:n låg på pinne 2 (standard för okända kort), nu kortets LED på pinne 13.
+- Teensy: loggposter skickades till varje WebSocket-klient en och en (PC-grenen) och inte till serieporten; nu som
+  på ESP32. Konfigens JSON-buffert 2x filstorleken som på ESP32 (var 1,5x), svarsströmmens buffert 1024 byte
+  (var 256), `hal/config/reload/<fil>` använder `/hal/...` med inledande snedstreck.
+- `BUTTON` utan `on_press` loggade "new UIDPath - input uidStr invalid" (ett saknat valfritt strängfält ger en
+  tom sträng, inte nullptr). Alla plattformar.
+- `PWM_SERVO`: kvoten begränsades bara på ESP8266/ESP32 (`constrain`), nu på alla plattformar.
 
 ---
 

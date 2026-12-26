@@ -3,3 +3,5 @@ dependencies:
   idf: ">=5.1"
   # LittleFS on the VFS, used by ports/esp-idf/LittleFS
   joltwallet/littlefs: "^1.14"
+  # mDNS responder (<hostname>.local), used by src/System/Network/Mdns.cpp
+  espressif/mdns: "^1.8"

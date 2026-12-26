@@ -79,9 +79,37 @@ namespace Drivers { // global, as Drivers::REGO600
 
     bool UART_Port::PortFree(int port) { return port >= 0 && port < SERIAL_COUNT && port != CONSOLE_PORT && !portUsed[port]; }
 
+#if defined(DALHAL_PLATFORM_TEENSY4)
+    // the core buffers are small (64 bytes rx, 40 tx), more memory is added per port; it is kept when the port
+    // is closed (the core still points at it) and reused or grown by the next Open
+    static uint8_t* rxExtra[SERIAL_COUNT] = {};
+    static size_t rxExtraSize[SERIAL_COUNT] = {};
+    static uint8_t* txExtra[SERIAL_COUNT] = {};
+    static size_t txExtraSize[SERIAL_COUNT] = {};
+
+    static bool growBuffer(uint8_t*& buf, size_t& size, size_t want) {
+        if (want <= size) return true;
+        uint8_t* b = (uint8_t*)malloc(want);
+        if (b == nullptr) return false;
+        free(buf); // the port is closed (end) so the core no longer uses the old one
+        buf = b;
+        size = want;
+        return true;
+    }
+
+    UART_Port* UART_Port::Open(int port, uint8_t rxPin, uint8_t txPin, uint32_t baud, size_t rxBufSize, size_t txBufSize) {
+        if (port > 0 && port < SERIAL_COUNT && !portUsed[port]) {
+            SerialType* s = serials[port];
+            if (rxBufSize > 0 && growBuffer(rxExtra[port], rxExtraSize[port], rxBufSize)) s->addMemoryForRead(rxExtra[port], rxExtraSize[port]);
+            if (txBufSize > 0 && growBuffer(txExtra[port], txExtraSize[port], txBufSize)) s->addMemoryForWrite(txExtra[port], txExtraSize[port]);
+        }
+        return Open(port, rxPin, txPin, baud);
+    }
+#else
     UART_Port* UART_Port::Open(int port, uint8_t rxPin, uint8_t txPin, uint32_t baud, size_t, size_t) {
         return Open(port, rxPin, txPin, baud); // the Serial objects have their own buffers
     }
+#endif
 
     bool UART_Port::SetBaud(uint32_t) { return false; }
 

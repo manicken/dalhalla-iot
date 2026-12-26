@@ -79,7 +79,7 @@ namespace DALHAL {
                 // todo can also use react events
                 // but this allow direct actions
                 const char* on_press_cStr = JsonSchema::ButtonInput::on_pressField.ExtractFrom(*(context.jsonObjItem));
-                if (on_press_cStr != nullptr) {
+                if (on_press_cStr != nullptr && on_press_cStr[0] != '\0') { // a missing optional string field gives ""
                     out->toggleTarget = new CachedDeviceAccess();
                     if (out->toggleTarget->Set(on_press_cStr) == false) {
                         delete out->toggleTarget;

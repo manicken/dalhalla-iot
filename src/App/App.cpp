@@ -35,10 +35,10 @@
 #include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h>
 #include <DALHAL/Core/Types/DALHAL_ZeroCopyString.h>
 #include <DALHAL/Drivers/HearbeatLed.h>
-#include <DALHAL/Devices/System/DALHAL_BootDisplay.h>
+#include <DALHAL/Devices/System/Sys_BootDisplay/DALHAL_BootDisplay.h>
+#include <DALHAL/Devices/System/DALHAL_SystemConfig.h>
 #if defined(DALHAL_PLATFORM_ESP32)
 #include <DALHAL/Drivers/SD/DALHAL_SD_Card.h>
-#include <DALHAL/Devices/System/DALHAL_SystemConfig.h>
 #include <System/RecoveryUpdater.h>
 #endif
 #include <DALHAL/Support/DALHAL_Time.h>
@@ -105,10 +105,13 @@ namespace App {
         Info::PrintHeapInfo();
 
         Backend::MountFS(); // the same partition and mount point on every ESP backend: the same LittleFS image
-#if defined(DALHAL_PLATFORM_ESP32)
-        // /sys/cfg.json: SD card, SPI buses, W5500 (docs/SYSTEM_CONFIG.md), before the network (W5500) and the cfg:
-        // its items lock their pins; without the file the board defaults (SD autodetect, W5500 build flags)
+#if defined(DALHAL_SYSTEM_CONFIG)
+        // /sys/cfg.json: SD card, SPI buses, W5500, heartbeat (docs/SYSTEM_CONFIG.md), before the network (W5500)
+        // and the cfg: its items lock their pins; without the file the board defaults (SD autodetect, W5500 build
+        // flags, the heartbeat on the board's pin)
         DALHAL::SystemConfig::Load();
+#endif
+#if defined(DALHAL_PLATFORM_ESP32)
         RecoveryUpdater::SyncSettings(); // the W5500 wiring for the recovery updater (NVS)
 #if defined(DALHAL_BACKEND_ESPIDF)
         // with the recovery updater the app receives no firmware: an espota invitation restarts into the updater,

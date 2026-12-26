@@ -24,7 +24,7 @@
 /**
   The system configuration /sys/cfg.json (docs/SYSTEM_CONFIG.md): read once at boot, after LittleFS and before
   the network and /hal/cfg.json. A JSON array of items as /hal/cfg.json, validated against SystemRegistry
-  (DALHAL_SystemDevices.h), e.g.
+  (_Registry/DALHAL_SystemRegistry.cpp, one folder per item type), e.g.
     [ { "type": "SPI", "uid": "spi0", "sck": 18, "miso": 19, "mosi": 23 },
       { "type": "W5500", "uid": "eth", "bus": "spi0", "cs": 5, "irq": 4 },
       { "type": "SD_SPI", "uid": "sd", "spi": "spi0", "cs": 13 } ]
@@ -36,10 +36,24 @@
 
 #include <System/Platform/Platform.h>
 
-#if defined(DALHAL_PLATFORM_ESP32)
+// the platforms with a system config (the item types each one has: _Registry/DALHAL_SystemRegistry.cpp)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_TEENSY4)
+#define DALHAL_SYSTEM_CONFIG
+#endif
+
+#if defined(DALHAL_SYSTEM_CONFIG)
 
 namespace DALHAL {
     class StringBuilderStreamer;
+#if defined(DALHAL_PLATFORM_ESP32)
+    class Device;
+    class Sys_I2C;
+
+    /** the SPI item with this uid (created before its users), nullptr when there is none; ESP-IDF only */
+    Device* FindSystemSpiBus(const char* uid);
+    /** the I2C item with this uid, nullptr when there is none (used by I2C nodes of /hal/cfg.json, "sys") */
+    Sys_I2C* FindSystemI2CBus(const char* uid);
+#endif
 
     namespace SystemConfig {
         /** at boot, before Network::Begin and /hal/cfg.json */

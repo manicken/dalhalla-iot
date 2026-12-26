@@ -31,7 +31,7 @@
 
 #if defined(ESP8266)
 #define DALHAL_API_STREAMWRITER_BUFFER_SIZE 512
-#elif defined(ESP32)
+#elif defined(ESP32) || defined(__IMXRT1062__)
 #define DALHAL_API_STREAMWRITER_BUFFER_SIZE 1024
 #elif defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
 #define DALHAL_API_STREAMWRITER_BUFFER_SIZE 2048 // keep this tiny even here to make chunking happend, which is nice to see if there are bugs

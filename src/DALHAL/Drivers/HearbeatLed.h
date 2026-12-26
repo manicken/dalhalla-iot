@@ -61,6 +61,12 @@ namespace HeartbeatLed
     #define HEARTBEATLED_INACTIVESTATE HIGH
     #define HEARTBEATLED_DEFAULT_ON_INTERVAL 100
     #define HEARTBEATLED_DEFAULT_OFF_INTERVAL 4000
+#elif defined(__IMXRT1062__)
+    #define HEARTBEATLED_PIN 13 // the board LED (Teensy 4.0/4.1), shared with SPI SCK
+    #define HEARTBEATLED_ACTIVESTATE HIGH
+    #define HEARTBEATLED_INACTIVESTATE LOW
+    #define HEARTBEATLED_DEFAULT_ON_INTERVAL 100
+    #define HEARTBEATLED_DEFAULT_OFF_INTERVAL 4000
 #elif defined(waveshare_esp32c6_zero)
     #define HEARTBEATLED_PIN 2
     #define HEARTBEATLED_ACTIVESTATE LOW
@@ -77,8 +83,24 @@ namespace HeartbeatLed
 
     extern unsigned long HEARTBEATLED_ON_INTERVAL;
     extern unsigned long HEARTBEATLED_OFF_INTERVAL;
-    /** setups a simple HeartbeatLed not using webserver attachments */
+
+    /*
+      The pin: HEARTBEATLED_PIN of the board by default. That default gives way: while a device of /hal/cfg.json
+      (or another system item) has the pin reserved, the heartbeat does not touch it, so existing configs that use
+      the pin keep working. The /sys/cfg.json item "Heartbeat" (Sys_Heartbeat) calls Configure: another pin/level/
+      timing, locked as a system pin, or off (pin -1).
+    */
+
+    /** pin -1 = off; locked: the pin is reserved for the heartbeat (the system item), it never gives way */
+    void Configure(int pin, bool activeHigh, unsigned long onInterval, unsigned long offInterval, bool locked);
+    /** the pin in use, -1 = off */
+    int Pin();
+    /** false while the pin is used by something else (the default gives way) or the heartbeat is off */
+    bool Driving();
+
+    /** starts the blinking with the current settings (the board default unless Configure was called) */
     void setup();
+    /** the same with other timings (crash and failsafe: fast blink on the board default) */
     void setup(unsigned long onInterval, unsigned long offInterval);
     bool parseCmd(DALHAL::ZeroCopyString& zcCmd, DALHAL::StringBuilderStreamer& sbs);
     void task(void);

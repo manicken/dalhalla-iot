@@ -21,24 +21,27 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-#include "DALHAL_SystemDevices.h"
+#include "DALHAL_Sys_NTP_JSON_Schema.h"
+#include "DALHAL_Sys_NTP.h"
 
 #if defined(DALHAL_PLATFORM_ESP32)
 
-#include <DALHAL/Support/DALHAL_Logger.h>
-#include <DALHAL/API/DALHAL_StringBuilderStreamer.h>
+#include <DALHAL/Core/Types/DALHAL_DeviceCreateContext.h>
 #include <DALHAL/Core/JsonConfig/Types/Base/DALHAL_JSON_Schema_TypeBase.h>
+#include <DALHAL/Core/JsonConfig/Types/Root/DALHAL_JSON_Schema_JsonObjectSchema.h>
+#include <DALHAL/Core/JsonConfig/CommonSchemas/DALHAL_CommonSchemas_Base.h>
 #include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_UInt.h>
 #include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_String.h>
 #include <DALHAL/Core/JsonConfig/Types/Structures/DALHAL_JSON_Schema_ArrayOfPrimitives.h>
-#include <DALHAL/Core/JsonConfig/Types/Root/DALHAL_JSON_Schema_JsonObjectSchema.h>
-#include <DALHAL/Core/JsonConfig/CommonSchemas/DALHAL_CommonSchemas_Base.h>
+#include <DALHAL/Support/DALHAL_Logger.h>
 #include <Support/NTP.h>
 
 namespace DALHAL {
 
     namespace JsonSchema {
+
         namespace Sys_NTP {
+
             // {"type":"NTP", "uid":"ntp", "tz":"CET-1CEST,M3.5.0,M10.5.0/3", "servers":["pool.ntp.org","time.nist.gov"], "refreshtimesec":86400}
             constexpr SchemaString tzField = {"tz", FieldPolicy::Optional}; // a POSIX TZ string, missing = NTP_DEFAULT_TZ (Support/NTP.h)
             constexpr SchemaArrayOfPrimitives serversField = {"servers", FieldPolicy::Optional, PrimitiveTypeFlags::AllowString}; // 1-2 servers
@@ -49,42 +52,31 @@ namespace DALHAL {
                 &tzField, &serversField, &refreshField,
                 nullptr,
             };
+
             constexpr JsonObjectSchema Root = {"NTP", fields, nullptr, nullptr, EmptyPolicy::Warn, UnknownFieldPolicy::Warn};
+
+            // the values are not stored in the item but in Support/NTP (they are only valid while the JSON
+            // document exists), so they are handed over here
+            void Extractors::Apply(const DALHAL::DeviceCreateContext& context, DALHAL::Sys_NTP* out) {
+                const JsonVariant& j = *context.jsonObjItem;
+                out->uid = encodeUID(CommonBase::uidFieldRequired.ExtractFrom(j));
+                const char* tz = tzField.ExtractFrom(j);
+                const char* server1 = nullptr;
+                const char* server2 = nullptr;
+                if (j.containsKey(serversField.name)) {
+                    JsonArray servers = j[serversField.name].as<JsonArray>();
+                    if (servers.size() > 0) server1 = servers[0].as<const char*>();
+                    if (servers.size() > 1) server2 = servers[1].as<const char*>();
+                    if (servers.size() > 2) GlobalLogger.Warn(F("sys cfg NTP - only the first two servers are used"));
+                }
+                // the TZ is set at once (also before the network), the servers and the interval when NTP starts
+                NTP::Configure(tz, server1, server2, refreshField.ExtractFrom(j));
+            }
+
         }
+
     }
 
-    __attribute__((used, externally_visible))
-    constexpr Registry::DefineBase Sys_NTP::RegistryDefine = { Create, &JsonSchema::Sys_NTP::Root };
-
-    Device* Sys_NTP::Create(DeviceCreateContext& context) { return new Sys_NTP(context); }
-
-    Sys_NTP::Sys_NTP(DeviceCreateContext& context) : Device(context.deviceType) {
-        const JsonVariant& j = *context.jsonObjItem;
-        uid = encodeUID(JsonSchema::CommonBase::uidFieldRequired.ExtractFrom(j));
-        const char* tz = JsonSchema::Sys_NTP::tzField.ExtractFrom(j);
-        const char* server1 = nullptr;
-        const char* server2 = nullptr;
-        if (j.containsKey(JsonSchema::Sys_NTP::serversField.name)) {
-            JsonArray servers = j[JsonSchema::Sys_NTP::serversField.name].as<JsonArray>();
-            if (servers.size() > 0) server1 = servers[0].as<const char*>();
-            if (servers.size() > 1) server2 = servers[1].as<const char*>();
-            if (servers.size() > 2) GlobalLogger.Warn(F("sys cfg NTP - only the first two servers are used"));
-        }
-        // the TZ is set at once (also before the network), the servers and the interval when NTP starts
-        NTP::Configure(tz, server1, server2, JsonSchema::Sys_NTP::refreshField.ExtractFrom(j));
-    }
-
-    void Sys_NTP::PrintTo(StringBuilderStreamer& sbs) {
-        Device::PrintTo(sbs);
-        sbs.write_json_value_separator(); sbs.write_jsonString(F("tz"), NTP::TimeZone());
-        sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("servers"));
-        sbs.write_json_array_begin();
-        sbs.write_jsonQuoted(NTP::Server(0));
-        sbs.write_json_value_separator();
-        sbs.write_jsonQuoted(NTP::Server(1));
-        sbs.write_json_array_end();
-        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("refreshtimesec"), NTP::RefreshSec());
-    }
 }
 
 #endif

@@ -110,7 +110,7 @@ namespace DALHAL {
 #if !defined(DALHAL_MINIMAL)
         {"DPOUT", &SinglePulseOutput::RegistryDefine},
 #endif
-#if defined(ESP32) || defined(_WIN32)
+#if defined(ESP32) || defined(_WIN32) || defined(DALHAL_PLATFORM_TEENSY4)
         {"ADC", &AnalogInput::RegistryDefine},
 #endif
         //{"PWM_AW", PWMAnalogWrite::RegistryDefine}, OBSOLETE TO BE REMOVED
@@ -179,7 +179,7 @@ namespace DALHAL {
         {"ACTUATOR", &Actuator::RegistryDefine},
         {"RELAY_LATCHING", &LatchingRelay::RegistryDefine},
 #endif
-#if (defined(ESP32) || defined(_WIN32)) && !defined(DALHAL_MINIMAL)
+#if (defined(ESP32) || defined(_WIN32) || defined(DALHAL_PLATFORM_TEENSY4)) && !defined(DALHAL_MINIMAL)
         {"PWM_SERVO", &PWM_Servo::RegistryDefine}, // was LEDC_SERVO
 #endif
 

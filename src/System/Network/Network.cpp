@@ -22,6 +22,7 @@
 */
 
 #include "Network.h"
+#include "Mdns.h"
 
 #if defined(ESP32) || defined(ESP8266)
 // no link selected by build flags means WiFi only (the original behavior)
@@ -78,6 +79,7 @@ namespace Network {
         bool up = IsUp();
         if (up == wasUp) { return; }
         wasUp = up;
+        if (up && MdnsEnabled()) Mdns::Start(); // once, the responder follows the link itself afterwards
         if (eventCallback != nullptr) {
             eventCallback(up ? Event::Up : Event::Down);
         }
@@ -151,6 +153,7 @@ namespace Network {
         bool up = IsUp();
         if (up == wasUp) { return; }
         wasUp = up;
+        if (up && MdnsEnabled()) Mdns::Start(); // once, the responder follows the link itself afterwards
         if (eventCallback != nullptr) {
             eventCallback(up ? Event::Up : Event::Down);
         }

@@ -26,6 +26,7 @@
 
 #include <System/Platform/Platform.h>
 #include "EthW5500Link.h"
+#include <System/Network/Network.h> // Hostname
 
 #if defined(ESP32) && DALHAL_NET_W5500_SUPPORT && defined(DALHAL_BACKEND_ESPIDF)
 
@@ -210,6 +211,7 @@ namespace EthW5500Link {
 
         esp_netif_config_t netifConfig = ESP_NETIF_DEFAULT_ETH();
         netif = esp_netif_new(&netifConfig);
+        esp_netif_set_hostname(netif, Network::Hostname()); // before esp_eth_start: DHCP sends it
         esp_netif_attach(netif, esp_eth_new_netif_glue(eth));
         printf("[ETH] W5500 found (MAC %02x:%02x:%02x:%02x:%02x:%02x)\r\n",
                macAddr[0], macAddr[1], macAddr[2], macAddr[3], macAddr[4], macAddr[5]);

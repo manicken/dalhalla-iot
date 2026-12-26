@@ -189,6 +189,8 @@ namespace DALHAL {
         bool ReserveSystemPin(uint8_t pin, const char* owner);
         /** true when the pin is in the list and not reserved at all */
         bool IsPinFree(uint8_t pin);
+        /** true when the pin is in the list and reserved (by the cfg, a device or the system) */
+        bool IsPinReserved(uint8_t pin);
         /** gives a pin of ReserveSystemPin() back (e.g. the boot probe found nothing) */
         void ReleaseSystemPin(uint8_t pin);
 

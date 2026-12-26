@@ -32,6 +32,7 @@
 #endif
 
 #include <System/WiFiConnectionManager.h>
+#include <System/Network/Network.h> // Hostname
 #include <System/Platform/Platform.h> // DALHAL_PLATFORM_*
 #include <cstdio>
 #if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266)
@@ -57,7 +58,17 @@ namespace WiFiLink {
         WiFi.setSleep(false);
     }
 
+    /** the host name before the STA starts (DHCP sends it), Network::Hostname */
+    static void ApplyHostname() {
+#if defined(ESP32)
+        WiFi.setHostname(Network::Hostname());
+#elif defined(ESP8266)
+        WiFi.hostname(Network::Hostname());
+#endif
+    }
+
     void Begin(bool (*stopEarly)()) {
+        ApplyHostname();
         static char ssid[33];
         WiFiConnectionManager::init(
             ApSsid(DALHAL_WIFI_PORTAL_AP_SSID_PREFIX, ssid),
@@ -78,6 +89,7 @@ namespace WiFiLink {
         WiFi.setSleep(false);
         WiFi.disconnect(true);  // Turn off previous connection completely
         delay(100);
+        ApplyHostname(); // the default name, failsafe does not read /sys/cfg.json
         WiFi.mode(WIFI_AP_STA);
 
         // Setup AP (failsafe access point)

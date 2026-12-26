@@ -65,6 +65,9 @@ namespace DALHAL {
     AnalogInput::AnalogInput(DeviceCreateContext& context) : AnalogInput_DeviceBase(context.deviceType) {
         JsonSchema::AnalogInput::Extractors::Apply(context, this);
         pinMode(pin, INPUT);
+#if defined(__IMXRT1062__)
+        analogReadResolution(12); // 0..4095 as on the ESP32 (Teensy default: 10 bit)
+#endif
     }
 
     AnalogInput::~AnalogInput() { pinMode(pin, INPUT); } // input
@@ -82,7 +85,7 @@ namespace DALHAL {
     }
 
     HALOperationResult AnalogInput::HALValue_primary_read(Device* device, HALValue& val) {
-#if defined(ESP32) // and devices supporting analog read, normally analogInput are not available for devices not supporting it
+#if defined(ESP32) || defined(__IMXRT1062__) // and devices supporting analog read, normally analogInput are not available for devices not supporting it
         AnalogInput& self = static_cast<AnalogInput&>(*device);
         val = (uint32_t)analogRead(self.pin);
 #if HAS_REACTIVE_READ(ANALOG_INPUT)

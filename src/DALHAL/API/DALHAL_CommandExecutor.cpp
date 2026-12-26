@@ -42,9 +42,9 @@
 #include <DALHAL/Core/Types/DALHAL_DeviceFunctionTable.h>
 
 #include <DALHAL/Devices/_Registry/DALHAL_DevicesRegistry.h>
+#include <DALHAL/Devices/System/DALHAL_SystemConfig.h> // DALHAL_SYSTEM_CONFIG
+#include <DALHAL/Devices/System/_Registry/DALHAL_SystemRegistry.h> // SystemRegistry (/sys/cfg.json)
 #if defined(DALHAL_PLATFORM_ESP32)
-#include <DALHAL/Devices/System/DALHAL_SystemDevices.h> // SystemRegistry (/sys/cfg.json)
-#include <DALHAL/Devices/System/DALHAL_SystemConfig.h>
 #include <System/RecoveryUpdater.h> // system/update
 #endif
 #if !defined(DALHAL_MINIMAL)
@@ -308,9 +308,11 @@ namespace DALHAL {
     HALOperationResult Exec_Hal_PrintRegistry_Functions(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_Hal_PrintRegistry_Events(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_Hal_PrintJsonSchemas(ZeroCopyString& zcStr, CommandCallback cb);
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_SYSTEM_CONFIG)
     HALOperationResult Exec_Hal_PrintSysJsonSchemas(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_System_SysCfg(ZeroCopyString& zcStr, CommandCallback cb);
+#endif
+#if defined(DALHAL_PLATFORM_ESP32)
     HALOperationResult Exec_System_Update(ZeroCopyString& zcStr, CommandCallback cb);
 #endif
 
@@ -352,7 +354,7 @@ namespace DALHAL {
         DALHAL_CMD_EXEC_ENTRY_WFLAG("functions", Exec_Hal_PrintRegistry_Functions, CommandNode::Flags::AUTOGEN_BUTTON, "print device type registry with functions"),
         DALHAL_CMD_EXEC_ENTRY_WFLAG("events", Exec_Hal_PrintRegistry_Events, CommandNode::Flags::AUTOGEN_BUTTON, "print device type registry with events"),
         DALHAL_CMD_EXEC_ENTRY_WFLAG("cfgschema", Exec_Hal_PrintJsonSchemas, CommandNode::Flags::AUTOGEN_BUTTON, "print config json schema"),
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_SYSTEM_CONFIG)
         DALHAL_CMD_EXEC_ENTRY_WFLAG("syscfgschema", Exec_Hal_PrintSysJsonSchemas, CommandNode::Flags::AUTOGEN_BUTTON, "print the json schema of /sys/cfg.json"),
 #endif
     };
@@ -391,8 +393,10 @@ namespace DALHAL {
 #endif
         DALHAL_CMD_EXEC_ENTRY("HeartbeatLed", Exec_System_HeartbeatLed, "HeartBeatLed set timings"),
         DALHAL_CMD_EXEC_ENTRY("ver", Exec_System_Build_Ver_Print, "Print current build version"),
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_SYSTEM_CONFIG)
         DALHAL_CMD_EXEC_ENTRY_WFLAG("syscfg", Exec_System_SysCfg, CommandNode::Flags::AUTOGEN_BUTTON, "the items of /sys/cfg.json and their state"),
+#endif
+#if defined(DALHAL_PLATFORM_ESP32)
         DALHAL_CMD_EXEC_ENTRY_WFLAG("update", Exec_System_Update, (CommandNode::Flags::DANGER), "restart into the recovery updater (http://<ip>/ or espota), it boots the app again after 10 min without an update"),
 #endif
     };
@@ -574,7 +578,7 @@ namespace DALHAL {
         message += "\"filename\":\"" + (zcOptionalFileName.NotEmpty()?zcOptionalFileName.ToString():"default") + "\"}";
 #endif
         std::string filePath;
-#if defined(ESP32) || defined(ESP8266)
+#if defined(ESP32) || defined(ESP8266) || defined(__IMXRT1062__)
         filePath = '/';
 #endif
         if (zcOptionalFileName.Length() == 0) {
@@ -1226,7 +1230,7 @@ namespace DALHAL {
         JsonSchema::ToJsonString::buildCompleteJsonSchemasStartingFrom(RootDevicesRegistry, bs.writer());
         return HALOperationResult::Success;
     }
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_SYSTEM_CONFIG)
     HALOperationResult Exec_Hal_PrintSysJsonSchemas(ZeroCopyString& zcStr, CommandCallback cb) {
         DALHAL::BlockStreamer bs(cb, "schema", BlockStreamer::DataType::Json); // same tag and format as cfgschema
         JsonSchema::ToJsonString::buildCompleteJsonSchemasStartingFrom(SystemRegistry, bs.writer());

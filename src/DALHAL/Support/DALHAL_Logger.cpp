@@ -311,7 +311,7 @@ Logger::Logger() {
 void Logger::EmitLastEntry()
 {
     // actually this is a bad idea, as it's very slow and we need to make sure that the Logger is not misused
-#if !(defined(ESP8266) || defined(ESP32)) 
+#if !(defined(ESP8266) || defined(ESP32) || defined(__IMXRT1062__))
     // request id 0: not the answer of a command (docs/API.md), never mixed with one
     DALHAL::BlockStreamer bs(DALHAL::CommandExecutor::WithRequestId(DALHAL::WebSocketAPI::BroadcastCb, 0), "log entry", DALHAL::BlockStreamer::DataType::PlainText);
 
@@ -322,7 +322,7 @@ void Logger::EmitLastEntry()
     Serial.println(entryStr.c_str());*/
 #endif
 
-#if defined(ESP32)
+#if defined(ESP32) || defined(__IMXRT1062__)
     getLastEntry().PrintTo(Serial);
     Serial.println(); // one entry per line
 #elif defined(ESP8266)

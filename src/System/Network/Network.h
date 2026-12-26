@@ -60,6 +60,18 @@ namespace Network {
     /** resolves host (or parses an IP literal) into out, returns false on failure */
     bool HostByName(const char* host, IPAddress& out);
 
+#define DALHAL_NET_HOSTNAME_MAX 32
+    /** a host name: 1-32 letters, digits and '-', not starting or ending with '-' */
+    bool ValidHostname(const char* name);
+    /** the host name of all links (DHCP/DNS) and of mDNS, set before Begin (the /sys/cfg.json item Network);
+        false when the name is not valid (the old one stays) */
+    bool SetHostname(const char* name);
+    /** the host name, default dalhal-<last 6 hex digits of the MAC> */
+    const char* Hostname();
+    /** mDNS (<hostname>.local, Mdns.h), on by default, set before Begin */
+    void SetMdns(bool enabled);
+    bool MdnsEnabled();
+
 #if defined(ESP32) || defined(ESP8266) || defined(DALHAL_PLATFORM_TEENSY4)
     enum class Event {
         /** network went from down to up, network services should be (re)started */

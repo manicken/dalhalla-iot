@@ -34,7 +34,8 @@
 #include <DALHAL/Core/JsonConfig/Types/Logical/String/DALHAL_JSON_Schema_StringUID_Path.h>
 #include <DALHAL/Support/DALHAL_Logger.h>
 #if defined(DALHAL_PLATFORM_ESP32)
-#include <DALHAL/Devices/System/DALHAL_SystemDevices.h> // FindSystemI2CBus
+#include <DALHAL/Devices/System/DALHAL_SystemConfig.h> // FindSystemI2CBus
+#include <DALHAL/Devices/System/Sys_I2C/DALHAL_Sys_I2C.h>
 #endif
 
 #include <DALHAL/Core/JsonConfig/CommonSchemas/DALHAL_CommonSchemas_Base.h>
@@ -125,7 +126,7 @@ namespace DALHAL {
                 out->bus = nullptr;
 #if defined(DALHAL_PLATFORM_ESP32)
                 const char* sysUid = JsonSchema::I2C_Master::sysField.ExtractFrom(*(context.jsonObjItem));
-                Sys_I2C* sys = FindSystemI2CBus(sysUid);
+                DALHAL::Sys_I2C* sys = FindSystemI2CBus(sysUid); // DALHAL::, JsonSchema::Sys_I2C is the namespace of its schema
                 if (sys == nullptr) { GlobalLogger.Error(F("I2C - \"sys\" is not an I2C item of /sys/cfg.json: "), sysUid ? sysUid : ""); return; }
                 if (sys->bus == nullptr) { GlobalLogger.Error(F("I2C - this I2C bus of /sys/cfg.json is not open: "), sysUid); return; }
                 out->bus = sys->bus;

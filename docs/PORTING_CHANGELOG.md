@@ -106,6 +106,31 @@ This file lists what has been done, one chapter per day, newest first.
   and the sender slows down instead of segments being dropped. Builds; not measured on HW yet.
   Measured on HW: the 2 MB HEX is received in 1.3 s (of it 1.0 s flash), 0 segments dropped (was 2 min at the start).
 
+- Teensy 4.1, devices: `ADC` (12 bit, 0..4095 as on the ESP32), `PWM_SERVO` (`Platform::Pwm` Teensy backend:
+  `analogWriteFrequency` per pin, the resolution stored per pin and set before every write), `FX_RP2040` and
+  `SWD_BRIDGE` (SWD driver Teensy backend: fast GPIO set/clear/input registers, SWDIO direction via GDIR, waits on
+  the DWT cycle counter). `UART_Port` on Teensy gives the ports more buffer when a device asks for it
+  (`addMemoryForRead/Write`, the core has 64 bytes rx), needed by the FX link at 2 Mbaud.
+  Tested on HW (no peripherals connected): all created, ADC reads, servo write/read and range check, SWD probe
+  answers "no answer" without hanging, FX_RP2040 opens UART1 and counts timeouts; WS2812, DHT, 1-Wire bus, I2C
+  with a PCF8574x, BUTTON and DPOUT are created and answer as expected without hardware (DataNotReady /
+  ExecutionFailed). Not on Teensy yet: `UART_BRIDGE` (esp_http_server), `REGO600_PANEL` (I2C slave), `SPI`.
+- Teensy 4.1: DHCP hostname `dalhal-xxxxxx` (last 3 MAC bytes), device UID from the MAC (was FFFFFFFFFFFF).
+- Host name and mDNS on every target (`Network::Hostname`, `src/System/Network/Hostname.cpp`, `Mdns.cpp`): the
+  links send `dalhal-<last 6 hex digits of the MAC>` by DHCP (ESP: WiFi and W5500, both backends; until now the
+  ESP boards had the default name, "espressif" on ESP-IDF), mDNS answers `<hostname>.local` and announces the web
+  server (`_http._tcp`, port 80). ESP-IDF: the `espressif/mdns` component (new dependency in
+  `targets/esp-idf/components/dalhal/idf_component.yml`, downloaded at the first build). The system item
+  `Network` (`System/Sys_Network`) sets `hostname` and `mdns` (on by default); all network settings go there.
+  Tested on the Teensy: `dalhal-1cae0c.local` (ping + web page), `"hostname": "Teensytest"` -> `teensytest.local`,
+  a bad name is logged and the default used, `"mdns": false`. ESP builds not tested on HW yet.
+- System item `Heartbeat` (`System/Sys_Heartbeat`): every board keeps its heartbeat pin, the item changes pin,
+  level and timing (the pin is then locked as a system pin) or turns it off (`"enabled": false`, the pin is free).
+  Without the item the board's pin gives way to a device of `/hal/cfg.json` that uses it (it was driven anyway).
+  The system config (`/sys/cfg.json`, `system/syscfg`, `hal/meta/reg/syscfgschema`) now also exists on Teensy,
+  with `Heartbeat` as its only item there. Tested on the Teensy: no item (cfg DOUT on pin 13, the default pin,
+  loads), item on pin 2 (blinks, locked, a cfg DOUT on 2 is refused naming Heartbeat), `"enabled": false` (off).
+
 ### Changed
 
 - Config and Scripts tab: what is in the editors counts first. The Config tab checks the active scripts with the
@@ -114,11 +139,24 @@ This file lists what has been done, one chapter per day, newest first.
   script that uses a device that is only there (e.g. renamed) after the local check, the device checks it when the
   config is applied. A device can now be renamed in both editors without commenting out the script first.
   Tested in pc_sim (both orders: config first, script first).
+- The /sys/cfg.json items are split as the /hal/cfg.json devices: one folder per item (`Sys_SPI`, `Sys_I2C`,
+  `Sys_NTP`, `Sys_SD` with its base and the two SD types, `Sys_W5500`, `Sys_BootDisplay` with the boot display
+  API) with `.h`, `.cpp` and `_JSON_Schema.h/.cpp`, the registry in `System/_Registry/`; the merged
+  `DALHAL_SystemDevices.h` is gone. The extractors only read the cfg, the items open their bus/card/link
+  themselves. Same behaviour; builds in pc_sim, the ESP32 builds not yet.
 
 ### Fixed
 
 - `mime::getContentType` returned the text `"kDefault"` instead of `application/octet-stream` when nothing
   matched (in practice the empty last table entry matches first, so it was never seen).
+
+- Teensy: the heartbeat LED was on pin 2 (the default for unknown boards), now the board LED on pin 13.
+- Teensy: log entries went to every WebSocket client one by one (the PC branch) and not to the serial port; now as
+  on the ESP32. Config JSON buffer 2x the file size as on the ESP32 (was 1.5x), answer stream buffer 1024 bytes
+  (was 256), `hal/config/reload/<file>` uses `/hal/...` with the leading slash.
+- `BUTTON` without `on_press` logged "new UIDPath - input uidStr invalid" (a missing optional string field gives
+  an empty string, not nullptr). All platforms.
+- `PWM_SERVO`: the ratio was only clamped on ESP8266/ESP32 (`constrain`), now on every platform.
 
 ---
 

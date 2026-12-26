@@ -37,7 +37,7 @@
 #include <cstdint>
 #include <System/Platform/Platform.h> // DALHAL_BACKEND_PC
 
-#if defined(DALHAL_BACKEND_ESPIDF) || defined(DALHAL_BACKEND_PC)
+#if defined(DALHAL_BACKEND_ESPIDF) || defined(DALHAL_BACKEND_PC) || defined(DALHAL_PLATFORM_TEENSY4)
 #define DALHAL_DRIVER_SWD
 #endif
 

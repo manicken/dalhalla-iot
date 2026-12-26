@@ -51,7 +51,7 @@
 
 #include <System/Platform/Platform.h>
 
-#if defined(DALHAL_BACKEND_ESPIDF) || defined(DALHAL_BACKEND_PC)
+#if defined(DALHAL_BACKEND_ESPIDF) || defined(DALHAL_BACKEND_PC) || defined(DALHAL_PLATFORM_TEENSY4)
 #define DALHAL_DEVICE_FX_RP2040
 #endif
 

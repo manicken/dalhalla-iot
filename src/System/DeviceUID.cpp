@@ -95,6 +95,19 @@ uint64_t getDeviceUID() {
     return id;
 }
 
+#elif defined(__IMXRT1062__) // Teensy 4: the MAC of the built-in Ethernet (from the chip fuses)
+#include <QNEthernet.h>
+
+uint64_t getDeviceUID() {
+    uint8_t mac[6];
+    qindesign::network::Ethernet.macAddress(mac);
+    uint64_t id = 0;
+    for (int i = 0; i < 6; ++i) {
+        id = (id << 8) | mac[i];
+    }
+    return id;
+}
+
 #else // Desktop fallback
 #include <cstring>
 

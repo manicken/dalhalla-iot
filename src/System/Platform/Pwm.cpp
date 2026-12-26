@@ -123,6 +123,33 @@ namespace Pwm {
         pinMode(out.pin, INPUT);
     }
 
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+
+    // frequency is per timer (pins sharing a FlexPWM/QuadTimer module share it),
+    // resolution is global in the core so it is stored per pin and set before every write
+    static uint8_t pinBits[CORE_NUM_DIGITAL] = {};
+
+    bool Attach(const Output& out, uint32_t freqHz, uint8_t resolutionBits) {
+        if (out.pin >= CORE_NUM_DIGITAL || digitalPinHasPWM(out.pin) == false) {
+            return false;
+        }
+        pinBits[out.pin] = resolutionBits;
+        analogWriteFrequency(out.pin, (float)freqHz);
+        return true;
+    }
+
+    void Write(const Output& out, uint32_t duty) {
+        if (out.pin >= CORE_NUM_DIGITAL || pinBits[out.pin] == 0) return;
+        analogWriteResolution(pinBits[out.pin]);
+        analogWrite(out.pin, (int)duty);
+    }
+
+    void Detach(const Output& out) {
+        if (out.pin >= CORE_NUM_DIGITAL) return;
+        pinBits[out.pin] = 0;
+        pinMode(out.pin, INPUT);
+    }
+
 #elif defined(DALHAL_PLATFORM_PC)
 
     bool Attach(const Output& out, uint32_t freqHz, uint8_t resolutionBits) {

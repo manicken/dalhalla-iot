@@ -261,7 +261,7 @@ namespace DALHAL {
             GlobalLogger.Error(F("ReadJSON - error could not load json file"));//,path!=nullptr?path:"nullptr");
             return false;
         }
-#if defined(ESP8266) || defined(ESP32)
+#if defined(ESP8266) || defined(ESP32) || defined(__IMXRT1062__)
         size_t jsonDocBufferSize = (size_t)((float)fileSize * 2.0f);
 #elif defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
         size_t jsonDocBufferSize = fileSize * 10; // very safe mem

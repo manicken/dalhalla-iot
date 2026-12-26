@@ -68,7 +68,7 @@ Failsafe mode does not read `/sys/cfg.json`, so a bad system config can always b
 - A setting decides otherwise: `"onBootEnd": "keep" | "clear" | "off"`, default `"keep"`.
 - A `/hal/cfg.json` device that uses the same panel initialises it as usual and takes over the content. There is no handover between the two: the panel only shows the last boot message until the device draws.
 
-Implemented (2026-12-08, `DALHAL_Sys_BootDisplay.cpp`, `DALHAL_BootDisplay.h`):
+Implemented (2026-12-08, `src/DALHAL/Devices/System/Sys_BootDisplay/`):
 
 ```json
 { "type": "BootDisplay", "uid": "oled", "sda": 21, "scl": 22 }          // own pins (temporary)
@@ -114,6 +114,8 @@ A JSON array of items, as `/hal/cfg.json`, validated against `SystemRegistry` wi
 | `SD_SPI` | `spi` (uid of a `SPI` item), `cs`, `khz` (default 20000) | ESP-IDF. On a SPI bus, shared with e.g. the W5500, own CS. |
 | `W5500` | `bus` (uid of a `SPI` item), `cs`, `irq` (optional, else polled), `rst` (optional), `mhz` (default 20), static fallback `ip`, `gateway`, `subnet`, `dns` | Needs `DALHAL_NET_W5500_SUPPORT` (on by default on ESP-IDF, `=0` leaves ~45 KB out). The boot waits for the first link with an IP (WiFi or Ethernet, at most 8 s). |
 | `BootDisplay` | own pins: `sda`, `scl`, `bus` (port, default 0), `freq` (default 400000); or `sys` (uid of an `I2C` item); `addr` (hex, default `3C`), `height` 32 \| 64 (default 64, 128 wide), `onBootEnd` `keep` \| `clear` \| `off` (default `keep`) | An SSD1306 that shows the boot (see "Boot display"). Created right after the buses. Own pins are temporary: reserved `DYNAMIC` while the file is validated, the port is closed and the pins tri-stated when the boot ends. |
+| `Network` | `hostname` (1-32 letters, digits, `-`; default `dalhal-` + the last 6 hex digits of the MAC), `mdns` (default true) | ESP32 and Teensy 4. The settings of all network links together (a link that needs pins, as the W5500, is its own item). The host name is sent by DHCP on every link (router list / DNS) and used by mDNS: `<hostname>.local`, with the web server announced as `_http._tcp` port 80. A name that is not valid is logged and the default is used. Failsafe uses the default name, without mDNS. ESP-IDF uses the `espressif/mdns` component, Arduino ESP32 `ESPmDNS`, Teensy the mDNS of QNEthernet. |
+| `Heartbeat` | `enabled` (default true), `pin` (default: the board's pin), `activeHigh` (default: the board's), `onMs` (default 100), `offMs` (default 4000) | ESP32 and Teensy 4. Every board has a heartbeat pin (`HEARTBEATLED_PIN`, Drivers/HearbeatLed.h; ESP32 dev 2, Teensy 13). Without this item that pin blinks but gives way: while a device of `/hal/cfg.json` (or another system item) uses it, the heartbeat leaves it alone. With the item the pin is locked (`SYSTEM_RESERVED`), a cfg device on it gets "pin locked at boot by: Heartbeat"; `"enabled": false` turns the heartbeat off and leaves the board's pin free. Crash and failsafe blink on the board's pin (the file is not read there). |
 
 Instance limits (registry, `Registry::Item` maxCount/countGroup): `SPI` at most as many as the chip has buses (2 on the ESP32, 1 on the C3/C6), `SD_SDMMC` + `SD_SPI` together 1 (group "SD": one card on /sd), `W5500` 1, `BootDisplay` 1. The firmware refuses a file with more (board defaults), the Config tab reports it and does not add or duplicate beyond the limit.
 

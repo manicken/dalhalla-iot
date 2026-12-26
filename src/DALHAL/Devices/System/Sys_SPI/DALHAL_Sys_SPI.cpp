@@ -21,9 +21,7 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-// /sys/cfg.json item SPI: a SPI bus, opened at boot, SD and W5500 refer to it by its uid (DALHAL_SystemDevices.h)
-
-#include "DALHAL_SystemDevices.h"
+#include "DALHAL_Sys_SPI.h"
 
 #if defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF)
 
@@ -31,29 +29,10 @@
 #include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h>
 #include <DALHAL/Support/DALHAL_Logger.h>
 #include <DALHAL/API/DALHAL_StringBuilderStreamer.h>
-#include <DALHAL/Core/JsonConfig/Types/Base/DALHAL_JSON_Schema_TypeBase.h>
-#include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_UInt.h>
-#include <DALHAL/Core/JsonConfig/Types/Logical/DALHAL_JSON_Schema_HardwarePin.h>
-#include <DALHAL/Core/JsonConfig/Types/Root/DALHAL_JSON_Schema_JsonObjectSchema.h>
-#include <DALHAL/Core/JsonConfig/CommonSchemas/DALHAL_CommonSchemas_Base.h>
+
+#include "DALHAL_Sys_SPI_JSON_Schema.h"
 
 namespace DALHAL {
-
-    namespace JsonSchema {
-        namespace Sys_SPI {
-            constexpr SchemaUInt busField = {"bus", FieldPolicy::Optional, (uint32_t)0, (uint32_t)1, (uint32_t)0}; // Drivers::SPI_Bus index
-            constexpr SchemaHardwarePin sckField = {"sck", FieldPolicy::Required, GPIO_manager::PinFunc::OUT};
-            constexpr SchemaHardwarePin misoField = {"miso", FieldPolicy::Required, GPIO_manager::PinFunc::IN};
-            constexpr SchemaHardwarePin mosiField = {"mosi", FieldPolicy::Required, GPIO_manager::PinFunc::OUT};
-
-            constexpr const SchemaTypeBase* fields[] = {
-                &CommonBase::disabled_type_uidreq_note_group,
-                &busField, &sckField, &misoField, &mosiField,
-                nullptr,
-            };
-            constexpr JsonObjectSchema Root = {"SPI", fields, nullptr, nullptr, EmptyPolicy::Warn, UnknownFieldPolicy::Warn};
-        }
-    }
 
     __attribute__((used, externally_visible))
     constexpr Registry::DefineBase Sys_SPI::RegistryDefine = { Create, &JsonSchema::Sys_SPI::Root };
@@ -61,12 +40,8 @@ namespace DALHAL {
     Device* Sys_SPI::Create(DeviceCreateContext& context) { return new Sys_SPI(context); }
 
     Sys_SPI::Sys_SPI(DeviceCreateContext& context) : Device(context.deviceType) {
-        const JsonVariant& j = *context.jsonObjItem;
-        uid = encodeUID(JsonSchema::CommonBase::uidFieldRequired.ExtractFrom(j));
-        busIndex = (uint8_t)JsonSchema::Sys_SPI::busField.ExtractFrom(j);
-        sck = JsonSchema::Sys_SPI::sckField.ExtractFrom(j);
-        miso = JsonSchema::Sys_SPI::misoField.ExtractFrom(j);
-        mosi = JsonSchema::Sys_SPI::mosiField.ExtractFrom(j);
+        JsonSchema::Sys_SPI::Extractors::Apply(context, this);
+
         open = Drivers::SPI_Bus::Open(busIndex, sck, miso, mosi) >= 0;
         if (!open) { GlobalLogger.Error(F("sys cfg SPI - the bus could not be opened, see the log")); return; }
         static const char OWNER[] = "SPI bus";
@@ -82,6 +57,7 @@ namespace DALHAL {
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("mosi"), (int32_t)mosi);
         sbs.write_json_value_separator(); sbs.write_jsonString(F("state"), open ? F("open") : F("error"));
     }
+
 }
 
 #endif

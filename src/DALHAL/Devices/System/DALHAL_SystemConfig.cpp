@@ -23,18 +23,22 @@
 
 #include "DALHAL_SystemConfig.h"
 
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_SYSTEM_CONFIG)
 
 #include <cstring>
 #include <string>
-#include <sdkconfig.h>   // CONFIG_IDF_TARGET_*
-#include <soc/soc_caps.h> // SOC_SDMMC_HOST_SUPPORTED
 #include <ArduinoJson.h>
 #include <LittleFS.h>
+#if defined(ESP32)
 #include <Support/LittleFS_ext.h>
-#include <System/Network/Links/EthW5500Link.h> // DALHAL_NET_W5500_SUPPORT
-#include "DALHAL_SystemDevices.h"
+#else
+#include <LittleFS_ext.h>
+#endif
+#include "_Registry/DALHAL_SystemRegistry.h"
+#if defined(DALHAL_PLATFORM_ESP32)
+#include "Sys_I2C/DALHAL_Sys_I2C.h"
 #include <DALHAL/Drivers/SD/DALHAL_SD_Card.h>
+#endif
 #include <DALHAL/Core/JsonConfig/DALHAL_JSON_Config_Strings.h>
 #include <DALHAL/Core/JsonConfig/Types/Structures/DALHAL_JSON_Schema_ArrayOfRegistryItems.h>
 #include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h>
@@ -46,38 +50,10 @@
 
 namespace DALHAL {
 
-    // the instance limits (maxCount, countGroup) are what the hardware/drivers have: the SPI buses of the chip
-    // (Drivers::SPI_Bus), one SDMMC port and one mounted card (/sd) for both SD types, one W5500 link
-#if CONFIG_IDF_TARGET_ESP32
-    constexpr uint8_t SPI_BUS_COUNT = 2; // VSPI, HSPI
-    constexpr uint8_t I2C_PORT_COUNT = 2;
-#else
-    constexpr uint8_t SPI_BUS_COUNT = 1; // FSPI
-    constexpr uint8_t I2C_PORT_COUNT = 1;
-#endif
-    constexpr Registry::Item systemItems[] = {
-#if defined(DALHAL_BACKEND_ESPIDF)
-        {"SPI", &Sys_SPI::RegistryDefine, SPI_BUS_COUNT},
-#endif
-        {"I2C", &Sys_I2C::RegistryDefine, I2C_PORT_COUNT},
-        {"BootDisplay", &Sys_BootDisplay::RegistryDefine, 1},
-        {"NTP", &Sys_NTP::RegistryDefine, 1},
-#if SOC_SDMMC_HOST_SUPPORTED && CONFIG_IDF_TARGET_ESP32
-        {"SD_SDMMC", &Sys_SD_SDMMC::RegistryDefine, 1, "SD"},
-#endif
-#if defined(DALHAL_BACKEND_ESPIDF)
-        {"SD_SPI", &Sys_SD_SPI::RegistryDefine, 1, "SD"},
-#endif
-#if defined(DALHAL_BACKEND_ESPIDF) && DALHAL_NET_W5500_SUPPORT
-        {"W5500", &Sys_W5500::RegistryDefine, 1},
-#endif
-        Registry::TerminatorItem, // never empty (Arduino ESP32-C3 has none of the above), not counted
-    };
-    constexpr Registry::DeviceRegistry SystemRegistry = {systemItems, sizeof(systemItems) / sizeof(systemItems[0]) - 1, "SYSTEM", "SYSTEM"};
-
     static Device** items = nullptr;
     static int itemCount = 0;
 
+#if defined(DALHAL_PLATFORM_ESP32)
     Device* FindSystemSpiBus(const char* uid) {
         if (uid == nullptr) return nullptr;
         const HAL_UID wanted = encodeUID(uid);
@@ -95,12 +71,15 @@ namespace DALHAL {
         }
         return nullptr;
     }
+#endif
 
     namespace SystemConfig {
 
         /** without a usable /sys/cfg.json: the SD autodetect (the W5500 build flags are used by Network::Begin) */
         static void BoardDefaults() {
+#if defined(DALHAL_PLATFORM_ESP32)
             Drivers::SD_Card::Detect();
+#endif
         }
 
         void Load() {
@@ -176,7 +155,11 @@ namespace DALHAL {
                 Serial.print(F("sys cfg: " DALHAL_SYSTEM_CFG_PATH " loaded, items: ")); Serial.println(itemCount);
             }
             delete[] buffer;
+#if defined(DALHAL_PLATFORM_ESP32)
             if (!sdCreated) Drivers::SD_Card::Detect(); // not mentioned: the autodetect (skips pins the sys cfg uses)
+#else
+            (void)sdCreated;
+#endif
         }
 
         void PrintTo(StringBuilderStreamer& sbs) {

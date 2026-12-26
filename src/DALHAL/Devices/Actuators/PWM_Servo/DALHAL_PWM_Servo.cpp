@@ -188,9 +188,7 @@ namespace DALHAL {
 
     uint32_t PWM_Servo::ratioValueTypeToPulse(float fVal, bool clamp/* = true*/) {
         float ratio = (fVal - minVal) / (maxVal - minVal);
-#if defined(ESP8266) || defined(ESP32)
-        if (clamp) ratio = constrain(ratio, 0.0f, 1.0f);
-#endif
+        if (clamp) ratio = (ratio < 0.0f) ? 0.0f : ((ratio > 1.0f) ? 1.0f : ratio);
         return minPulseLength + ratio * (maxPulseLength - minPulseLength);
     }
 

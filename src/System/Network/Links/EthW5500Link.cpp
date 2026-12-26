@@ -24,6 +24,7 @@
 // the Arduino backend (arduino-esp32 3.x ETH), ESP-IDF: EthW5500Link_ESPIDF.cpp
 #include <System/Platform/Platform.h>
 #include "EthW5500Link.h"
+#include <System/Network/Network.h> // Hostname
 
 // only the build flags configure it here (DALHAL_NET_W5500_SUPPORT is on with DALHAL_NET_LINK_W5500 on Arduino)
 #if defined(ESP32) && DALHAL_NET_W5500_SUPPORT && defined(DALHAL_BACKEND_ARDUINO) && defined(DALHAL_NET_LINK_W5500)
@@ -57,6 +58,7 @@ namespace EthW5500Link {
                             DALHAL_ETH_W5500_CS, DALHAL_ETH_W5500_IRQ, DALHAL_ETH_W5500_RST,
                             SPI, DALHAL_ETH_W5500_SPI_MHZ);
         if (started) {
+            ETH.setHostname(Network::Hostname());
             Serial.println(F("[ETH] W5500 started, waiting for link/DHCP"));
         } else {
             Serial.println(F("[ETH] ERROR: W5500 could not be started (check wiring/pins)"));

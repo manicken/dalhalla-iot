@@ -349,6 +349,12 @@ namespace DALHAL {
             return index != -1 && reservedPins[index] == PinReservationType::FREE;
         }
 
+        bool IsPinReserved(uint8_t pin) {
+            int index = 0;
+            GetPinInfo(pin, index);
+            return index != -1 && reservedPins[index] != PinReservationType::FREE;
+        }
+
         void ReleaseSystemPin(uint8_t pin) {
             int index = 0;
             GetPinInfo(pin, index);

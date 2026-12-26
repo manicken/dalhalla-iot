@@ -35,6 +35,11 @@
 #include <esp_cpu.h>
 #include <esp_rom_sys.h>
 #endif
+#if defined(DALHAL_PLATFORM_TEENSY4)
+// Teensy 4: the pins are on the fast GPIO6-9 (set/clear/input registers), SWDIO direction via GDIR, the waits on
+// the DWT cycle counter (enabled by the core at startup)
+#include <core_pins.h>
+#endif
 
 namespace Drivers { // global, as Drivers::UART_Port
 namespace SWD {
@@ -71,6 +76,16 @@ namespace SWD {
         const uint32_t t0 = (uint32_t)esp_cpu_get_cycle_count();
         while ((uint32_t)esp_cpu_get_cycle_count() - t0 < ticks) {}
     }
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+    static inline void pinSet(int pin, bool level) {
+        if (level) *portSetRegister(pin) = digitalPinToBitMask(pin);
+        else *portClearRegister(pin) = digitalPinToBitMask(pin);
+    }
+    static inline bool pinGet(int pin) { return (*portInputRegister(pin) & digitalPinToBitMask(pin)) != 0; }
+    static inline void waitTicks(uint32_t ticks) {
+        const uint32_t t0 = ARM_DWT_CYCCNT;
+        while (ARM_DWT_CYCCNT - t0 < ticks) {}
+    }
 #endif
 
     void Port::Begin(int swclkPin, int swdioPin, uint32_t halfPeriodNs) {
@@ -85,6 +100,13 @@ namespace SWD {
         pinSet(clk, true);
         pinSet(dio, true);
         gpio_ll_output_enable(&GPIO, (uint32_t)dio);
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+        halfTicks = (uint32_t)((uint64_t)halfPeriodNs * F_CPU_ACTUAL / 1000000000ull);
+        pinMode(clk, OUTPUT);
+        pinMode(dio, INPUT_PULLUP); // the pad keeps the pull-up while the direction (GDIR) is switched
+        pinSet(clk, true);
+        pinSet(dio, true);
+        *portModeRegister(dio) |= digitalPinToBitMask(dio);
 #else
         (void)halfPeriodNs;
 #endif
@@ -108,6 +130,9 @@ namespace SWD {
 #if defined(DALHAL_BACKEND_ESPIDF)
         if (on) gpio_ll_output_enable(&GPIO, (uint32_t)dio);
         else gpio_ll_output_disable(&GPIO, (uint32_t)dio); // the pull-up keeps it high while nobody drives
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+        if (on) *portModeRegister(dio) |= digitalPinToBitMask(dio);
+        else *portModeRegister(dio) &= ~digitalPinToBitMask(dio);
 #endif
     }
 

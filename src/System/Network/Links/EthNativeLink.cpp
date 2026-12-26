@@ -22,6 +22,7 @@
 */
 
 #include "EthNativeLink.h"
+#include <System/Network/Network.h> // Hostname
 
 #if defined(DALHAL_PLATFORM_TEENSY4)
 
@@ -36,6 +37,9 @@ namespace EthNativeLink {
 
     void Begin() {
         if (started) return;
+        // the DHCP host name (router list, DNS of some routers), Network::Hostname (the default of QNEthernet is
+        // "qnethernet-lwip" for every board)
+        Ethernet.setHostname(Network::Hostname());
         started = Ethernet.begin(); // DHCP, returns at once
     }
 

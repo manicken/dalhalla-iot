@@ -36,7 +36,8 @@
 #include <DALHAL/Core/JsonConfig/Types/Logical/String/DALHAL_JSON_Schema_StringUID_Path.h>
 #include <DALHAL/Core/JsonConfig/CommonSchemas/DALHAL_CommonSchemas_Base.h>
 #include <DALHAL/Support/DALHAL_Logger.h>
-#include <DALHAL/Devices/System/DALHAL_SystemDevices.h> // FindSystemSpiBus (ESP-IDF)
+#include <DALHAL/Devices/System/DALHAL_SystemConfig.h> // FindSystemSpiBus (ESP-IDF)
+#include <DALHAL/Devices/System/Sys_SPI/DALHAL_Sys_SPI.h>
 #if defined(DALHAL_BACKEND_ESPIDF)
 #include <DALHAL/Drivers/SPI/DALHAL_SPI_Bus.h>
 #else
@@ -139,7 +140,7 @@ namespace DALHAL {
                 const char* sysUid = sysField.ExtractFrom(*(context.jsonObjItem));
                 Device* d = FindSystemSpiBus(sysUid);
                 if (d == nullptr) { GlobalLogger.Error(F("SPI - \"sys\" is not a SPI item of /sys/cfg.json: "), sysUid ? sysUid : ""); return; }
-                const Sys_SPI* sys = static_cast<const Sys_SPI*>(d);
+                const DALHAL::Sys_SPI* sys = static_cast<const DALHAL::Sys_SPI*>(d); // DALHAL::, JsonSchema::Sys_SPI is the namespace of its schema
                 if (!sys->open) { GlobalLogger.Error(F("SPI - this SPI bus of /sys/cfg.json is not open: "), sysUid); return; }
                 out->sck = sys->sck; out->miso = sys->miso; out->mosi = sys->mosi;
                 out->busIndex = sys->busIndex;

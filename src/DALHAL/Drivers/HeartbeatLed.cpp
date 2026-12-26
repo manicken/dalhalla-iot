@@ -24,6 +24,7 @@
 #include "HearbeatLed.h"
 #include <DALHAL/Support/ConvertHelper.h>
 #include <DALHAL/Core/Types/DALHAL_ZeroCopyString.h>
+#include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h> // IsPinReserved
 
 namespace HeartbeatLed
 {
@@ -65,6 +66,34 @@ namespace HeartbeatLed
         }
         
     }
+    static int ledPin = HEARTBEATLED_PIN;
+    static int activeLevel = HEARTBEATLED_ACTIVESTATE;
+    static int inactiveLevel = HEARTBEATLED_INACTIVESTATE;
+    static bool pinLocked = false; // reserved for the heartbeat by the system item, never gives way
+    static bool driving = false;   // the pin is an output of the heartbeat now
+
+    /** the default pin gives way to a device that has it reserved; a locked one is the heartbeat's own */
+    static bool pinUsable() {
+        if (ledPin < 0) return false;
+        if (pinLocked) return true;
+        return !DALHAL::GPIO_manager::IsPinReserved((uint8_t)ledPin);
+    }
+
+    void Configure(int pin, bool activeHigh, unsigned long onInterval, unsigned long offInterval, bool locked)
+    {
+        if (driving && pin != ledPin) pinMode(ledPin, INPUT); // the old pin is not the heartbeat's any more
+        driving = false;
+        ledPin = pin;
+        activeLevel = activeHigh ? HIGH : LOW;
+        inactiveLevel = activeHigh ? LOW : HIGH;
+        HEARTBEATLED_ON_INTERVAL = onInterval;
+        HEARTBEATLED_OFF_INTERVAL = offInterval;
+        pinLocked = locked;
+    }
+
+    int Pin() { return ledPin; }
+    bool Driving() { return driving; }
+
     void setup(unsigned long onInterval, unsigned long offInterval)
     {
         HEARTBEATLED_OFF_INTERVAL = offInterval;
@@ -73,31 +102,35 @@ namespace HeartbeatLed
     }
     void setup(void)
     {
-        pinMode(HEARTBEATLED_PIN, OUTPUT); // output
-        digitalWrite(HEARTBEATLED_PIN, HEARTBEATLED_INACTIVESTATE);
+        ledState = LOW;
+        previousMillis = millis();
+        driving = false;
+        if (pinUsable()) {
+            pinMode(ledPin, OUTPUT);
+            digitalWrite(ledPin, inactiveLevel);
+            driving = true;
+        }
     }
     void task(void)
     {
+        if (ledPin < 0) return;
         currentMillis = millis();
         currentInterval = currentMillis - previousMillis;
-        
-        if (ledState == LOW)
-        {
-            if (currentInterval > HEARTBEATLED_OFF_INTERVAL)
-            {
-                previousMillis = currentMillis;
-                ledState = HIGH;
-                digitalWrite(HEARTBEATLED_PIN, HEARTBEATLED_ACTIVESTATE);
-            }
+        const bool toggle = (ledState == LOW) ? (currentInterval > HEARTBEATLED_OFF_INTERVAL) : (currentInterval > HEARTBEATLED_ON_INTERVAL);
+        if (!toggle) return;
+        previousMillis = currentMillis;
+
+        // checked at the toggles only: a device of the cfg may have taken the pin, or given it back
+        if (!pinUsable()) {
+            driving = false; // hands off, the device owns the pin now
+            ledState = LOW;
+            return;
         }
-        else
-        {
-            if (currentInterval > HEARTBEATLED_ON_INTERVAL)
-            {
-                previousMillis = currentMillis;
-                ledState = LOW;
-                digitalWrite(HEARTBEATLED_PIN, HEARTBEATLED_INACTIVESTATE);
-            }
+        if (!driving) {
+            pinMode(ledPin, OUTPUT);
+            driving = true;
         }
+        ledState = (ledState == LOW) ? HIGH : LOW;
+        digitalWrite(ledPin, (ledState == HIGH) ? activeLevel : inactiveLevel);
     }
 }

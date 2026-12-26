@@ -71,7 +71,7 @@ The GUI runs the same checks while you edit.
 | `DOUT` | digital output | `pin` |
 | `DPOUT` | output that gives a pulse of set length | `pin`, `plength` |
 | `BUTTON` | button with debounce and press events | `pin`, `debounceMs`, `activeLevel` |
-| `ADC` | analog input (ESP32) | `pin` |
+| `ADC` | analog input, 0..4095 (ESP32, Teensy 4) | `pin` |
 | **Sensors** | | |
 | `1WTG` | group of 1-Wire buses with DS18B20 sensors, measured at the same time | `refreshtimesec`, `items` (buses with `pin`, sensors with `romid`) |
 | `1WTB` | one 1-Wire bus | `pin`, `refreshtimesec`, `items` |
@@ -82,7 +82,7 @@ The GUI runs the same checks while you edit.
 | `SPI` | SPI bus | `sck`, `mosi`, `miso`, `busindex`, `items` |
 | **Actuators** | | |
 | `RELAY_LATCHING` | bistable relay with set/reset coils | `pinA`, `pinB` |
-| `PWM_SERVO` | RC servo | `pin`, `ch`, pulse lengths, `minVal`/`maxVal`, `autoOffAfterMs` |
+| `PWM_SERVO` | RC servo (ESP32, Teensy 4) | `pin`, `ch`, pulse lengths, `minVal`/`maxVal`, `autoOffAfterMs` |
 | `ACTUATOR` | motor/valve with H-bridge or dir/enable pins, end stops and timeout | `pinA`/`pinB` or `pinOpen`/`pinClose` or `pinDir`/`pinEnable`, `MinEndStop`, `MaxEndStop`, `timeoutMs` |
 | **Light** | | |
 | `WS2812` | addressable LED strip with built in effects | `pin`, `ledcount`, `format`, `brightness`, `mode` |
@@ -92,9 +92,9 @@ The GUI runs the same checks while you edit.
 | `REGO600` | heat pump controller (Rego 600 series), registers as `items` | `rxpin`, `txpin`, `refreshtimesec`, `items` with `regname` |
 | `HAN` | electricity meter HAN/P1 port | `rxpin`, `uart`, `baud`, `invert` |
 | `REGO600_PANEL` | man in the middle on the REGO600 front panel I2C: virtual screen and buttons, ESP-IDF only ([REGO600_PANEL.md](REGO600_PANEL.md)) | `regosdapin`, `regosckpin`, `panelsdapin`, `panelsckpin`, `pulsepin` |
-| `FX_RP2040` | an RP2040 driving 16 LED strands (flagpole tree) over a UART link: brightness cap, effect params, status, ESP-IDF only ([FX_RP2040.md](FX_RP2040.md)) | `rxpin`, `txpin`, `runpin`, `fx`, `maxbrightness`, `fps`, `swd` |
-| `SWD_BRIDGE` | SWD port of the ESP32 to a microcontroller (RP2040): probe and firmware update over WiFi, ESP-IDF only ([SWD_BRIDGE.md](SWD_BRIDGE.md)) | `swclk`, `swdio`, `runpin`, `target` |
-| `UART_BRIDGE` | serial port reachable over TCP and WebSocket | `rxpin`, `txpin`, `uart`, `baud`, `tcpPort`, `ws`, `maxClients` |
+| `FX_RP2040` | an RP2040 driving 16 LED strands (flagpole tree) over a UART link: brightness cap, effect params, status, ESP-IDF and Teensy 4 ([FX_RP2040.md](FX_RP2040.md)) | `rxpin`, `txpin`, `runpin`, `fx`, `maxbrightness`, `fps`, `swd` |
+| `SWD_BRIDGE` | SWD port to a microcontroller (RP2040): probe and firmware update over the network, ESP-IDF and Teensy 4 ([SWD_BRIDGE.md](SWD_BRIDGE.md)) | `swclk`, `swdio`, `runpin`, `target` |
+| `UART_BRIDGE` | serial port reachable over TCP and WebSocket, ESP-IDF only | `rxpin`, `txpin`, `uart`, `baud`, `tcpPort`, `ws`, `maxClients` |
 | **Services** | | |
 | `HOMEASSISTANT` | MQTT connection with Home Assistant discovery, see below | `host`, `port`, `user`, `pass`, `group`, `items` |
 | `THINGSPEAK` | sends values to ThingSpeak channels | `key`, `refreshtimesec`, `items` (field number → path) |
