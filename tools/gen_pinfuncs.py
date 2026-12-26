@@ -3,8 +3,12 @@ plus a few analog functions the headers do not list (from the Espressif datashee
 
 usage: python tools/gen_pinfuncs.py <framework-espidf>/components/soc src/DALHAL/API/WebSocket/FrontendFiles/www/pinfuncs.js <idf version>
 New chip: add its name to the loop at the end (+ EXTRA for its analog pins) and the key to pinFunctions() matches
-the chip name of hal/meta/gpio "variant" ("ESP32-S3" -> esp32s3)."""
+the chip name of hal/meta/gpio "variant" ("ESP32-S3" -> esp32s3).
+The Teensy 4.0 / 4.1 tables come from tools/gen_pinfuncs_teensy.py (the Teensyduino sources in the PlatformIO
+packages, or the path in the environment variable TEENSY_FRAMEWORK)."""
 import os, re, sys, collections
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_pinfuncs_teensy
 
 SOC = sys.argv[1]
 OUT = sys.argv[2]
@@ -87,6 +91,7 @@ out.append(' * (XTAL_32K, SENSOR_*, USB_D-/D+, the C6 LP IO MUX), checked agains
 out.append(' * (ESP32 v5.3 tab 2-1/A.4, ESP32-C3 tab 2-4/2-6, ESP32-C6 tab 2-4/2-7/2-9).')
 out.append(' * Order per pin: GPIOn, analog/RTC, then the IO MUX functions (F0, F1, ...). Any signal can additionally be routed')
 out.append(' * through the GPIO matrix (not listed: it would be every peripheral on every pin).')
+out.append(' * The Teensy 4.0 / 4.1 tables (keys teensy40 / teensy41 = gpio.variant) have their own note below.')
 out.append(' */')
 out.append('const PIN_FUNCS = {')
 for name in ('esp32', 'esp32c3', 'esp32c6'):
@@ -95,6 +100,7 @@ for name in ('esp32', 'esp32c3', 'esp32c6'):
     for g, fs in t.items():
         out.append(f'    {g}: [' + ', '.join(f"'{f}'" for f in fs) + '],')
     out.append('  },')
+out += gen_pinfuncs_teensy.tables(os.environ.get('TEENSY_FRAMEWORK', gen_pinfuncs_teensy.DEFAULT_FRAMEWORK))
 out.append('};')
 out.append('')
 out.append('/** the functions of a pin, matched on the chip of the device (gpio.variant: "ESP32", "ESP32-C3", ...) */')

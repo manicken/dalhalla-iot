@@ -21,13 +21,19 @@
   // meaning). A function no row matches gets FUNC_COLOR_OTHER.
   const FUNC_COLORS = [
     // [legend text,      color,     matches the function name]
-    ['ADC',               '#16a34a', /^ADC/],
+    ['ADC',               '#16a34a', /^ADC|^A\d+$/],
     ['DAC',               '#0d9488', /^DAC/],
     ['touch',             '#d97706', /^TOUCH/],
     ['RTC / LP GPIO',     '#7c3aed', /^(RTC_GPIO|LP_GPIO)/],
     ['LP UART / I2C',     '#c026d3', /^LP_/],
-    ['UART',              '#2563eb', /^U\dRXD|^U\dTXD|^U\dRTS|^U\dCTS/],
-    ['SPI (flash, HSPI, VSPI, FSPI)', '#dc2626', /^[HVF]?SPI/],
+    ['I2C (Teensy Wire)', '#9333ea', /^(SDA|SCL)\d?/],
+    ['UART',              '#2563eb', /^U\dRXD|^U\dTXD|^U\dRTS|^U\dCTS|^[RT]X\d|^CTS\d/],
+    ['SPI (flash, HSPI, VSPI, FSPI)', '#dc2626', /^[HVF]?SPI|^(MISO|MOSI|SCK|CS)\d?(\(|$)/],
+    ['CAN (Teensy)',      '#b45309', /^C[RT]X\d/],
+    ['audio: I2S / S/PDIF / MQS (Teensy)', '#be185d', /^(OUT[12]|IN[12]|LRCLK|BCLK|MCLK|SPDIF|MQS)/],
+    ['PWM / timer (Teensy)', '#0f766e', /^(PWM\d|QT\d)/],
+    ['i.MX pad name (Teensy)', '#475569', /^(AD_B\d|EMC_\d|B[01]_\d|SD_B\d)/],
+    ['PSRAM / flash pads (Teensy 4.1)', '#6b7280', /^MEM$/],
     ['SD / SDIO / SD host', '#db2777', /^(SD_|SDIO_|HS\d_)/],
     ['Ethernet (EMAC)',   '#0891b2', /^EMAC/],
     ['JTAG',              '#ea580c', /^MT(MS|DI|CK|DO)$/],
@@ -81,6 +87,9 @@
   // Pin orders checked 2026-12-05 against: Espressif esp-dev-kits DevKitC V4 header tables J2/J3, the ESP32-WROOM-32,
   // WROOM-32E/UE and WROVER-E/IE datasheets (pin definition tables), Seeed's XIAO ESP32C3 pinout, Waveshare's
   // ESP32-C3-Zero / C6-Zero pinouts, and for the DEVKIT V1 the 30 pin board of the user (botland 8893).
+  // Teensy 4.0 / 4.1 (2026-12-26): the PJRC pin cards (USB at the top, the pin numbers are the silk) and the pad
+  // order of Teensyduino 1.162 core_pins.h. "funcs" = the key of the pin function table (pinfuncs.js) when it is
+  // not the chip name, "pinPrefix" = the name of a pin number on the board (default GPIO).
   const MOD_LEFT = ['GND', '3V3', 'EN', 'VP:36', 'VN:39', 'IO34:34', 'IO35:35', 'IO32:32', 'IO33:33', 'IO25:25', 'IO26:26', 'IO27:27', 'IO14:14', 'IO12:12'];
   const MOD_RIGHT = (io16, io17) => ['GND', 'IO23:23', 'IO22:22', 'TXD0:1', 'RXD0:3', 'IO21:21', 'NC', 'IO19:19', 'IO18:18', 'IO5:5', io17, io16, 'IO4:4', 'IO0:0'];
   const BOARDS = [
@@ -110,6 +119,18 @@
       right: ['TX:16', 'RX:17', 'GP14:14', 'GP15:15', 'GP18:18', 'GP19:19', 'GP20:20', 'GP21:21', 'GP22:22'],
       under: ['13:13', '12:12', '23:23', '9:9', '8:8', '7:7', '6:6'],
       notes: { 8: 'WS2812 RGB LED (DIN)', 9: 'BOOT button', 16: 'UART0 TX', 17: 'UART0 RX' } },
+    { id: 'teensy41-drawn', name: 'Teensy 4.1 (native Ethernet)', envs: ['teensy41'],
+      chip: 'i.MX RT1062', funcs: 'teensy41', pinPrefix: 'pin ', topText: 'micro USB', bottomText: 'micro SD socket (pins 42-47)',
+      left: ['GND', '0:0', '1:1', '2:2', '3:3', '4:4', '5:5', '6:6', '7:7', '8:8', '9:9', '10:10', '11:11', '12:12', '3V3', '24:24', '25:25', '26:26', '27:27', '28:28', '29:29', '30:30', '31:31', '32:32'],
+      right: ['VIN', 'GND', '3V3', '23:23', '22:22', '21:21', '20:20', '19:19', '18:18', '17:17', '16:16', '15:15', '14:14', '13:13', 'GND', '41:41', '40:40', '39:39', '38:38', '37:37', '36:36', '35:35', '34:34', '33:33'],
+      under: ['48:48', '49:49', '50:50', '51:51', '52:52', '53:53', '54:54'],
+      notes: { 13: 'orange LED on the board', 48: 'pad for the extra PSRAM/flash chip (underside)', 49: 'pad for the extra PSRAM/flash chip (underside)', 50: 'pad for the extra PSRAM/flash chip (underside)', 51: 'pad for the extra PSRAM/flash chip (underside)', 52: 'pad for the extra PSRAM/flash chip (underside)', 53: 'pad for the extra PSRAM/flash chip (underside)', 54: 'pad for the extra PSRAM/flash chip (underside)' } },
+    { id: 'teensy40-drawn', name: 'Teensy 4.0', envs: ['teensy40'],
+      chip: 'i.MX RT1062', funcs: 'teensy40', pinPrefix: 'pin ', topText: 'micro USB', bottomText: 'pins 24-39: pads on the underside',
+      left: ['GND', '0:0', '1:1', '2:2', '3:3', '4:4', '5:5', '6:6', '7:7', '8:8', '9:9', '10:10', '11:11', '12:12'],
+      right: ['VIN', 'GND', '3V3', '23:23', '22:22', '21:21', '20:20', '19:19', '18:18', '17:17', '16:16', '15:15', '14:14', '13:13'],
+      under: ['24:24', '25:25', '26:26', '27:27', '28:28', '29:29', '30:30', '31:31', '32:32', '33:33', '34:34', '35:35', '36:36', '37:37', '38:38', '39:39'],
+      notes: { 13: 'orange LED on the board', 34: 'SD card pad (underside)', 35: 'SD card pad (underside)', 36: 'SD card pad (underside)', 37: 'SD card pad (underside)', 38: 'SD card pad (underside)', 39: 'SD card pad (underside)' } },
     // raw modules (soldered on an own board): the module pins 1-14 left, 15-24 bottom, 38-25 right (top view)
     { id: 'mod-wroom-32e', name: 'module ESP32-WROOM-32E / 32UE', envs: [],
       chip: 'ESP32', topText: 'antenna', bottomText: '',
@@ -273,13 +294,15 @@
     const under = board.under || [];
     // "all functions": the functions of each pin (pinfuncs.js, by the chip of the board) beside it, the drawing widens for them
     const gpioOf = (e) => { const n = e.split(':')[1]; return n === undefined ? null : Number(n); };
-    const funcsOf = (n) => (state.boardFuncs && n !== null ? pinFunctions(board.chip, n).slice(1).filter(funcShown) : []);
+    const funcKey = board.funcs || board.chip; // the pin function table (pinfuncs.js)
+    const pinName = (n) => (board.pinPrefix || 'GPIO') + n; // GPIO2 (ESP), pin 2 (Teensy)
+    const funcsOf = (n) => (state.boardFuncs && n !== null ? pinFunctions(funcKey, n).slice(1).filter(funcShown) : []);
     const CHAR_W = 5.4; // ~ the width of one character of .po-extra (9px)
     // in characters: the names + separators, with background also the padding of each block (2 * FUNC_BG_PAD_X)
     const funcsLen = (n) => { const f = funcsOf(n); return f.length ? f.join(FUNC_SEP_BOARD).length + (state.funcBg ? f.length * 2 * FUNC_BG_PAD_X / CHAR_W : 0) : 0; };
     // all functions of the pins of the board (also the filtered out ones), for the legend/filter
     const boardNames = [...board.left, ...board.right, ...bottom, ...under].map(gpioOf).filter((n) => n !== null)
-      .flatMap((n) => pinFunctions(board.chip, n).slice(1));
+      .flatMap((n) => pinFunctions(funcKey, n).slice(1));
     const userLen = (n) => (n === null || !state.boardFuncs ? 0 : ((pinState(n).users || []).join(', ').length + 2 + USER_SEP_BOARD.length));
     const longest = (list) => list.reduce((m, e) => Math.max(m, funcsLen(gpioOf(e)) + userLen(gpioOf(e))), 0);
     const sideFuncs = longest([...board.left, ...board.right]);
@@ -312,7 +335,7 @@
       const st = gpioNum === null ? { cls: /GND/.test(silk) ? 'po-s-gnd' : (silk === 'NC' ? 'po-s-na' : 'po-s-pwr') } : pinState(gpioNum);
       const g = svg('g', { class: 'po-pin ' + st.cls, transform: `translate(${px} ${py})` });
       g.append(svg('circle', { cx: 0, cy: 0, r: dir === 'under' ? 5 : 6 }));
-      const out = gpioNum === null ? '' : `GPIO${gpioNum}`;
+      const out = gpioNum === null ? '' : pinName(gpioNum);
       const funcs = funcsOf(gpioNum);
       const extra = gpioNum === null ? '' : [st.hw, (st.users || []).join(', ')].filter(Boolean).join('  ');
       // all functions: the user (if any), then the full list instead of the hardware signal (it is one of them)
@@ -349,8 +372,8 @@
       } else { // under: a pad on the underside, its GPIO to the left inside the board
         if (out) g.append(t({ x: -9, y: 0, class: 'po-silk', 'text-anchor': 'end' }, out));
       }
-      const allF = gpioNum === null ? [] : pinFunctions(board.chip, gpioNum).slice(1);
-      const tip = gpioNum === null ? silk : [`${silk} = GPIO${gpioNum}` + (dir === 'under' ? ' (pad on the underside)' : ''), st.caps, st.hw,
+      const allF = gpioNum === null ? [] : pinFunctions(funcKey, gpioNum).slice(1);
+      const tip = gpioNum === null ? silk : [`${silk} = ${pinName(gpioNum)}` + (dir === 'under' ? ' (pad on the underside)' : ''), st.caps, st.hw,
         allF.length ? 'functions: ' + allF.join(FUNC_SEP_TIP) : '',
         ...(st.notes || []), ...(st.users || []).map((u) => 'used: ' + u), board.notes && board.notes[gpioNum]].filter(Boolean).join('\n');
       g.append(svg('title', {}, tip));
@@ -369,7 +392,7 @@
       ...[['po-s-free', 'free'], ['po-s-used', 'used in the cfg'], ['po-s-locked', 'locked by /sys/cfg.json'], ['po-s-boot', 'boot/UART0 pin'],
         ['po-s-bad', 'reserved'], ['po-s-pwr', 'power'], ['po-s-gnd', 'GND'], ['po-s-na', 'not connected']]
         .map(([c, t]) => newEl('span', { cls: 'po-leg ' + c }, newEl('i'), t)));
-    const notes = Object.entries(board.notes || {}).map(([p, t]) => `GPIO${p}: ${t}`).join(' · ');
+    const notes = Object.entries(board.notes || {}).map(([p, t]) => `${pinName(p)}: ${t}`).join(' · ');
     return newEl('div', { cls: 'po-draw' }, newEl('div', { cls: 'po-svgbox' }, root), legend, state.boardFuncs ? funcLegend(boardNames) : null, notes ? newEl('div', { cls: 'po-note', text: notes }) : null,
       newEl('div', { cls: 'po-note', text: 'drawn from the pin order and the live GPIO state of this device (hover a pin for details)' }));
   }

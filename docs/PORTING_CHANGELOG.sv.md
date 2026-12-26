@@ -39,6 +39,21 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-26
+
+### Tillagt
+
+- Webbgränssnittet, Pinout-fönstret: ritade kort för Teensy 4.1 och Teensy 4.0 (PJRC:s pinkort: USB upptill, båda
+  stiftlisterna, padsen på undersidan: 24-39 på 4.0, PSRAM/flash-padsen 48-54 på 4.1), väljs efter bygg-env
+  (`teensy41` / `teensy40`). Ett kort kan namnge sina pinnar (`pinPrefix`, "pin 13" i stället för "GPIO13") och
+  använda en annan funktionstabell än chipnamnet (`funcs`).
+- `pinfuncs.js`: tabellerna för "all functions" `teensy40` / `teensy41` (nyckel = hal/meta/gpio `variant`): i.MX-paden,
+  A0-A17 med ADC-kanal, Serial1-8, SPI/SPI1/SPI2, Wire/Wire1/Wire2, CAN1-3, I2S1/I2S2, S/PDIF, MQS (med de
+  alternativa pinnarna) och FlexPWM/QuadTimer-enheten för varje pinne. Genereras av nya `tools/gen_pinfuncs_teensy.py`
+  från Teensyduino-källorna (core_pins.h, pwm.c, analog.c, HardwareSerial, SPI, Wire, FlexCAN_T4, Audio);
+  `tools/gen_pinfuncs.py` tar med den, så en ny körning behåller Teensy-tabellerna (kontrollerat: utdata identisk).
+  Nya funktionsfärger: I2C, CAN, ljud, PWM/timer, i.MX-pad, PSRAM/flash-pads.
+
 ## 2026-12-25
 
 ### Tillagt
