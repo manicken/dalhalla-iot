@@ -40,14 +40,17 @@ namespace DALHAL {
 
         namespace Sys_Network {
 
-            // {"type":"Network", "uid":"net", "hostname":"vaxthus", "mdns":true}
+            // {"type":"Network", "uid":"net", "hostname":"vaxthus", "mdns":true, "services":true}
             // hostname: letters, digits and '-' (checked when the item is created), missing = dalhal-<MAC digits>
             constexpr SchemaStringSizeConstrained hostnameField = {"hostname", FieldPolicy::Optional, "", (uint16_t)1, (uint16_t)DALHAL_NET_HOSTNAME_MAX};
-            constexpr SchemaBool mdnsField = {"mdns", FieldPolicy::Optional, true}; // <hostname>.local and the web server as _http._tcp
+            constexpr SchemaBool mdnsField = {"mdns", FieldPolicy::Optional, true}; // <hostname>.local
+            // the mDNS services: _dalhal._tcp (TXT id, mcu, ver, env, ws) and the web server as _http._tcp; false =
+            // only the name answers (not found by a service search)
+            constexpr SchemaBool servicesField = {"services", FieldPolicy::Optional, true};
 
             constexpr const SchemaTypeBase* fields[] = {
                 &CommonBase::disabled_type_uidreq_note_group,
-                &hostnameField, &mdnsField,
+                &hostnameField, &mdnsField, &servicesField,
                 nullptr,
             };
 
@@ -58,6 +61,7 @@ namespace DALHAL {
                 out->uid = encodeUID(CommonBase::uidFieldRequired.ExtractFrom(j));
                 out->hostname = hostnameField.ExtractFrom(j);
                 out->mdns = mdnsField.ExtractFrom(j);
+                out->services = servicesField.ExtractFrom(j);
             }
 
         }

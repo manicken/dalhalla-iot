@@ -26,18 +26,24 @@
   With that layout the app does not receive firmware itself: an update request (system/update, an espota
   invitation) sets NVS "recovery"/"req" = 1, makes factory the boot partition and restarts; the updater receives
   the image and boots the new app. Without a factory partition (the old two app layout) nothing here is active.
-  ESP32 family only.
+  Teensy 4 (targets/teensy-recovery/README.md): the boot selector starts the updater when the state word
+  (a block in OCRAM) says REQ; a new firmware runs as a trial until ConfirmApp. SyncSettings does nothing there.
 */
 
 #pragma once
 
 #include <System/Platform/Platform.h>
 
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_TEENSY4)
+#define DALHAL_RECOVERY_UPDATER
+#endif
+
+#if defined(DALHAL_RECOVERY_UPDATER)
 
 namespace RecoveryUpdater {
 
-    /** the device has the updater (a factory partition) and runs from another partition */
+    /** the device has the updater (ESP32: a factory partition and runs from another partition; Teensy: a valid
+        image in the updater area) */
     bool Available();
 
     /** at boot: copies what the updater needs into NVS "recovery" (W5500 wiring + static address); NVS does not
@@ -50,6 +56,12 @@ namespace RecoveryUpdater {
     /** an update image that runs for the first time is confirmed (rollback off): call when the device is
         reachable again (network up). Without it the next restart goes back to the updater. */
     void ConfirmApp();
+
+#if defined(DALHAL_PLATFORM_TEENSY4)
+    /** the updater's "<version>|<date>|<time>" (in flash, up to the end of the string), nullptr when the updater
+        has none (no updater, or one older than the text) */
+    const char* Description();
+#endif
 }
 
 #endif

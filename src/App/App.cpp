@@ -37,10 +37,8 @@
 #include <DALHAL/Drivers/HearbeatLed.h>
 #include <DALHAL/Devices/System/Sys_BootDisplay/DALHAL_BootDisplay.h>
 #include <DALHAL/Devices/System/DALHAL_SystemConfig.h>
-#if defined(DALHAL_PLATFORM_ESP32)
-#include <DALHAL/Drivers/SD/DALHAL_SD_Card.h>
-#include <System/RecoveryUpdater.h>
-#endif
+#include <DALHAL/Drivers/SD/DALHAL_SD_Card.h> // DALHAL_SD_CARD
+#include <System/RecoveryUpdater.h> // DALHAL_RECOVERY_UPDATER
 #include <DALHAL/Support/DALHAL_Time.h>
 #include <System/Network/Network.h>
 #include <System/Info.h>
@@ -68,14 +66,14 @@ namespace App {
         DALHAL::WebSocketAPI::setup(); // keeps a running server
         NTP::NTPConnect();             // SNTP syncs again by itself (refreshtimesec of the NTP sys item)
         ArduinoOTA.begin();            // espota, "pio run -t upload" with the IP as upload_port
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_RECOVERY_UPDATER)
         RecoveryUpdater::ConfirmApp(); // a new firmware is reachable: no rollback to the updater any more
 #endif
         // the start time once (a network that comes back is not a new start)
         if (Info::startTime == 0 && time(nullptr) >= (time_t)DALHAL::Time::ValidEpochMin) {
             Info::startTime = time(nullptr) - (time_t)DALHAL::Time::Uptime();
         }
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_SD_CARD)
         // the start times of the device on the SD card (when one was found at boot), the time is from NTP now
         if (FS_Json::FsType* sd = Drivers::SD_Card::Fs()) {
             File log = sd->open("/StartTimes.log", "a");

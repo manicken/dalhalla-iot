@@ -22,9 +22,17 @@
 */
 
 #include "Mdns.h"
-#include "Network.h" // Hostname
+#include "Network.h" // Hostname, MdnsServicesEnabled
 #include <System/Platform/Platform.h>
+#include <System/DeviceUID.h>
 #include <DALHAL/Support/DALHAL_Logger.h>
+#include <BUILD_INFO.h> // BUILD_VER_STR
+#if __has_include(<BUILD_INFO_Generated.h>)
+#include <BUILD_INFO_Generated.h> // BUILD_ENV, written by tools/gen_buildinfo.py before every PlatformIO build
+#endif
+#ifndef BUILD_ENV
+#define BUILD_ENV "unknown"
+#endif
 
 #if defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF)
 #include <mdns.h> // the espressif/mdns component (targets/esp-idf/components/dalhal/idf_component.yml)
@@ -32,7 +40,18 @@
 #include <ESPmDNS.h>
 #elif defined(DALHAL_PLATFORM_TEENSY4)
 #include <QNEthernet.h>
+#include <string>
+#include <vector>
 #endif
+
+// The services (when MdnsServicesEnabled):
+//   _dalhal._tcp port 80, TXT: id = device UID (MAC), mcu = chip (system/info "mcu"), ver = firmware version,
+//                         env = build env, ws = path of the WebSocket API. For a server / HA extension that
+//                         searches the DALHAL devices.
+//   _http._tcp   port 80, TXT: path = / (the web UI, found by browsers and HA zeroconf)
+// The instance name of both is the host name. mDNS sends only when the network comes up (probe + 2-3
+// announcements) and when it is asked, nothing periodic.
+#define DALHAL_MDNS_WS_PATH "/ws"
 
 namespace Network {
 namespace Mdns {
@@ -44,13 +63,21 @@ namespace Mdns {
 #if defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF)
 
     // the WiFi STA and the W5500 netif (ESP_NETIF_DEFAULT_ETH) are predefined netifs of the component: it follows
-    // their up/down events itself
+    // their up/down events itself. The component copies the TXT strings.
     void Start() {
         if (running) return;
         if (mdns_init() != ESP_OK) { GlobalLogger.Error(F("mDNS - could not be started")); return; }
         mdns_hostname_set(Hostname());
         mdns_instance_name_set(Hostname());
-        mdns_service_add(nullptr, "_http", "_tcp", 80, nullptr, 0);
+        if (MdnsServicesEnabled()) {
+            mdns_txt_item_t dalhalTxt[] = {
+                {"id", DeviceUID::Get()}, {"mcu", Platform::ChipName()}, {"ver", BUILD_VER_STR},
+                {"env", BUILD_ENV}, {"ws", DALHAL_MDNS_WS_PATH},
+            };
+            mdns_txt_item_t httpTxt[] = { {"path", "/"} };
+            mdns_service_add(nullptr, "_dalhal", "_tcp", 80, dalhalTxt, sizeof(dalhalTxt) / sizeof(dalhalTxt[0]));
+            mdns_service_add(nullptr, "_http", "_tcp", 80, httpTxt, 1);
+        }
         running = true;
     }
 
@@ -59,16 +86,38 @@ namespace Mdns {
     void Start() {
         if (running) return;
         if (!MDNS.begin(Hostname())) { GlobalLogger.Error(F("mDNS - could not be started")); return; }
-        MDNS.addService("http", "tcp", 80);
+        if (MdnsServicesEnabled()) {
+            MDNS.addService("dalhal", "tcp", 80);
+            MDNS.addServiceTxt("dalhal", "tcp", "id", DeviceUID::Get());
+            MDNS.addServiceTxt("dalhal", "tcp", "mcu", Platform::ChipName());
+            MDNS.addServiceTxt("dalhal", "tcp", "ver", BUILD_VER_STR);
+            MDNS.addServiceTxt("dalhal", "tcp", "env", BUILD_ENV);
+            MDNS.addServiceTxt("dalhal", "tcp", "ws", DALHAL_MDNS_WS_PATH);
+            MDNS.addService("http", "tcp", 80);
+            MDNS.addServiceTxt("http", "tcp", "path", "/");
+        }
         running = true;
     }
 
 #elif defined(DALHAL_PLATFORM_TEENSY4)
 
+    // QNEthernet asks for the TXT parts through a function (no context), "key=value" each; up to MDNS_MAX_SERVICES
+    // (3 in QNEthernet's lwipopts.h) services
+    static std::vector<std::string> dalhalTxt() {
+        return { std::string("id=") + DeviceUID::Get(), std::string("mcu=") + Platform::ChipName(),
+                 "ver=" BUILD_VER_STR, "env=" BUILD_ENV, "ws=" DALHAL_MDNS_WS_PATH };
+    }
+    static std::vector<std::string> httpTxt() { return { "path=/" }; }
+
     void Start() {
         if (running) return;
         if (!qindesign::network::MDNS.begin(Hostname())) { GlobalLogger.Error(F("mDNS - could not be started")); return; }
-        qindesign::network::MDNS.addService("_http", "_tcp", 80);
+        if (MdnsServicesEnabled()) {
+            if (!qindesign::network::MDNS.addService("_dalhal", "_tcp", 80, dalhalTxt) ||
+                !qindesign::network::MDNS.addService("_http", "_tcp", 80, httpTxt)) {
+                GlobalLogger.Error(F("mDNS - a service could not be added"));
+            }
+        }
         running = true;
     }
 

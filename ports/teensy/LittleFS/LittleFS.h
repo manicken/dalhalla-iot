@@ -24,9 +24,11 @@
 #pragma once
 
 /*
-  Teensy 4: LittleFS the way DALHAL uses it (as arduino-esp32): a global object LittleFS with begin(),
-  open(path, "r"/"w"/"a"), exists(), mkdir() ..., on the LittleFS library of Teensyduino (LittleFS_Program: a part
-  of the program flash, DALHAL_TEENSY_FS_BYTES at the top of it).
+  Teensy 4: the filesystems the way DALHAL uses them (as arduino-esp32): open(path, "r"/"w"/"a"), exists(),
+  mkdir() ... on a filesystem of Teensyduino (its FS class: the LittleFS library, the SD library).
+  - DalhalFS: one mounted FS of Teensyduino (FS_Json::FsType on Teensy); the SD card (DALHAL/Drivers/SD) is one
+  - DalhalLittleFS: the global object LittleFS, LittleFS_Program on a part of the program flash
+    (DALHAL_TEENSY_FS_BYTES at the top of it)
   The library has a class called LittleFS: the object below hides that name (C++ allows a variable and a class
   with the same name in one scope); `class LittleFS` or LittleFS_Program still reach the library.
 */
@@ -37,17 +39,19 @@
 #define DALHAL_TEENSY_FS_BYTES (2u * 1024u * 1024u)   // of the 8 MB flash of the 4.1 (the rest: firmware + OTA)
 #endif
 
-class DalhalLittleFS {
+class DalhalFS {
 public:
-    /** mounts (the library formats an empty area itself); the arguments of arduino-esp32 are accepted, not used */
-    bool begin(bool formatOnFail = false, const char* basePath = nullptr, uint8_t maxOpenFiles = 10, const char* label = nullptr);
-    bool format();
+    explicit DalhalFS(FS* base = nullptr) : base_(base) {}
+    /** the mounted filesystem of Teensyduino, nullptr: not mounted (every call fails) */
+    void attach(FS* base) { base_ = base; }
+    bool mounted() const { return base_ != nullptr; }
+
     bool exists(const char* path);
     bool mkdir(const char* path);
     bool rmdir(const char* path);
     bool remove(const char* path);
     bool rename(const char* from, const char* to);
-    /** mode as arduino-esp32: "r" read, "w" a new empty file, "a" append */
+    /** mode as arduino-esp32: "r" read, "w" a new empty file, "a" append; "w"/"a" make the missing parent folders */
     File open(const char* path, const char* mode = "r");
     File open(const String& path, const char* mode = "r") { return open(path.c_str(), mode); }
     bool exists(const String& path) { return exists(path.c_str()); }
@@ -57,8 +61,18 @@ public:
     bool rename(const String& from, const String& to) { return rename(from.c_str(), to.c_str()); }
     uint64_t totalBytes();
     uint64_t usedBytes();
-    /** the library object (FS), for code that wants the Teensy API */
-    FS& fs();
+    /** the library object (FS), for code that wants the Teensy API (nullptr when not mounted) */
+    FS* fs() { return base_; }
+
+protected:
+    FS* base_;
+};
+
+class DalhalLittleFS : public DalhalFS {
+public:
+    /** mounts (the library formats an empty area itself); the arguments of arduino-esp32 are accepted, not used */
+    bool begin(bool formatOnFail = false, const char* basePath = nullptr, uint8_t maxOpenFiles = 10, const char* label = nullptr);
+    bool format();
 };
 
 extern DalhalLittleFS LittleFS;

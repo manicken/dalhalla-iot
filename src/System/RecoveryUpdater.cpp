@@ -97,4 +97,43 @@ namespace RecoveryUpdater {
     }
 }
 
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+
+#include <Arduino.h>
+#include <string.h>
+#include "teensy_boot_layout.h" // targets/teensy-recovery/shared (include dir set by tools/pio_teensy.py)
+
+namespace RecoveryUpdater {
+
+    bool Available() { return tb_image_entry(TB_UPDATER_OFF, TB_UPDATER_SIZE) != 0; }
+
+    void SyncSettings() {} // the updater uses DHCP and the default name (nothing to copy)
+
+    bool Request() {
+        if (!Available()) { Serial.println(F("recovery updater: none on this device")); return false; }
+        tb_write(tb_make(TB_REQ, 0));
+        Serial.println(F("recovery updater: requested, restart into it"));
+        return true;
+    }
+
+    void ConfirmApp() {
+        if (tb_state(tb_read()) == TB_TRIAL) {
+            tb_write(tb_make(TB_NONE, 0));
+            Serial.println(F("recovery updater: the new firmware is confirmed (reachable), no rollback"));
+        }
+    }
+
+    const char* Description() {
+        if (!Available()) return nullptr;
+        // the updater area is mapped: a search for the tag (~1 ms for the 512 KB)
+        static const char tag[] = TB_UPDATER_DESC;
+        const char* p = (const char*)(TB_FLASH_BASE + TB_UPDATER_OFF);
+        const char* end = p + TB_UPDATER_SIZE - sizeof(tag) - 40;
+        for (; p < end; p++) {
+            if (*p == tag[0] && memcmp(p, tag, sizeof(tag) - 1) == 0) return p + sizeof(tag) - 1;
+        }
+        return nullptr;
+    }
+}
+
 #endif

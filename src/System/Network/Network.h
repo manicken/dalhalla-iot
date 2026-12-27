@@ -71,6 +71,10 @@ namespace Network {
     /** mDNS (<hostname>.local, Mdns.h), on by default, set before Begin */
     void SetMdns(bool enabled);
     bool MdnsEnabled();
+    /** the mDNS services (_dalhal._tcp with the TXT id/mcu/ver/env/ws, _http._tcp), on by default: off = only
+        <hostname>.local answers, the device is not found by a service search; set before Begin */
+    void SetMdnsServices(bool enabled);
+    bool MdnsServicesEnabled();
 
 #if defined(ESP32) || defined(ESP8266) || defined(DALHAL_PLATFORM_TEENSY4)
     enum class Event {

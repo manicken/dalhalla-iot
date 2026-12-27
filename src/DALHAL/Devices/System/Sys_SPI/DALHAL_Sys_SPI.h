@@ -21,14 +21,16 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-// /sys/cfg.json item SPI: a SPI bus (ESP-IDF), opened at boot; SD_SPI, W5500 and the SPI nodes of /hal/cfg.json
+// /sys/cfg.json item SPI: a SPI bus (ESP-IDF, Teensy 4), opened at boot; SD_SPI, W5500 and the SPI nodes of /hal/cfg.json
 // ("sys": uid) use it by its uid
 
 #pragma once
 
 #include <System/Platform/Platform.h>
 
-#if defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF)
+#include <DALHAL/Drivers/SPI/DALHAL_SPI_Bus.h> // DALHAL_SPI_BUS
+
+#if defined(DALHAL_SPI_BUS)
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>
 #include <DALHAL/Core/Types/DALHAL_Registry.h>

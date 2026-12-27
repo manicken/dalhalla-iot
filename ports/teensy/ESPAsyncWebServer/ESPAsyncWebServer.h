@@ -39,7 +39,7 @@
 #include <functional>
 #include <stdint.h>
 #include <stddef.h>
-#include <LittleFS.h>      // ports/teensy/LittleFS (DalhalLittleFS)
+#include <LittleFS.h>      // ports/teensy/LittleFS (DalhalFS)
 #include <QNEthernet.h>
 
 #ifndef FPSTR
@@ -117,7 +117,7 @@ public:
     void send(int code, const String& contentType = String(), const String& content = String());
     void send(AsyncWebServerResponse* response);
     /** a file of the filesystem, the content type from the extension when contentType is empty */
-    void send(DalhalLittleFS& fs, const String& path, const String& contentType = String(), bool download = false);
+    void send(DalhalFS& fs, const String& path, const String& contentType = String(), bool download = false);
     void send_P(int code, const String& contentType, const uint8_t* content, size_t len);
     void send_P(int code, const String& contentType, const char* content);
     AsyncWebServerResponse* beginResponse(int code, const String& contentType = String(), const String& content = String());

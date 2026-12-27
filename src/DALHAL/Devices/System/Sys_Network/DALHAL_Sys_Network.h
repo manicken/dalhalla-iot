@@ -22,8 +22,8 @@
 */
 
 // /sys/cfg.json item Network: the settings of all network links together: the host name (DHCP/DNS, mDNS) and
-// mDNS (<hostname>.local). Read before Network::Begin. Without the item: dalhal-<last 6 hex digits of the MAC>,
-// mDNS on. (A link that needs pins, as the W5500, is its own item.)
+// mDNS (<hostname>.local) with its services (_dalhal._tcp, _http._tcp). Read before Network::Begin. Without the
+// item: dalhal-<last 6 hex digits of the MAC>, mDNS and the services on. (A link that needs pins, as the W5500, is its own item.)
 
 #pragma once
 
@@ -53,6 +53,7 @@ namespace DALHAL {
     private:
         const char* hostname = nullptr; // only valid while the JSON document exists (the constructor)
         bool mdns = true;
+        bool services = true;
     };
 
 }

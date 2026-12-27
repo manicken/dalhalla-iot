@@ -23,7 +23,7 @@
 
 #include "DALHAL_Sys_SPI.h"
 
-#if defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF)
+#if defined(DALHAL_SPI_BUS)
 
 #include <DALHAL/Drivers/SPI/DALHAL_SPI_Bus.h>
 #include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h>

@@ -23,7 +23,7 @@
 
 #include "DALHAL_Sys_SD_SDMMC.h"
 
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(ARDUINO_TEENSY41)
 
 #include "DALHAL_Sys_SD_SDMMC_JSON_Schema.h"
 

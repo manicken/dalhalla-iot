@@ -24,19 +24,13 @@
 #pragma once
 
 /*
-  Teensy 4: ArduinoOTA the way DALHAL uses it (App.cpp, System.cpp failsafe loop), but over HTTP instead of
-  espota (UDP invitation + TCP): the firmware is POSTed as the Intel HEX file that the build makes
-  (.pio/build/teensy41/firmware.hex):
-
-      curl --data-binary @.pio/build/teensy41/firmware.hex http://<ip>/update
-
-  How it is written (as FlasherX): the HEX is parsed while it arrives and written to the free flash above the
-  running firmware (below the LittleFS area, DALHAL_TEENSY_FS_BYTES at the top), so the running firmware is
-  untouched until everything has arrived and is checked: HEX checksums, the end record, the boot header of a
-  Teensy 4 image (FlexSPI config "FCFB" at 0, IVT at 0x1000) and the id string "DALHAL-OTA-T4" (only a DALHAL
-  firmware, which can take the next update). Then, with interrupts off and from RAM only, the new image is copied
-  over the old one and the Teensy restarts. A power loss during the copy (a few seconds) leaves no firmware: the
-  program button + Teensy Loader over USB always works (the bootloader is in its own chip).
+  Teensy 4: ArduinoOTA the way DALHAL uses it (App.cpp, System.cpp failsafe loop), over HTTP instead of espota,
+  with the recovery updater (targets/teensy-recovery/README.md): DALHAL does not write its own firmware.
+    POST /update                  (any body, also empty): restarts into the recovery updater (answer 503), which
+                                  takes the firmware.hex on its own POST /update (tools/teensy_http_upload.py
+                                  does both steps: pio run -e teensy41 -t upload --upload-port <ip>)
+    POST /update?target=recovery  the body is the recovery.hex of targets/teensy-recovery: written into the
+                                  updater area (DALHAL runs from the app area and keeps running)
   handle() also runs the polled web server and Ticker (ports/teensy), the loops call it every pass.
 */
 

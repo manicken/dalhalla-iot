@@ -69,8 +69,12 @@ namespace Info
 
     extern time_t startTime;
 
-    /** system info as a JSON object: chip, framework, build, uptime, reset reason, heap, flash, LittleFS */
+    /** system info as a JSON object: chip, framework, build, firmware/recovery, reset reason, flash, LittleFS
+        and the runtime members (below) */
     void getInfo(DALHAL::StringBuilderStreamer& sbs);
+    /** only what changes while running (system/runtime, the auto refresh of the web UI): uptime_ms, heap,
+        max_block, time {valid, epoch, local, boot} */
+    void getRuntime(DALHAL::StringBuilderStreamer& sbs);
 
     const char* getResetReasonStr();
 

@@ -23,7 +23,7 @@
 
 #include "DALHAL_Sys_SD_SPI.h"
 
-#if defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF)
+#if defined(DALHAL_SPI_BUS)
 
 #include "DALHAL_Sys_SD_SPI_JSON_Schema.h"
 

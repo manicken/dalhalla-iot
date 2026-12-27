@@ -25,13 +25,23 @@
 
 #include "DALHAL_SD_Card.h"
 
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_SD_CARD)
 
 #include <Arduino.h> // delay, Serial
+#include <cstdio>
+#include <cstring>
+#include <strings.h> // strcasecmp
+#include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h>
+#if defined(DALHAL_PLATFORM_ESP32)
 #include <sdkconfig.h> // CONFIG_IDF_TARGET_*
 #include <driver/gpio.h>
 #include <soc/soc_caps.h>
-#include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h>
+#if SOC_SDMMC_HOST_SUPPORTED && CONFIG_IDF_TARGET_ESP32
+#define SD_SDMMC_ESP32
+#endif
+#elif defined(ARDUINO_TEENSY41)
+#define SD_SDMMC_TEENSY // the built-in slot
+#endif
 
 #if !defined(DALHAL_SD_SDMMC_MAX_WIDTH)
 #define DALHAL_SD_SDMMC_MAX_WIDTH 4
@@ -39,7 +49,11 @@
 #if !defined(DALHAL_SD_SPI_KHZ)
 #define DALHAL_SD_SPI_KHZ 20000
 #endif
-#if CONFIG_IDF_TARGET_ESP32
+#if defined(DALHAL_PLATFORM_TEENSY4)
+#define DALHAL_SD_SPI_DEFAULT_SCK  13 // SPI
+#define DALHAL_SD_SPI_DEFAULT_MISO 12
+#define DALHAL_SD_SPI_DEFAULT_MOSI 11
+#elif CONFIG_IDF_TARGET_ESP32
 #define DALHAL_SD_SPI_DEFAULT_SCK  18 // VSPI
 #define DALHAL_SD_SPI_DEFAULT_MISO 19
 #define DALHAL_SD_SPI_DEFAULT_MOSI 23
@@ -63,6 +77,14 @@ namespace Drivers {
 
         static const char OWNER[] = "SD card";
         static const char* busName = "";
+        static Config lastConfig;          // of the last Begin, used by Mount
+        static bool haveConfig = false;
+        // the pins this driver locked (a Mount after Unmount finds them locked by itself, not by another item)
+#if defined(SD_SDMMC_ESP32)
+        static uint8_t lockedWidth = 0;    // SDMMC: 0 none, 1 (CLK, CMD, D0), 4 (+ D1..D3)
+#endif
+        static bool spiLocked = false;
+        static const char* lastTriedBus = ""; // the bus of the last mount attempt (a card without a filesystem is there)
 
         static void LockPins(const int* pins, int count) {
             for (int i = 0; i < count; i++) {
@@ -89,7 +111,7 @@ namespace Drivers {
             return c;
         }
 
-#if SOC_SDMMC_HOST_SUPPORTED && CONFIG_IDF_TARGET_ESP32
+#if defined(SD_SDMMC_ESP32)
         static constexpr int SDMMC_CLK = 14;
         static constexpr int SDMMC_CMD = 15;
         static constexpr int SDMMC_D0 = 2;
@@ -127,16 +149,17 @@ namespace Drivers {
         }
 
         static bool BeginSdmmc(const Config& c, bool probe) {
-            // /sys/cfg.json gave these pins to something else: no probe, nothing is driven
-            if (!DALHAL::GPIO_manager::IsPinFree(SDMMC_CLK) || !DALHAL::GPIO_manager::IsPinFree(SDMMC_CMD) ||
-                !DALHAL::GPIO_manager::IsPinFree(SDMMC_D0)) {
+            // /sys/cfg.json gave these pins to something else: no probe, nothing is driven (pins this driver locked
+            // at an earlier mount are its own)
+            if (lockedWidth == 0 && (!DALHAL::GPIO_manager::IsPinFree(SDMMC_CLK) || !DALHAL::GPIO_manager::IsPinFree(SDMMC_CMD) ||
+                !DALHAL::GPIO_manager::IsPinFree(SDMMC_D0))) {
                 if (probe) Serial.println(F("SD: SDMMC pins are in use by the system config, no autodetect"));
                 else Serial.println(F("SD: ERROR: SDMMC pins (CLK 14, CMD 15, D0 2) are in use by the system config"));
                 return false;
             }
             // D1..D3 in use (e.g. a W5500 IRQ on GPIO4): only 1-bit
-            const bool fourBitFree = DALHAL::GPIO_manager::IsPinFree(4) && DALHAL::GPIO_manager::IsPinFree(12) &&
-                                     DALHAL::GPIO_manager::IsPinFree(13);
+            const bool fourBitFree = lockedWidth == 4 || (DALHAL::GPIO_manager::IsPinFree(4) && DALHAL::GPIO_manager::IsPinFree(12) &&
+                                     DALHAL::GPIO_manager::IsPinFree(13));
             if (probe) {
                 PullupPinOn(c);
                 if (!SdmmcSlotPresent()) {
@@ -157,41 +180,60 @@ namespace Drivers {
             }
             const int pins1[] = { SDMMC_CLK, SDMMC_CMD, SDMMC_D0, c.pullupPin };
             const int pins4[] = { 4, 12, 13 }; // D1, D2, D3
-            LockPins(pins1, 4);
-            if (width == 4) LockPins(pins4, 3);
+            if (lockedWidth == 0) LockPins(pins1, 4);
+            if (width == 4 && lockedWidth != 4) LockPins(pins4, 3);
+            if (width > lockedWidth) lockedWidth = width;
             busName = (width == 4) ? "sdmmc 4-bit" : "sdmmc 1-bit";
+            return true;
+        }
+#elif defined(SD_SDMMC_TEENSY)
+        /** the built-in slot of the Teensy 4.1: its own pins (not GPIOs of the board), nothing to probe or lock */
+        static bool BeginSdmmc(const Config& c, bool probe) {
+            (void)c;
+            lastTriedBus = "sdio 4-bit";
+            if (!Backend::MountSdmmc(4)) {
+                if (Backend::CardAnswers()) Serial.println(F("SD: ERROR: the card in the built-in slot has no usable filesystem (system/sd/format)"));
+                else Serial.println(probe ? F("SD: no card in the built-in slot") : F("SD: ERROR: no card in the built-in slot"));
+                return false;
+            }
+            busName = "sdio 4-bit";
             return true;
         }
 #endif
 
         static bool BeginSpi(const Config& c) {
             if (c.cs < 0) return false;
+            lastTriedBus = "spi";
             if (!Backend::MountSpi(c.spiBus, c.sck, c.miso, c.mosi, c.cs, c.khz)) {
-                Serial.println(F("SD: no card found on the SPI bus"));
+                if (Backend::CardAnswers()) Serial.println(F("SD: ERROR: the card on the SPI bus has no usable filesystem (system/sd/format)"));
+                else Serial.println(F("SD: no card found on the SPI bus"));
                 return false;
             }
             const int pins[] = { c.sck, c.miso, c.mosi, c.cs };
-            LockPins(pins, 4);
+            if (!spiLocked) LockPins(pins, 4);
+            spiLocked = true;
             busName = "spi";
             return true;
         }
 
         bool Begin(const Config& c) {
             if (busName[0]) return true; // one card
+            lastConfig = c;
+            haveConfig = true;
             bool found = false;
             switch (c.mode) {
                 case Config::Mode::Off: return false;
                 case Config::Mode::Auto:
-#if SOC_SDMMC_HOST_SUPPORTED && CONFIG_IDF_TARGET_ESP32
+#if defined(SD_SDMMC_ESP32) || defined(SD_SDMMC_TEENSY)
                     found = BeginSdmmc(c, true);
 #endif
                     if (!found) found = BeginSpi(c);
                     break;
                 case Config::Mode::Sdmmc:
-#if SOC_SDMMC_HOST_SUPPORTED && CONFIG_IDF_TARGET_ESP32
+#if defined(SD_SDMMC_ESP32) || defined(SD_SDMMC_TEENSY)
                     found = BeginSdmmc(c, false);
 #else
-                    Serial.println(F("SD: this chip has no SDMMC host, use SPI"));
+                    Serial.println(F("SD: this board has no SDMMC host / SD slot, use SPI"));
 #endif
                     break;
                 case Config::Mode::Spi:
@@ -213,6 +255,52 @@ namespace Drivers {
         uint64_t TotalBytes() { return busName[0] ? Backend::TotalBytes() : 0; }
         uint64_t UsedBytes() { return busName[0] ? Backend::UsedBytes() : 0; }
         const char* BusName() { return busName; }
+
+        bool Mount() {
+            if (busName[0]) return true;
+            const Config c = haveConfig ? lastConfig : DefaultConfig();
+            return Begin(c.mode == Config::Mode::Off ? DefaultConfig() : c);
+        }
+
+        void Unmount() {
+            if (!busName[0]) return;
+            Backend::Unmount();
+            busName = "";
+            Serial.println(F("SD: card unmounted"));
+        }
+
+        bool CardId(char (&out)[16]) {
+            uint8_t mid = 0;
+            uint32_t serial = 0;
+            if (!Backend::ReadCid(mid, serial)) { out[0] = '\0'; return false; }
+            snprintf(out, sizeof(out), "%02X-%08lX", (unsigned)mid, (unsigned long)serial);
+            return true;
+        }
+
+        const char* Format(const char* id) {
+            char current[16];
+            if (!CardId(current)) return "no card answers (mount it first)";
+            if (id == nullptr || strcasecmp(id, current) != 0) return "the id is not the id of this card (ask for it again: system/sd/info)";
+            const bool wasMounted = busName[0] != '\0';
+            Serial.print(F("SD: formatting the card ")); Serial.println(current);
+            if (!Backend::Format()) return "the format failed (see the log)";
+            if (!wasMounted) {
+                // the backend mounted the new filesystem itself (Teensy), else a normal mount
+                if (Backend::Fs() != nullptr) {
+                    busName = lastTriedBus;
+                    if (strcmp(busName, "spi") == 0 && !spiLocked) {
+                        const int pins[] = { lastConfig.sck, lastConfig.miso, lastConfig.mosi, lastConfig.cs };
+                        LockPins(pins, 4);
+                        spiLocked = true;
+                    }
+                } else if (!Mount()) {
+                    return "formatted, but it could not be mounted";
+                }
+            }
+            Serial.println(F("SD: formatted"));
+            Backend::PrintInfo();
+            return nullptr;
+        }
     }
 }
 

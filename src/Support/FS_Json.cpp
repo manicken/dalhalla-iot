@@ -28,9 +28,7 @@
 #include <cstring>
 #include <cstdint>
 #include <LittleFS.h>
-#if defined(DALHAL_PLATFORM_ESP32)
-#include <DALHAL/Drivers/SD/DALHAL_SD_Card.h>
-#endif
+#include <DALHAL/Drivers/SD/DALHAL_SD_Card.h> // DALHAL_SD_CARD
 #include <cstdio>
 #include <strings.h>
 #if defined(DALHAL_PLATFORM_ESP32)
@@ -71,7 +69,7 @@ namespace FS_Json {
         { "littlefs",
           []() -> FsType* { uint64_t t = 0, u = 0; LittleFsUsage(t, u); return t > 0 ? &LittleFS : nullptr; },
           LittleFsUsage },
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_SD_CARD)
         { "sd", Drivers::SD_Card::Fs, // found at boot (Drivers::SD_Card::Detect)
           [](uint64_t& total, uint64_t& used) { total = Drivers::SD_Card::TotalBytes(); used = Drivers::SD_Card::UsedBytes(); } },
 #endif

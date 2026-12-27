@@ -57,6 +57,12 @@
 #if defined(ESP32) || defined(ESP8266)
 #include <cstdio>
 #endif
+#if defined(DALHAL_PLATFORM_TEENSY4)
+#include <System/RecoveryUpdater.h>
+#include "teensy_boot_layout.h" // targets/teensy-recovery/shared (include dir set by tools/pio_teensy.py)
+#endif
+#include <DALHAL/Support/DALHAL_Time.h>
+#include <DALHAL/Drivers/SD/DALHAL_SD_Card.h> // DALHAL_SD_CARD
 
 namespace Info
 {
@@ -224,6 +230,35 @@ namespace Info
     static uint32_t getCpuFrequencyMhz_() { return ESP.getCpuFreqMHz(); }
 #endif
 
+    /** the members that change while running, after a member that is already written */
+    static void writeRuntimeMembers(DALHAL::StringBuilderStreamer& sbs) {
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("uptime_ms"), (uint32_t)millis());
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("heap"), Platform::FreeHeap());
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("max_block"), Platform::LargestFreeBlock());
+        // the system clock (NTP): local time with the TZ of the NTP item
+        const bool valid = DALHAL::Time::IsValid();
+        sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("time"));
+        sbs.write_json_object_begin();
+        sbs.write_jsonBool(F("valid"), valid);
+        if (valid) {
+            char text[24];
+            const uint32_t now = DALHAL::Time::Now();
+            DALHAL::Time::FormatLocal(now, text);
+            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("epoch"), now);
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("local"), text);
+            DALHAL::Time::FormatLocal(DALHAL::Time::BootEpoch(), text);
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("boot"), text);
+        }
+        sbs.write_json_object_end();
+    }
+
+    void getRuntime(DALHAL::StringBuilderStreamer& sbs) {
+        sbs.write_json_object_begin();
+        sbs.write_jsonBool(F("runtime"), true);
+        writeRuntimeMembers(sbs);
+        sbs.write_json_object_end();
+    }
+
     void getInfo(DALHAL::StringBuilderStreamer& sbs) {
         // the same on every platform, the platform specific parts come from Platform::
         sbs.write_json_object_begin();
@@ -288,6 +323,36 @@ namespace Info
                 sbs.write_json_object_end();
             }
         }
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+        {
+            // targets/teensy-recovery: boot selector + updater + this app in its area
+            sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("partition"));
+            sbs.write_json_object_begin();
+            sbs.write_jsonString(F("label"), "app");
+            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("offset"), (uint32_t)TB_APP_OFF);
+            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("size"), (uint32_t)TB_APP_SIZE);
+            sbs.write_json_value_separator(); sbs.write_jsonBool(F("recovery_layout"), true);
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("layout"), "boot selector + recovery updater + one app");
+            sbs.write_json_object_end();
+            // the updater: its "<version>|<date>|<time>", or only "available" for an updater without that text
+            const bool available = RecoveryUpdater::Available();
+            sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("recovery"));
+            sbs.write_json_object_begin();
+            sbs.write_jsonBool(F("available"), available);
+            const char* d = available ? RecoveryUpdater::Description() : nullptr;
+            if (d != nullptr) {
+                char part[3][24] = {};
+                for (int i = 0; i < 3; i++) {
+                    size_t n = 0;
+                    while (*d != '\0' && *d != '|' && n < sizeof(part[i]) - 1) part[i][n++] = *d++;
+                    if (*d == '|') d++;
+                }
+                sbs.write_json_value_separator(); sbs.write_jsonString(F("version"), part[0]);
+                sbs.write_json_value_separator(); sbs.write_jsonString(F("date"), part[1]);
+                sbs.write_json_value_separator(); sbs.write_jsonString(F("time"), part[2]);
+            }
+            sbs.write_json_object_end();
+        }
 #elif defined(ESP8266)
         sbs.write_json_value_separator(); sbs.write_jsonString(F("sdk"), ESP.getSdkVersion());
         {
@@ -303,10 +368,8 @@ namespace Info
 #if defined(ESP32) || defined(ESP8266)
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("cpu_mhz"), (uint32_t)getCpuFrequencyMhz_());
 #endif
-        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("uptime_ms"), (uint32_t)millis());
+        writeRuntimeMembers(sbs);
         sbs.write_json_value_separator(); sbs.write_jsonString(F("reset_reason"), Platform::ResetReasonStr());
-        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("heap"), Platform::FreeHeap());
-        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("max_block"), Platform::LargestFreeBlock());
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("flash_size"), Platform::FlashSize());
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("flash_size_header"), Platform::FlashSizeHeader());
 #if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266) || defined(DALHAL_PLATFORM_TEENSY4)
@@ -324,6 +387,22 @@ namespace Info
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("total_bytes"), fsTotal);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("used_bytes"), fsUsed);
         sbs.write_json_object_end();
+#endif
+#if defined(DALHAL_SD_CARD)
+        {
+            // the SD card (system/sd/...): kB, a card is larger than 4 GB
+            const char* bus = Drivers::SD_Card::BusName();
+            sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("sd"));
+            sbs.write_json_object_begin();
+            sbs.write_jsonBool(F("mounted"), bus[0] != '\0');
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("bus"), bus);
+            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("total_kb"), (uint32_t)(Drivers::SD_Card::TotalBytes() / 1024));
+            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("used_kb"), (uint32_t)(Drivers::SD_Card::UsedBytes() / 1024));
+#if defined(DALHAL_BACKEND_ESPIDF) || defined(DALHAL_PLATFORM_TEENSY4)
+            sbs.write_json_value_separator(); sbs.write_jsonBool(F("can_format"), true);
+#endif
+            sbs.write_json_object_end();
+        }
 #endif
         sbs.write_json_object_end();
     }

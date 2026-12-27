@@ -39,6 +39,110 @@ This file lists what has been done, one chapter per day, newest first.
 
 ---
 
+## 2026-12-28
+
+### Added
+
+- W5500 on Teensy 4.x: the QNEthernet W5500 driver is patched (`tools/pio_teensy.py`, as the TCP flow control patch):
+  - INT as in the ESP-IDF driver: the pin is set while running (`irq` of the item, else polled), the ISR does no
+    SPI and only says "received"; the chip is read only then, while frames are buffered, or every 100 ms. As
+    shipped, the ISR did SPI (so every pin interrupt was masked during each SPI transaction), a send waited for
+    that ISR inside a transaction (back to back frames would hang), SIMR was never set, and the "received" flag
+    was never read: INT gave no gain, only the risk.
+  - Every wait for the chip (send done, TX space, socket command) is bounded to 20 ms: a chip that stops
+    answering drops the frame and logs `W5500: ERROR: no answer` once, instead of hanging the firmware.
+  - Tested on HW (the user's W5500 on the 4.1), polled and with INT on pin 14: DHCP, ping (also 1400 bytes), HTTP
+    (50 requests in a row, 6 at once), WebSocket. With INT the ping time stays at 0-3 ms, so the chip is read on
+    the interrupt and not on the 100 ms fallback.
+
+## 2026-12-27
+
+### Added
+
+- mDNS services (DNS-SD): `_dalhal._tcp` port 80 with TXT `id` (device UID), `mcu`, `ver`, `env`, `ws` (WebSocket
+  path), for a server or HA extension that searches the DALHAL devices, and `_http._tcp` now with TXT `path=/`. New
+  field `services` (default true) in the `/sys/cfg.json` item Network: false = only `<hostname>.local`. ESP-IDF
+  (mdns component), Arduino ESP32 (ESPmDNS), Teensy (QNEthernet, 2 of its 3 service slots). Tested on the Teensy
+  4.1: both services answer with their TXT, with `"services": false` only the name answers.
+- Teensy 4.1 recovery (`targets/teensy-recovery`, see its README), like the ESP32 recovery updater:
+  - A permanent boot selector at 0x60000000 starts either the updater (0x60010000) or DALHAL (now linked at
+    0x60090000).
+  - A network update goes app → updater: DALHAL's `POST /update` answers 503 and restarts into the updater, the
+    updater writes the new firmware, and the board restarts as a trial.
+  - The new firmware confirms itself when its network is up. After 3 starts without a confirm, the updater takes
+    over.
+  - DALHAL can update the updater with `POST /update?target=recovery`.
+  - The boot state is a block in OCRAM: the SNVS LPGPR registers do not keep their writes on the 4.1.
+  - The `teensy41` env now writes `firmware_full.hex` (boot selector + updater + app) for USB uploads.
+  - `tools/teensy_http_upload.py` does the whole network update.
+  - This replaces the FlasherX-style OTA (RAM copy over the running firmware, no way back).
+  - Upload speed: 760 KB HEX in about 1.3 s, with the image area erased ahead and a 4 segment TCP window. The
+    Ethernet receive ring of QNEthernet has 5 frames; a larger window lost frames during flash writes, which took
+    8-24 s.
+  - Tested on HW:
+    - USB install
+    - app → updater → app with confirm
+    - rollback (TRIAL past the limit → FAILED → updater)
+    - `/boot`
+    - the updater written by DALHAL
+  - A board with the old layout needs one USB upload.
+- System Info tab and `system/info`:
+  - The Teensy now shows its app area, the layout and the recovery updater (version + build date, read from the
+    updater's flash area), and gets the "start the updater" button.
+  - A new panel "System time" shows local time, boot time and epoch, or "not set" before NTP.
+  - New command `system/runtime` returns only uptime, heap and time. Auto refresh reads only that, is off by
+    default, and reads everything again when the device restarted. ↻ refresh still reads everything.
+  - The updater got a version text (`TB_UPDATER_DESC`). An older updater shows as "installed".
+  - Tested on the Teensy 4.1 (both commands over the WebSocket). The tab itself is not tested in a browser.
+- SD card on the Teensy 4:
+  - The built-in slot of the 4.1 (SDIO 4-bit) is found at boot like the ESP32 SDMMC slot. A card on SPI can be set
+    with the `/sys/cfg.json` items `SPI` (SPI/SPI1/SPI2, pins checked against the bus) and `SD_SPI`.
+  - It is mounted as `/sd`: Files tab, `/fs?fs=sd`, and `StartTimes.log` at network up.
+  - The LittleFS shim (`ports/teensy/LittleFS`) is now a general `DalhalFS` over any Teensyduino FS, so the card
+    uses the same API.
+  - New `Drivers::SPI_Bus` for Teensy.
+  - The SD/SdFat libraries are linked to flash, not RAM1.
+  - Tested on the 4.1 without a card: "no card in the built-in slot", boot time unchanged. The user tested it with a
+    card (128 MB, mounted as "sdio 4-bit").
+- SD card while running (ESP32 ESP-IDF, Teensy 4; Arduino ESP32 only mount/unmount):
+  - New commands `system/sd/info`, `system/sd/mount`, `system/sd/unmount` and `system/sd/format/<id>`.
+  - The id is the manufacturer and serial number of the card's CID. The web UI asks for it first, shows it in the
+    confirmation and sends it with the format, so only the card that was seen is formatted.
+  - Teensy also formats a card that answers but has no filesystem. ESP-IDF formats only a mounted card
+    (`esp_vfs_fat_sdcard_format`).
+  - System Info tab: a new "SD card" panel with the state and the mount/unmount/format buttons; `system/info` has
+    an `sd` object.
+  - The `SD_SDMMC` / `SD_SPI` items show the current state.
+  - A no-name card can have an empty CID (the 128 MB test card: manufacturer 0, serial 0, id `00-00000000`). The
+    confirmation still works, but cannot tell two such cards apart.
+  - On HW: info, unmount and format work (the 128 MB card was formatted, a new filesystem was mounted at the next
+    boot).
+  - Fixes found on HW:
+    - After `SdFs::end()` the card still counted as present: an unmounted card now has no id and cannot be
+      formatted (as documented).
+    - The mount right after the format did a second card init, which this old card (SD v1, 2006, no-name) did not
+      take; the card then did not answer until a restart. `SD.format` already restarts the volume, so it is now
+      used as it is. The Teensy SdFat source notes the same kind of trouble with v1 cards on the 4.1.
+    - A failed mount logs the SdFat error code (which command failed).
+    - The mount/format answer is always sent: an error result dropped the text and left only "ExecutionFailed".
+  - Tested by the user after the fixes: format and the mount after it work from the System Info tab.
+- W5500 Ethernet on Teensy 4.x (for a Teensy 4.0, or a 4.1 without the PHY chip):
+  - Both QNEthernet drivers are in the firmware and one is chosen while running (`ports/teensy/QNEthernetDriver`,
+    an external driver of QNEthernet: the library drivers are compiled under their own namespaces and
+    `DalhalQnDriver.cpp` forwards the driver calls to the chosen one).
+  - Choice: with a `W5500` item in `/sys/cfg.json` the W5500 (`cs`, `rst`, SPI bus 0 only, as the QNEthernet
+    driver uses `SPI`); without it (also failsafe) the built-in Ethernet when its PHY answers, else a W5500 on CS 10.
+  - The boot log tells which one started (`Ethernet: started (built-in), DHCP`) or that none answers.
+  - A configured W5500 that does not answer on a 4.1 with the PHY: the built-in Ethernet starts instead (logged),
+    so a wrong W5500 item does not take the board off the network.
+  - lwIP checksums per netif (`LWIP_CHECKSUM_CTRL_PER_NETIF`): the built-in MAC inserts and checks them in
+    hardware (its TX descriptors always ask for it), the W5500 needs them from lwIP.
+  - Found on HW: with lwIP making the checksums the built-in MAC sent wrong frames and got no DHCP address. And the
+    QNEthernet objects were not rebuilt when the external driver header changed (the include dir was in CCFLAGS,
+    which SCons does not scan); it is now in CPPPATH.
+  - Tested on the 4.1 (built-in PHY): DHCP, HTTP, WebSocket, network update (1.7 s, no drops). Tested by the user
+    with a W5500 module on the 4.1 (SPI bus 0, CS 10, polled, the module fed from VIN through its own 1117): works. The recovery updater still has only the built-in Ethernet.
+
 ## 2026-12-26
 
 ### Added

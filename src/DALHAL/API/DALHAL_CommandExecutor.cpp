@@ -44,9 +44,8 @@
 #include <DALHAL/Devices/_Registry/DALHAL_DevicesRegistry.h>
 #include <DALHAL/Devices/System/DALHAL_SystemConfig.h> // DALHAL_SYSTEM_CONFIG
 #include <DALHAL/Devices/System/_Registry/DALHAL_SystemRegistry.h> // SystemRegistry (/sys/cfg.json)
-#if defined(DALHAL_PLATFORM_ESP32)
-#include <System/RecoveryUpdater.h> // system/update
-#endif
+#include <System/RecoveryUpdater.h> // system/update (DALHAL_RECOVERY_UPDATER)
+#include <DALHAL/Drivers/SD/DALHAL_SD_Card.h> // system/sd (DALHAL_SD_CARD)
 #if !defined(DALHAL_MINIMAL)
 #include <DALHAL/ScriptEngine/DALHAL_SCRIPT_ENGINE.h>
 #endif
@@ -273,6 +272,13 @@ namespace DALHAL {
     
 
     HALOperationResult Exec_System_Info(ZeroCopyString& zcStr, CommandCallback cb);
+    HALOperationResult Exec_System_Runtime(ZeroCopyString& zcStr, CommandCallback cb);
+#if defined(DALHAL_SD_CARD)
+    HALOperationResult Exec_System_Sd_Info(ZeroCopyString& zcStr, CommandCallback cb);
+    HALOperationResult Exec_System_Sd_Mount(ZeroCopyString& zcStr, CommandCallback cb);
+    HALOperationResult Exec_System_Sd_Unmount(ZeroCopyString& zcStr, CommandCallback cb);
+    HALOperationResult Exec_System_Sd_Format(ZeroCopyString& zcStr, CommandCallback cb);
+#endif
     HALOperationResult Exec_System_Heap(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_System_Reset_Restart(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_System_HeartbeatLed(ZeroCopyString& zcStr, CommandCallback cb);
@@ -312,7 +318,7 @@ namespace DALHAL {
     HALOperationResult Exec_Hal_PrintSysJsonSchemas(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_System_SysCfg(ZeroCopyString& zcStr, CommandCallback cb);
 #endif
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_RECOVERY_UPDATER)
     HALOperationResult Exec_System_Update(ZeroCopyString& zcStr, CommandCallback cb);
 #endif
 
@@ -383,9 +389,18 @@ namespace DALHAL {
         DALHAL_CMD_EXEC_ENTRY("set_json", Exec_WiFi_Set_Json, "Set current WiFi settings from the given json encoded string"),
     };
 #endif
+#if defined(DALHAL_SD_CARD)
+    static constexpr CommandNode SystemSdItems[] = {
+        DALHAL_CMD_EXEC_ENTRY_WFLAG("info", Exec_System_Sd_Info, CommandNode::Flags::AUTOGEN_BUTTON, "the SD card: mounted, bus, id (system/sd/format needs it), size and used in kB"),
+        DALHAL_CMD_EXEC_ENTRY_WFLAG("mount", Exec_System_Sd_Mount, CommandNode::Flags::AUTOGEN_BUTTON, "mount the SD card at /sd again (the settings of the boot: /sys/cfg.json or the autodetect)"),
+        DALHAL_CMD_EXEC_ENTRY_WFLAG("unmount", Exec_System_Sd_Unmount, (CommandNode::Flags::AUTOGEN_BUTTON | CommandNode::Flags::DANGER), "unmount the SD card, it can be taken out"),
+        DALHAL_CMD_EXEC_ENTRY_WFLAG("format", Exec_System_Sd_Format, CommandNode::Flags::DANGER, "system/sd/format/<id>: format the SD card, everything on it is lost; <id> is the id of system/sd/info (only the card that was seen is formatted). ESP-IDF and Teensy"),
+    };
+#endif
     static constexpr CommandNode SystemItems[] = {
         
         DALHAL_CMD_EXEC_ENTRY("info", Exec_System_Info, "System info"),
+        DALHAL_CMD_EXEC_ENTRY("runtime", Exec_System_Runtime, "only what changes while running: uptime, heap, system time (the auto refresh of the System Info tab)"),
 #if !defined(DALHAL_PLATFORM_PC)
         DALHAL_CMD_EXEC_ENTRY_WFLAG("heap", Exec_System_Heap, CommandNode::Flags::AUTOGEN_BUTTON, "Print heap info"),
         DALHAL_CMD_EXEC_ENTRY_WFLAG("reset", Exec_System_Reset_Restart, (CommandNode::Flags::AUTOGEN_BUTTON | CommandNode::Flags::DANGER), "Reset the system"),
@@ -393,11 +408,14 @@ namespace DALHAL {
 #endif
         DALHAL_CMD_EXEC_ENTRY("HeartbeatLed", Exec_System_HeartbeatLed, "HeartBeatLed set timings"),
         DALHAL_CMD_EXEC_ENTRY("ver", Exec_System_Build_Ver_Print, "Print current build version"),
+#if defined(DALHAL_SD_CARD)
+        DALHAL_CMD_GROUP_ENTRY("sd", SystemSdItems, "the SD card (/sd): info, mount, unmount, format"),
+#endif
 #if defined(DALHAL_SYSTEM_CONFIG)
         DALHAL_CMD_EXEC_ENTRY_WFLAG("syscfg", Exec_System_SysCfg, CommandNode::Flags::AUTOGEN_BUTTON, "the items of /sys/cfg.json and their state"),
 #endif
-#if defined(DALHAL_PLATFORM_ESP32)
-        DALHAL_CMD_EXEC_ENTRY_WFLAG("update", Exec_System_Update, (CommandNode::Flags::DANGER), "restart into the recovery updater (http://<ip>/ or espota), it boots the app again after 10 min without an update"),
+#if defined(DALHAL_RECOVERY_UPDATER)
+        DALHAL_CMD_EXEC_ENTRY_WFLAG("update", Exec_System_Update, (CommandNode::Flags::DANGER), "restart into the recovery updater (http://<ip>/, espota on ESP32), it boots the app again after 10 min without an update"),
 #endif
     };
 
@@ -673,6 +691,68 @@ namespace DALHAL {
         Info::getInfo(bs.writer());
         return HALOperationResult::Success;
     }
+    HALOperationResult Exec_System_Runtime(ZeroCopyString& zcStr, CommandCallback cb) {
+        BlockStreamer bs(cb, "runtime", BlockStreamer::DataType::Json);
+        Info::getRuntime(bs.writer());
+        return HALOperationResult::Success;
+    }
+#if defined(DALHAL_SD_CARD)
+    /** the state of the card as the members of an object (after its first member) */
+    static void WriteSdState(StringBuilderStreamer& sbs) {
+        const char* bus = Drivers::SD_Card::BusName();
+        char id[16];
+        const bool hasId = Drivers::SD_Card::CardId(id);
+        sbs.write_json_value_separator(); sbs.write_jsonBool(F("mounted"), bus[0] != '\0');
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("bus"), bus);
+        if (hasId) { sbs.write_json_value_separator(); sbs.write_jsonString(F("id"), id); }
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("total_kb"), (uint32_t)(Drivers::SD_Card::TotalBytes() / 1024));
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("used_kb"), (uint32_t)(Drivers::SD_Card::UsedBytes() / 1024));
+    }
+    HALOperationResult Exec_System_Sd_Info(ZeroCopyString& zcStr, CommandCallback cb) {
+        BlockStreamer bs(cb, "sd", BlockStreamer::DataType::Json);
+        StringBuilderStreamer& sbs = bs.writer();
+        sbs.write_json_object_begin();
+        sbs.write_jsonBool(F("sd"), true);
+        WriteSdState(sbs);
+        sbs.write_json_object_end();
+        return HALOperationResult::Success;
+    }
+    HALOperationResult Exec_System_Sd_Mount(ZeroCopyString& zcStr, CommandCallback cb) {
+        BlockStreamer bs(cb, "sd", BlockStreamer::DataType::Json);
+        StringBuilderStreamer& sbs = bs.writer();
+        sbs.write_json_object_begin();
+        const bool ok = Drivers::SD_Card::Mount();
+        char id[16];
+        if (ok) sbs.write_jsonString(F("info"), F("mounted at /sd"));
+        else if (Drivers::SD_Card::CardId(id)) sbs.write_jsonString(F("error"), F("the card answers but has no usable filesystem: format it (system/sd/format/<id>)"));
+        else sbs.write_jsonString(F("error"), F("no card answers (none in the slot, or it needs a power cycle: take it out and in)"));
+        WriteSdState(sbs);
+        sbs.write_json_object_end();
+        return HALOperationResult::Success; // the command ran, the answer says if the card is mounted (an error result would drop it)
+    }
+    HALOperationResult Exec_System_Sd_Unmount(ZeroCopyString& zcStr, CommandCallback cb) {
+        BlockStreamer bs(cb, "sd", BlockStreamer::DataType::Json);
+        StringBuilderStreamer& sbs = bs.writer();
+        sbs.write_json_object_begin();
+        Drivers::SD_Card::Unmount();
+        sbs.write_jsonString(F("info"), F("unmounted, the card can be taken out"));
+        WriteSdState(sbs);
+        sbs.write_json_object_end();
+        return HALOperationResult::Success;
+    }
+    HALOperationResult Exec_System_Sd_Format(ZeroCopyString& zcStr, CommandCallback cb) {
+        std::string id = zcStr.SplitOffHead('/').ToString();
+        BlockStreamer bs(cb, "sd", BlockStreamer::DataType::Json);
+        StringBuilderStreamer& sbs = bs.writer();
+        sbs.write_json_object_begin();
+        const char* err = id.empty() ? "system/sd/format/<id>: the id of system/sd/info is needed" : Drivers::SD_Card::Format(id.c_str());
+        if (err == nullptr) sbs.write_jsonString(F("info"), F("formatted and mounted at /sd"));
+        else sbs.write_jsonString(F("error"), err);
+        WriteSdState(sbs);
+        sbs.write_json_object_end();
+        return HALOperationResult::Success; // the answer says if it was formatted (an error result would drop it)
+    }
+#endif
 #if !defined(DALHAL_PLATFORM_PC)
     HALOperationResult Exec_System_Heap(ZeroCopyString& zcStr, CommandCallback cb) {
         BlockStreamer bs(cb, "heap", BlockStreamer::DataType::Json);
@@ -692,13 +772,13 @@ namespace DALHAL {
         Platform::Restart();
     }
 #endif
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_RECOVERY_UPDATER)
     HALOperationResult Exec_System_Update(ZeroCopyString& zcStr, CommandCallback cb) {
         BlockStreamer bs(cb, "update", BlockStreamer::DataType::Json);
         StringBuilderStreamer& sbs = bs.writer();
         sbs.write_json_object_begin();
         if (!RecoveryUpdater::Request()) {
-            sbs.write_jsonString(F("error"), F("no recovery updater on this device (old partition layout, see targets/recovery)"));
+            sbs.write_jsonString(F("error"), F("no recovery updater on this device (ESP32: old partition layout, see targets/recovery; Teensy: targets/teensy-recovery)"));
             sbs.write_json_object_end();
             return HALOperationResult::ExecutionFailed;
         }

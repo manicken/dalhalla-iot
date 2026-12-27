@@ -45,12 +45,12 @@
 
 namespace DALHAL {
     class StringBuilderStreamer;
-#if defined(DALHAL_PLATFORM_ESP32)
     class Device;
+    /** the SPI item with this uid (created before its users), nullptr when there is none (ESP-IDF, Teensy) */
+    Device* FindSystemSpiBus(const char* uid);
+#if defined(DALHAL_PLATFORM_ESP32)
     class Sys_I2C;
 
-    /** the SPI item with this uid (created before its users), nullptr when there is none; ESP-IDF only */
-    Device* FindSystemSpiBus(const char* uid);
     /** the I2C item with this uid, nullptr when there is none (used by I2C nodes of /hal/cfg.json, "sys") */
     Sys_I2C* FindSystemI2CBus(const char* uid);
 #endif

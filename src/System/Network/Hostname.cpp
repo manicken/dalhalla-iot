@@ -21,7 +21,7 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-// the host name of all links (DHCP/DNS) and of mDNS, and whether mDNS runs (Network.h); set by the /sys/cfg.json
+// the host name of all links (DHCP/DNS) and of mDNS, and whether mDNS and its services run (Network.h); set by the /sys/cfg.json
 // item Network before Network::Begin, else the default dalhal-<last 6 hex digits of the MAC>
 
 #include "Network.h"
@@ -34,6 +34,7 @@ namespace Network {
 
     static char hostname[DALHAL_NET_HOSTNAME_MAX + 1] = "";
     static bool mdnsEnabled = true;
+    static bool mdnsServices = true;
 
     bool ValidHostname(const char* name) {
         if (name == nullptr) return false;
@@ -64,5 +65,7 @@ namespace Network {
 
     void SetMdns(bool enabled) { mdnsEnabled = enabled; }
     bool MdnsEnabled() { return mdnsEnabled; }
+    void SetMdnsServices(bool enabled) { mdnsServices = enabled; }
+    bool MdnsServicesEnabled() { return mdnsServices; }
 
 }

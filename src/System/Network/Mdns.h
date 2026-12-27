@@ -21,8 +21,9 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-// mDNS: <hostname>.local and the web server as _http._tcp (port 80); started when the network is up the first
-// time (Network.cpp), when the /sys/cfg.json item Network did not turn it off. ESP32 (ESP-IDF mdns component,
+// mDNS: <hostname>.local and the services _dalhal._tcp (TXT id/mcu/ver/env/ws) and _http._tcp (port 80, the web
+// UI); started when the network is up the first time (Network.cpp), when the /sys/cfg.json item Network did not
+// turn it off ("mdns": false, or "services": false for only the name). ESP32 (ESP-IDF mdns component,
 // Arduino ESPmDNS) and Teensy 4 (QNEthernet MDNS); nothing on the other platforms
 
 #pragma once

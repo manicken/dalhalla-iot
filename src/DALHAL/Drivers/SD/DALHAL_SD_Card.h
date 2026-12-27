@@ -36,7 +36,9 @@
        4-bit transfer).
     2. SPI, only when a CS pin is set (DALHAL_SD_SPI_CS).
   - Sdmmc: the slot is known, no pull-up probe.
-  - Spi: on an SPI bus (Drivers::SPI_Bus on ESP-IDF, shared with e.g. the W5500), own CS.
+  - Spi: on an SPI bus (Drivers::SPI_Bus on ESP-IDF and Teensy, shared with e.g. the W5500), own CS.
+  Teensy 4 (DALHAL_SD_Card_Teensy.cpp, the SD library of Teensyduino): Sdmmc = the built-in slot of the 4.1 (SDIO
+  4-bit, Auto tries it first), Spi as above on SPI/SPI1/SPI2; the default SPI pins are those of SPI (13/12/11).
 
   Board settings (build flags), all optional:
     DALHAL_SD_DISABLE             no detection at all
@@ -44,7 +46,7 @@
                                   (keeps the strapping pin GPIO12 free at reset), locked with the card
     DALHAL_SD_SDMMC_MAX_WIDTH     4 (default) or 1: only 1-bit, GPIO 4, 12, 13 are never touched
     DALHAL_SD_SPI_CS              enables the SPI probe with this chip select
-    DALHAL_SD_SPI_SCK/_MISO/_MOSI default ESP32 VSPI 18/19/23, ESP32-C3/C6 FSPI 6/2/7
+    DALHAL_SD_SPI_SCK/_MISO/_MOSI default ESP32 VSPI 18/19/23, ESP32-C3/C6 FSPI 6/2/7, Teensy SPI 13/12/11
     DALHAL_SD_SPI_KHZ             default 20000
 */
 
@@ -52,7 +54,11 @@
 
 #include <System/Platform/Platform.h>
 
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_TEENSY4)
+#define DALHAL_SD_CARD
+#endif
+
+#if defined(DALHAL_SD_CARD)
 
 #include <cstdint>
 #include <Support/FS_Json.h> // FsType
@@ -83,18 +89,44 @@ namespace Drivers {
         FS_Json::FsType* Fs();
         uint64_t TotalBytes();
         uint64_t UsedBytes();
-        /** "sdmmc 4-bit", "sdmmc 1-bit", "spi", or "" when no card is mounted */
+        /** "sdmmc 4-bit", "sdmmc 1-bit", "sdio 4-bit" (Teensy 4.1), "spi", or "" when no card is mounted */
         const char* BusName();
+
+        // ---- while running (commands system/sd/..., the System Info tab) ----
+        /** mounts again with the configuration of the boot (DefaultConfig when Begin was never called); true when
+            mounted (also when it already was) */
+        bool Mount();
+        /** unmounts the card (it can be taken out); its pins stay locked for a later Mount */
+        void Unmount();
+        /** the id of the card: "<manufacturer>-<serial number>" of its CID register in hex, e.g. "03-5A1B2C3D";
+            false when no card answers or the backend cannot read it (Arduino ESP32). Format needs it: a caller
+            asks for it first and shows it, so a format reaches only the card that was seen */
+        bool CardId(char (&out)[16]);
+        /** formats the card (FAT32, exFAT above 32 GB on Teensy; everything on it is lost) when id is its CardId,
+            mounted afterwards; nullptr: done, else the reason. Teensy also formats a card without a usable
+            filesystem (it answered at the last mount), ESP-IDF only a mounted one */
+        const char* Format(const char* id);
 
         // the backend part (DALHAL_SD_Card_Arduino.cpp / _ESPIDF.cpp), used by Detect()
         namespace Backend {
             bool MountSdmmc(uint8_t width);
-            /** ESP-IDF: the bus is opened with Drivers::SPI_Bus (shared); Arduino: only with DALHAL_SD_SPI_CS (SD library) */
+            /** ESP-IDF, Teensy: the bus is opened with Drivers::SPI_Bus (shared); Arduino ESP32: only with
+                DALHAL_SD_SPI_CS (SD library) */
             bool MountSpi(uint8_t spiBus, int sck, int miso, int mosi, int cs, uint32_t khz);
             FS_Json::FsType* Fs();
             uint64_t TotalBytes();
             uint64_t UsedBytes();
             void PrintInfo();
+            void Unmount();
+            /** a card answered at the last mount attempt, also when it has no usable filesystem (Teensy; the
+                other backends: false) */
+            bool CardAnswers();
+            /** the CID of the card that answered last (mounted, or without a filesystem on Teensy) */
+            bool ReadCid(uint8_t& manufacturer, uint32_t& serial);
+            /** formats the card that answered last; true: formatted, and Fs() is the new filesystem when the backend
+                mounted it itself (Teensy: SD.format restarts the volume; a second card init right after it fails
+                on old SD v1 cards) */
+            bool Format();
         }
     }
 }

@@ -39,6 +39,109 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-28
+
+### Tillagt
+
+- W5500 på Teensy 4.x: QNEthernets W5500-drivrutin patchas (`tools/pio_teensy.py`, som patchen för TCP-flödeskontroll):
+  - INT som i ESP-IDF-drivrutinen: pinnen sätts när programmet kör (`irq` i posten, annars pollad),
+    avbrottsrutinen gör ingen SPI och säger bara "mottaget"; chipet läses bara då, medan ramar ligger i bufferten,
+    eller var 100:e ms. Som levererad gjorde avbrottsrutinen SPI (så alla pinnavbrott maskerades under varje
+    SPI-transaktion), en sändning väntade på avbrottet inne i en transaktion (tätt efterföljande ramar kunde låsa
+    sig), SIMR sattes aldrig och flaggan "mottaget" lästes aldrig: INT gav ingen vinst, bara risken.
+  - Varje väntan på chipet (sändning klar, TX-utrymme, socketkommando) är begränsad till 20 ms: ett chip som slutar
+    svara kastar ramen och loggar `W5500: ERROR: no answer` en gång, i stället för att låsa firmware.
+  - Testat på HW (användarens W5500 på 4.1), pollad och med INT på pinne 14: DHCP, ping (även 1400 byte), HTTP
+    (50 förfrågningar i rad, 6 samtidigt), WebSocket. Med INT ligger pingtiden på 0-3 ms, så chipet läses på
+    avbrottet och inte på reservläsningen var 100:e ms.
+
+## 2026-12-27
+
+### Tillagt
+
+- mDNS-tjänster (DNS-SD): `_dalhal._tcp` port 80 med TXT `id` (enhetens UID), `mcu`, `ver`, `env`, `ws`
+  (WebSocket-sökväg), för en server eller HA-extension som söker DALHAL-enheter, och `_http._tcp` nu med TXT `path=/`.
+  Nytt fält `services` (standard true) i `/sys/cfg.json`-posten Network: false = bara `<hostname>.local`. ESP-IDF
+  (mdns-komponenten), Arduino ESP32 (ESPmDNS), Teensy (QNEthernet, 2 av dess 3 tjänsteplatser). Testat på Teensy
+  4.1: båda tjänsterna svarar med sina TXT, med `"services": false` svarar bara namnet.
+- Teensy 4.1-recovery (`targets/teensy-recovery`, se dess README), som ESP32:s recovery-updater:
+  - En permanent boot-väljare på 0x60000000 startar antingen updatern (0x60010000) eller DALHAL (nu länkad på
+    0x60090000).
+  - En nätverksuppdatering går app → updater: DALHAL:s `POST /update` svarar 503 och startar om i updatern,
+    updatern skriver den nya firmwaren, och kortet startar om som ett försök.
+  - Den nya firmwaren bekräftar sig när nätverket är uppe. Efter 3 starter utan bekräftelse tar updatern över.
+  - DALHAL kan uppdatera updatern med `POST /update?target=recovery`.
+  - Boot-tillståndet ligger i ett block i OCRAM: SNVS LPGPR-registren behåller inte sina skrivningar på 4.1.
+  - `teensy41`-env skriver nu `firmware_full.hex` (boot-väljare + updater + app) för USB-uppladdning.
+  - `tools/teensy_http_upload.py` gör hela nätverksuppdateringen.
+  - Detta ersätter den FlasherX-liknande OTA:n (RAM-kopiering över den körande firmwaren, ingen väg tillbaka).
+  - Uppladdningshastighet: 760 KB HEX på ca 1,3 s, med image-området raderat i förväg och ett TCP-fönster på
+    4 segment. QNEthernets mottagningsring har 5 ramar; ett större fönster tappade ramar under flashskrivning,
+    vilket tog 8-24 s.
+  - Testat på HW:
+    - USB-installation
+    - app → updater → app med bekräftelse
+    - rollback (TRIAL över gränsen → FAILED → updater)
+    - `/boot`
+    - updatern skriven av DALHAL
+  - Ett kort med den gamla layouten behöver en USB-uppladdning en gång.
+- System Info-fliken och `system/info`:
+  - Teensy visar nu sitt app-område, layouten och recovery-updatern (version + byggdatum, läst ur updaterns
+    flashområde), och får knappen "start the updater".
+  - En ny panel "System time" visar lokal tid, starttid och epoch, eller "not set" före NTP.
+  - Nytt kommando `system/runtime` returnerar bara uptime, heap och tid. Auto refresh läser bara det, är avstängd
+    som standard, och läser allt igen när enheten har startat om. ↻ refresh läser fortfarande allt.
+  - Updatern fick en versionstext (`TB_UPDATER_DESC`). En äldre updater visas som "installed".
+  - Testat på Teensy 4.1 (båda kommandona via WebSocket). Själva fliken är inte testad i en webbläsare.
+- SD-kort på Teensy 4:
+  - Det inbyggda facket på 4.1 (SDIO 4-bit) hittas vid uppstart som ESP32:s SDMMC-fack. Ett kort på SPI kan anges
+    med `/sys/cfg.json`-posterna `SPI` (SPI/SPI1/SPI2, pinnarna kontrolleras mot bussen) och `SD_SPI`.
+  - Det monteras som `/sd`: Files-fliken, `/fs?fs=sd`, och `StartTimes.log` när nätverket kommer upp.
+  - LittleFS-shimmen (`ports/teensy/LittleFS`) är nu en generell `DalhalFS` över vilken Teensyduino-FS som helst,
+    så kortet använder samma API.
+  - Ny `Drivers::SPI_Bus` för Teensy.
+  - SD/SdFat-biblioteken länkas till flash, inte RAM1.
+  - Testat på 4.1 utan kort: "no card in the built-in slot", oförändrad uppstartstid. Användaren testade med kort
+    (128 MB, monterat som "sdio 4-bit").
+- SD-kort under drift (ESP32 ESP-IDF, Teensy 4; Arduino ESP32 bara mount/unmount):
+  - Nya kommandon `system/sd/info`, `system/sd/mount`, `system/sd/unmount` och `system/sd/format/<id>`.
+  - Id:t är tillverkare och serienummer ur kortets CID. Webbgränssnittet hämtar det först, visar det i
+    bekräftelsen och skickar med det vid formatering, så att bara det kort som visades formateras.
+  - Teensy formaterar även ett kort som svarar men saknar filsystem. ESP-IDF formaterar bara ett monterat kort
+    (`esp_vfs_fat_sdcard_format`).
+  - System Info-fliken: en ny panel "SD card" med status och knapparna mount/unmount/format; `system/info` har ett
+    `sd`-objekt.
+  - Posterna `SD_SDMMC` / `SD_SPI` visar aktuell status.
+  - Ett no-name-kort kan ha tom CID (testkortet på 128 MB: tillverkare 0, serienummer 0, id `00-00000000`).
+    Bekräftelsen fungerar ändå, men kan inte skilja två sådana kort åt.
+  - På HW: info, unmount och format fungerar (kortet på 128 MB formaterades, ett nytt filsystem monterades vid
+    nästa uppstart).
+  - Fel som hittades på HW:
+    - Efter `SdFs::end()` räknades kortet fortfarande som närvarande: ett avmonterat kort har nu inget id och kan
+      inte formateras (som dokumenterat).
+    - Mount direkt efter formateringen gjorde en andra kortinit, som det här gamla kortet (SD v1, 2006, no-name)
+      inte klarade; kortet svarade sedan inte förrän efter en omstart. `SD.format` startar redan om volymen, så den
+      används nu som den är. Teensys SdFat-källkod nämner samma sorts problem med v1-kort på 4.1.
+    - Ett misslyckat mount loggar SdFats felkod (vilket kommando som misslyckades).
+    - Svaret på mount/format skickas alltid: ett felresultat slängde texten och lämnade bara "ExecutionFailed".
+  - Testat av användaren efter rättningarna: format och mount efteråt fungerar från System Info-fliken.
+- W5500-Ethernet på Teensy 4.x (för en Teensy 4.0, eller en 4.1 utan PHY-kretsen):
+  - Båda QNEthernet-drivrutinerna finns i firmware och en väljs när den körs (`ports/teensy/QNEthernetDriver`, en
+    extern drivrutin för QNEthernet: bibliotekets drivrutiner kompileras under egna namespaces och
+    `DalhalQnDriver.cpp` skickar drivrutinsanropen vidare till den valda).
+  - Val: med en `W5500`-post i `/sys/cfg.json` W5500 (`cs`, `rst`, bara SPI-buss 0, eftersom QNEthernet-drivrutinen
+    använder `SPI`); utan den (även failsafe) den inbyggda Ethernet när dess PHY svarar, annars en W5500 på CS 10.
+  - Uppstartsloggen säger vilken som startade (`Ethernet: started (built-in), DHCP`) eller att ingen svarar.
+  - En konfigurerad W5500 som inte svarar på en 4.1 med PHY: den inbyggda Ethernet startar i stället (loggas), så
+    en felaktig W5500-post tar inte kortet från nätet.
+  - lwIP-checksummor per netif (`LWIP_CHECKSUM_CTRL_PER_NETIF`): den inbyggda MAC:en lägger in och kontrollerar
+    dem i hårdvara (dess TX-descriptorer ber alltid om det), W5500 behöver dem från lwIP.
+  - Hittat på HW: när lwIP gjorde checksummorna skickade den inbyggda MAC:en felaktiga ramar och fick ingen
+    DHCP-adress. Och QNEthernet-objekten byggdes inte om när den externa drivrutinsheadern ändrades
+    (include-katalogen låg i CCFLAGS, som SCons inte söker igenom); den ligger nu i CPPPATH.
+  - Testat på 4.1 (inbyggd PHY): DHCP, HTTP, WebSocket, nätverksuppdatering (1,7 s, inga tapp). Testat av användaren
+    med en W5500-modul på 4.1 (SPI-buss 0, CS 10, pollad, modulen matad från VIN via sin egen 1117): fungerar. Recovery-updatern har fortfarande bara den inbyggda Ethernet.
+
 ## 2026-12-26
 
 ### Tillagt

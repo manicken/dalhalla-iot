@@ -110,6 +110,10 @@ Commands that work on a device take a path:
 | Command | |
 |---|---|
 | `system/info` | chip, flash, partitions, heap, uptime, build |
+| `system/sd/info` | the SD card: `mounted`, `bus`, `id` (manufacturer-serial of its CID, needed by format), `total_kb`, `used_kb` |
+| `system/sd/mount` / `system/sd/unmount` | mount the card at `/sd` again (the settings of the boot) / unmount it so it can be taken out |
+| `system/sd/format/<id>` | format the card (everything is lost) when `<id>` is its id from `system/sd/info`; ESP-IDF and Teensy (Teensy also a card without a filesystem) |
+| `system/runtime` | only what changes: uptime, heap, system time (local, boot, epoch); the auto refresh of the System Info tab |
 | `system/heap` | heap details |
 | `system/ver` | build version |
 | `system/syscfg` | items of `/sys/cfg.json` and their state |

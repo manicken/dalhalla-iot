@@ -23,7 +23,7 @@
 
 #include "DALHAL_Sys_SD_Base.h"
 
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_SD_CARD)
 
 #include <DALHAL/API/DALHAL_StringBuilderStreamer.h>
 
@@ -35,9 +35,11 @@ namespace DALHAL {
 
     void Sys_SD_Base::PrintTo(StringBuilderStreamer& sbs) {
         Device::PrintTo(sbs);
+        // the state now (system/sd/mount and unmount change it while running)
+        const bool isMounted = Drivers::SD_Card::BusName()[0] != '\0';
         sbs.write_json_value_separator(); sbs.write_jsonString(F("bus"), Drivers::SD_Card::BusName());
-        sbs.write_json_value_separator(); sbs.write_jsonString(F("state"), mounted ? F("mounted") : F("no card"));
-        if (mounted) {
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("state"), isMounted ? F("mounted") : (mounted ? F("unmounted") : F("no card")));
+        if (isMounted) {
             sbs.write_json_value_separator(); sbs.write_jsonNumber(F("totalMB"), (uint32_t)(Drivers::SD_Card::TotalBytes() / (1024 * 1024)));
             sbs.write_json_value_separator(); sbs.write_jsonNumber(F("usedMB"), (uint32_t)(Drivers::SD_Card::UsedBytes() / (1024 * 1024)));
         }

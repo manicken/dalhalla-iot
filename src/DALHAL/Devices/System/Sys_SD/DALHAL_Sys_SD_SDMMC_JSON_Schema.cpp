@@ -24,7 +24,7 @@
 #include "DALHAL_Sys_SD_SDMMC_JSON_Schema.h"
 #include "DALHAL_Sys_SD_SDMMC.h"
 
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(ARDUINO_TEENSY41)
 
 #include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h>
 #include <DALHAL/Core/Types/DALHAL_DeviceCreateContext.h>
@@ -41,6 +41,7 @@ namespace DALHAL {
 
         namespace Sys_SD_SDMMC {
 
+#if defined(DALHAL_PLATFORM_ESP32)
             constexpr SchemaUInt widthField = {"width", FieldPolicy::Optional, (uint32_t)1, (uint32_t)4, (uint32_t)4};
             constexpr SchemaHardwarePin pullupField = {"pullup", FieldPolicy::Optional, GPIO_manager::PinFunc::OUT}; // a GPIO that powers the pull-ups
 
@@ -49,6 +50,13 @@ namespace DALHAL {
                 &widthField, &pullupField,
                 nullptr,
             };
+#else
+            // Teensy 4.1: the built-in slot, its pins are not GPIOs of the board (nothing to set)
+            constexpr const SchemaTypeBase* fields[] = {
+                &CommonBase::disabled_type_uidreq_note_group,
+                nullptr,
+            };
+#endif
 
             constexpr JsonObjectSchema Root = {"SD_SDMMC", fields, nullptr, nullptr, EmptyPolicy::Warn, UnknownFieldPolicy::Warn};
 
@@ -57,9 +65,11 @@ namespace DALHAL {
                 out->uid = encodeUID(CommonBase::uidFieldRequired.ExtractFrom(j));
                 out->config = Drivers::SD_Card::DefaultConfig();
                 out->config.mode = Drivers::SD_Card::Config::Mode::Sdmmc;
+#if defined(DALHAL_PLATFORM_ESP32)
                 out->config.maxWidth = (uint8_t)widthField.ExtractFrom(j);
                 if (out->config.maxWidth != 1 && out->config.maxWidth != 4) { GlobalLogger.Error(F("sys cfg SD_SDMMC - width must be 1 or 4")); return; }
                 out->config.pullupPin = pullupField.ExtractFrom(j);
+#endif
                 out->configOk = true;
             }
 

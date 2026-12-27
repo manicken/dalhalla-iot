@@ -62,6 +62,7 @@ namespace Drivers {
 
             static SdVfs sdFs;
             static sdmmc_card_t* card = nullptr;
+            static int spiBusOpen = -1; // the SPI bus of a mounted SDSPI card (Close at Unmount)
 
             static esp_vfs_fat_sdmmc_mount_config_t MountConfig() {
                 esp_vfs_fat_sdmmc_mount_config_t cfg = {};
@@ -101,8 +102,10 @@ namespace Drivers {
                 const esp_vfs_fat_sdmmc_mount_config_t cfg = MountConfig();
                 if (esp_vfs_fat_sdspi_mount(MOUNT_POINT, &sdHost, &dev, &cfg, &card) != ESP_OK) {
                     card = nullptr;
+                    Drivers::SPI_Bus::Close(spiBus); // this Open (a shared bus stays open)
                     return false;
                 }
+                spiBusOpen = spiBus;
                 sdFs.SetMounted(true);
                 return true;
             }
@@ -113,6 +116,32 @@ namespace Drivers {
 
             void PrintInfo() {
                 if (card) sdmmc_card_print_info(stdout, card); // name, type, speed, size
+            }
+
+            void Unmount() {
+                if (card != nullptr) esp_vfs_fat_sdcard_unmount(MOUNT_POINT, card);
+                card = nullptr;
+                sdFs.SetMounted(false);
+                if (spiBusOpen >= 0) {
+                    Drivers::SPI_Bus::Close((uint8_t)spiBusOpen);
+                    spiBusOpen = -1;
+                }
+            }
+
+            bool CardAnswers() { return false; } // the mount frees a card it cannot mount
+
+            bool ReadCid(uint8_t& manufacturer, uint32_t& serial) {
+                if (card == nullptr) return false; // only a mounted card (the mount frees a card it cannot mount)
+                manufacturer = (uint8_t)card->cid.mfg_id;
+                serial = (uint32_t)card->cid.serial;
+                return true;
+            }
+
+            bool Format() {
+                if (card == nullptr) return false;
+                const esp_err_t err = esp_vfs_fat_sdcard_format(MOUNT_POINT, card); // FAT, mounted again afterwards
+                if (err != ESP_OK) printf("SD: format failed: %s\r\n", esp_err_to_name(err));
+                return err == ESP_OK;
             }
         }
     }

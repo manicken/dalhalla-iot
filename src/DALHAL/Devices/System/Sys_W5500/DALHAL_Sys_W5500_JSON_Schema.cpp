@@ -24,7 +24,7 @@
 #include "DALHAL_Sys_W5500_JSON_Schema.h"
 #include "DALHAL_Sys_W5500.h"
 
-#if defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF) && DALHAL_NET_W5500_SUPPORT
+#if defined(DALHAL_SYS_W5500)
 
 #include <string>
 #include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h>
@@ -67,7 +67,9 @@ namespace DALHAL {
 
             constexpr JsonObjectSchema Root = {"W5500", fields, nullptr, nullptr, EmptyPolicy::Warn, UnknownFieldPolicy::Warn};
 
+#if !defined(DALHAL_PLATFORM_TEENSY4)
             static std::string StringOrEmpty(const char* s) { return s ? std::string(s) : std::string(); }
+#endif
 
             void Extractors::Apply(const DALHAL::DeviceCreateContext& context, DALHAL::Sys_W5500* out) {
                 const JsonVariant& j = *context.jsonObjItem;
@@ -82,6 +84,19 @@ namespace DALHAL {
                 const DALHAL::Sys_SPI* spi = static_cast<const DALHAL::Sys_SPI*>(d);
                 if (!spi->open) { GlobalLogger.Error(F("sys cfg W5500 - its SPI bus is not open: "), bus); return; }
 
+#if defined(DALHAL_PLATFORM_TEENSY4)
+                // the QNEthernet W5500 driver uses SPI (bus 0) only, the SPI item opened it (pins) for it
+                if (spi->busIndex != 0) {
+                    GlobalLogger.Error(F("sys cfg W5500 - on Teensy only on SPI bus 0 (SPI): "), bus);
+                    return;
+                }
+                if (!j["mhz"].isNull() || ipField.ExtractFrom(j) != nullptr)
+                    GlobalLogger.Warn(F("sys cfg W5500 - mhz and the static fallback are not used on Teensy yet"));
+                out->config.cs = csField.ExtractFrom(j);
+                out->config.rst = rstField.ExtractFrom(j);
+                out->config.irq = irqField.ExtractFrom(j);
+                out->configOk = true;
+#else
                 Network::EthW5500Link::Config& c = out->config;
                 c.spiBus = spi->busIndex;
                 c.sck = spi->sck; c.miso = spi->miso; c.mosi = spi->mosi;
@@ -94,6 +109,7 @@ namespace DALHAL {
                 c.fallbackSubnet = StringOrEmpty(subnetField.ExtractFrom(j));
                 c.fallbackDns = StringOrEmpty(dnsField.ExtractFrom(j));
                 out->configOk = true;
+#endif
             }
 
         }

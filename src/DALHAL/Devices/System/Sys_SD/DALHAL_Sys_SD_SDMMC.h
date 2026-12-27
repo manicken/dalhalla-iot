@@ -21,13 +21,14 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-// /sys/cfg.json item SD_SDMMC: the SD card on the SDMMC port (ESP32 only, fixed pins), mounted at boot
+// /sys/cfg.json item SD_SDMMC: the SD card on the SDMMC port (ESP32: fixed pins; Teensy 4.1: the built-in slot,
+// SDIO 4-bit), mounted at boot
 
 #pragma once
 
 #include "DALHAL_Sys_SD_Base.h"
 
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(ARDUINO_TEENSY41)
 
 #include <DALHAL/Core/Types/DALHAL_Registry.h>
 

@@ -28,10 +28,11 @@
 
 #include <System/Platform/Platform.h>
 
-#if defined(DALHAL_PLATFORM_ESP32)
+#include <DALHAL/Drivers/SD/DALHAL_SD_Card.h> // DALHAL_SD_CARD
+
+#if defined(DALHAL_SD_CARD)
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>
-#include <DALHAL/Drivers/SD/DALHAL_SD_Card.h>
 
 namespace DALHAL {
 

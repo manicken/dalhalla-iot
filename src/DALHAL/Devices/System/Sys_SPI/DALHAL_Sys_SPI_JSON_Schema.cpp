@@ -24,7 +24,7 @@
 #include "DALHAL_Sys_SPI_JSON_Schema.h"
 #include "DALHAL_Sys_SPI.h"
 
-#if defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF)
+#if defined(DALHAL_SPI_BUS)
 
 #include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h>
 #include <DALHAL/Core/Types/DALHAL_DeviceCreateContext.h>
@@ -40,7 +40,11 @@ namespace DALHAL {
 
         namespace Sys_SPI {
 
+#if defined(DALHAL_PLATFORM_TEENSY4)
+            constexpr SchemaUInt busField = {"bus", FieldPolicy::Optional, (uint32_t)0, (uint32_t)2, (uint32_t)0}; // SPI, SPI1, SPI2
+#else
             constexpr SchemaUInt busField = {"bus", FieldPolicy::Optional, (uint32_t)0, (uint32_t)1, (uint32_t)0}; // Drivers::SPI_Bus index
+#endif
             constexpr SchemaHardwarePin sckField = {"sck", FieldPolicy::Required, GPIO_manager::PinFunc::OUT};
             constexpr SchemaHardwarePin misoField = {"miso", FieldPolicy::Required, GPIO_manager::PinFunc::IN};
             constexpr SchemaHardwarePin mosiField = {"mosi", FieldPolicy::Required, GPIO_manager::PinFunc::OUT};

@@ -221,7 +221,7 @@ void AsyncWebServerRequest::send(AsyncWebServerResponse* r) {
     delete r;
 }
 
-void AsyncWebServerRequest::send(DalhalLittleFS& fs, const String& path, const String& contentType, bool download) {
+void AsyncWebServerRequest::send(DalhalFS& fs, const String& path, const String& contentType, bool download) {
     File f = fs.open(path.c_str(), "r");
     if (!f || f.isDirectory()) { send(404, "text/plain", "404: Not Found"); return; }
     const char* type = contentType.length() ? contentType.c_str() : mime::getContentType(std::string(path.c_str()));

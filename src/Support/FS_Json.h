@@ -27,7 +27,7 @@
   gets the same answers from every firmware.
 
   A filesystem is selected by name (the ?fs= parameter): "littlefs" (internal flash, the default)
-  or "sd" (SD card, ESP32, only when a card was found at boot: DALHAL/Drivers/SD).
+  or "sd" (SD card, ESP32 and Teensy 4, only when a card was found at boot: DALHAL/Drivers/SD).
 */
 
 #pragma once
@@ -48,7 +48,7 @@
 namespace FS_Json {
 
 #if defined(DALHAL_PLATFORM_TEENSY4)
-    using FsType = DalhalLittleFS; // only LittleFS (no SD support yet)
+    using FsType = DalhalFS; // LittleFS and the SD card (ports/teensy/LittleFS)
 #elif defined(DALHAL_BACKEND_ARDUINO)
     using FsType = fs::FS;
 #else

@@ -45,6 +45,7 @@ namespace DALHAL {
 
     // the instance limits (maxCount, countGroup) are what the hardware/drivers have: the SPI buses of the chip
     // (Drivers::SPI_Bus), one SDMMC port and one mounted card (/sd) for both SD types, one W5500 link
+    // Teensy 4: SPI/SPI1/SPI2, the built-in SD slot of the 4.1 (SD_SDMMC) or a card on SPI
 #if defined(DALHAL_PLATFORM_ESP32)
 #if CONFIG_IDF_TARGET_ESP32
     constexpr uint8_t SPI_BUS_COUNT = 2; // VSPI, HSPI
@@ -75,6 +76,14 @@ namespace DALHAL {
         {"W5500", &Sys_W5500::RegistryDefine, 1},
 #endif
 #endif // DALHAL_PLATFORM_ESP32
+#if defined(DALHAL_PLATFORM_TEENSY4)
+        {"SPI", &Sys_SPI::RegistryDefine, 3}, // SPI, SPI1, SPI2
+#if defined(ARDUINO_TEENSY41)
+        {"SD_SDMMC", &Sys_SD_SDMMC::RegistryDefine, 1, "SD"}, // the built-in slot
+#endif
+        {"SD_SPI", &Sys_SD_SPI::RegistryDefine, 1, "SD"},
+        {"W5500", &Sys_W5500::RegistryDefine, 1}, // instead of the built-in Ethernet (Network::EthNativeLink)
+#endif // DALHAL_PLATFORM_TEENSY4
         Registry::TerminatorItem, // never empty (Arduino ESP32-C3 has none of the above), not counted
     };
 

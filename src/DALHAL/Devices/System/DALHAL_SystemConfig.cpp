@@ -37,8 +37,8 @@
 #include "_Registry/DALHAL_SystemRegistry.h"
 #if defined(DALHAL_PLATFORM_ESP32)
 #include "Sys_I2C/DALHAL_Sys_I2C.h"
-#include <DALHAL/Drivers/SD/DALHAL_SD_Card.h>
 #endif
+#include <DALHAL/Drivers/SD/DALHAL_SD_Card.h> // DALHAL_SD_CARD
 #include <DALHAL/Core/JsonConfig/DALHAL_JSON_Config_Strings.h>
 #include <DALHAL/Core/JsonConfig/Types/Structures/DALHAL_JSON_Schema_ArrayOfRegistryItems.h>
 #include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h>
@@ -53,7 +53,6 @@ namespace DALHAL {
     static Device** items = nullptr;
     static int itemCount = 0;
 
-#if defined(DALHAL_PLATFORM_ESP32)
     Device* FindSystemSpiBus(const char* uid) {
         if (uid == nullptr) return nullptr;
         const HAL_UID wanted = encodeUID(uid);
@@ -63,6 +62,7 @@ namespace DALHAL {
         return nullptr;
     }
 
+#if defined(DALHAL_PLATFORM_ESP32)
     Sys_I2C* FindSystemI2CBus(const char* uid) {
         if (uid == nullptr) return nullptr;
         const HAL_UID wanted = encodeUID(uid);
@@ -77,7 +77,7 @@ namespace DALHAL {
 
         /** without a usable /sys/cfg.json: the SD autodetect (the W5500 build flags are used by Network::Begin) */
         static void BoardDefaults() {
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_SD_CARD)
             Drivers::SD_Card::Detect();
 #endif
         }
@@ -155,7 +155,7 @@ namespace DALHAL {
                 Serial.print(F("sys cfg: " DALHAL_SYSTEM_CFG_PATH " loaded, items: ")); Serial.println(itemCount);
             }
             delete[] buffer;
-#if defined(DALHAL_PLATFORM_ESP32)
+#if defined(DALHAL_SD_CARD)
             if (!sdCreated) Drivers::SD_Card::Detect(); // not mentioned: the autodetect (skips pins the sys cfg uses)
 #else
             (void)sdCreated;

@@ -1,14 +1,33 @@
 // ── System Info tab: what runs on the device (system/info) ───────────────────────────────────────
-// Build (version, date/time of the build, env, git commit), chip, the partition the firmware runs from, runtime
-// (uptime, heap, reset reason) and LittleFS. Refreshed every 5 s while the tab is shown, so after an update the
-// new build date shows up by itself once the device is back. The browser remembers the last build it saw and
-// marks a new one ("new build").
+// Build (version, date/time of the build, env, git commit), chip, the partition the firmware runs from and the
+// recovery updater, runtime (uptime, heap, reset reason), system time and LittleFS. ↻ refresh reads everything
+// (system/info). Auto refresh (off by default) reads only what changes (system/runtime) every 5 s while the tab is
+// shown, and everything again when the uptime went back (the device restarted, e.g. after an update). The browser
+// remembers the last build it saw and marks a new one ("new build").
 
 (() => {
   const STORE_KEY = 'dalhal.sysinfo.lastBuild';
   const REFRESH_MS = 5000;
   let timer = null;
   let busy = false;
+  let info = null;          // the last system/info answer, runtime answers merged into it
+  const live = {};          // title -> table of the panels a runtime answer updates
+
+  /** [label, value] rows of the panels that change while running; take marks the keys as shown */
+  function runtimeRows(j, take) {
+    const rt = [];
+    if ('uptime_ms' in j) rt.push(['uptime', fmtUptime(take('uptime_ms'))]);
+    rt.push(['reset reason', take('reset_reason')]);
+    if ('heap' in j) rt.push(['free heap', fmtBytes(take('heap'))]);
+    if ('max_block' in j) rt.push(['largest block', fmtBytes(take('max_block'))]);
+    return rt;
+  }
+  function timeRows(j, take) {
+    const t = take('time');
+    if (!t) return null;
+    if (!t.valid) return [['local time', 'not set (waiting for NTP)']];
+    return [['local time', t.local], ['started', t.boot], ['epoch (UTC)', t.epoch]];
+  }
 
   const fmtBytes = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(2)} MB` : n >= 1024 ? `${(n / 1024).toFixed(1)} kB` : `${n} B`;
   const hex = (n) => '0x' + Number(n).toString(16).toUpperCase().padStart(6, '0');
@@ -56,20 +75,21 @@
     if (p) {
       fw.push(['partition', `${p.label} @ ${hex(p.offset)}`]);
       fw.push(['partition size', fmtBytes(p.size)]);
-      fw.push(['layout', p.recovery_layout ? 'recovery updater + one app' : 'two app partitions (ota_0/ota_1)']);
+      fw.push(['layout', p.layout || (p.recovery_layout ? 'recovery updater + one app' : 'two app partitions (ota_0/ota_1)')]);
     }
-    const rec = take('recovery'); // the recovery updater in factory
-    if (rec) fw.push(['recovery', `${rec.version} (built ${rec.date} ${rec.time}, ESP-IDF ${rec.idf})`]);
+    const rec = take('recovery'); // the recovery updater (ESP32: factory partition, Teensy: its flash area)
+    if (rec) {
+      if (rec.available === false) fw.push(['recovery', 'none (a USB upload of firmware_full.hex installs it)']);
+      else if (!rec.version) fw.push(['recovery', 'installed (an older updater without a version text)']);
+      else fw.push(['recovery', `${rec.version} (built ${rec.date} ${rec.time}${rec.idf ? `, ESP-IDF ${rec.idf}` : ''})`]);
+    }
     if ('sketch_size' in j) fw.push(['sketch', fmtBytes(take('sketch_size'))]);
     if ('free_sketch_space' in j) fw.push(['free sketch space', fmtBytes(take('free_sketch_space'))]);
     if (fw.length) out.push(['Firmware', fw]);
 
-    const rt = [];
-    if ('uptime_ms' in j) rt.push(['uptime', fmtUptime(take('uptime_ms'))]);
-    rt.push(['reset reason', take('reset_reason')]);
-    if ('heap' in j) rt.push(['free heap', fmtBytes(take('heap'))]);
-    if ('max_block' in j) rt.push(['largest block', fmtBytes(take('max_block'))]);
-    out.push(['Runtime', rt]);
+    out.push(['Runtime', runtimeRows(j, take)]);
+    const tr = timeRows(j, take);
+    if (tr) out.push(['System time', tr]);
 
     const fs = take('littlefs');
     if (fs) {
@@ -78,9 +98,32 @@
         : [['state', 'not mounted']]]);
     }
 
+    const sd = take('sd');
+    if (sd) {
+      out.push(['SD card', sd.mounted
+        ? [['bus', sd.bus], ['used', `${fmtBytes(sd.used_kb * 1024)} of ${fmtBytes(sd.total_kb * 1024)} (${Math.round(sd.used_kb * 100 / Math.max(1, sd.total_kb))} %)`]]
+        : [['state', 'not mounted (no card, or unmounted)']]]);
+    }
+
     const other = Object.keys(j).filter((k) => !used.has(k)).map((k) => [k, typeof j[k] === 'object' ? JSON.stringify(j[k]) : j[k]]);
     if (other.length) out.push(['Other', other]);
     return out;
+  }
+
+  function fillTable(table, rows) {
+    table.replaceChildren();
+    for (const [k, v] of rows) {
+      if (v === undefined || v === null || v === '') continue;
+      table.append(newEl('tr', {}, newEl('th', { text: k }), newEl('td', { text: String(v) })));
+    }
+  }
+
+  /** a runtime answer: only the Runtime and System time panels */
+  function renderRuntime(j) {
+    const take = (k) => j[k];
+    if (live['Runtime']) fillTable(live['Runtime'], runtimeRows(j, take));
+    const tr = timeRows(j, take);
+    if (live['System time'] && tr) fillTable(live['System time'], tr);
   }
 
   function render(j) {
@@ -98,20 +141,19 @@
       if (title === 'Build' && isNew) h.append(newEl('span', { cls: 'si-new', text: 'new build', title: `before: ${last}` }));
       panel.append(h);
       const table = newEl('table');
-      for (const [k, v] of rows) {
-        if (v === undefined || v === null || v === '') continue;
-        table.append(newEl('tr', {}, newEl('th', { text: k }), newEl('td', { text: String(v) })));
-      }
+      fillTable(table, rows);
+      live[title] = table;
       panel.append(table);
-      if (title === 'Firmware' && j.partition && j.partition.recovery_layout) panel.append(updaterButton());
+      if (title === 'Firmware' && j.partition && j.partition.recovery_layout && j.recovery && j.recovery.available !== false) panel.append(updaterButton());
       if (title === 'LittleFS' && j.framework === 'esp-idf') panel.append(fsActions(j)); // /fs?op=raw|format: ESP-IDF only
+      if (title === 'SD card') panel.append(sdActions(j.sd));
       body.append(panel);
     }
   }
 
   /** restarts the device into the recovery updater (system/update) */
   function updaterButton() {
-    const b = newEl('button', { cls: 'cmd-btn', text: '⬆ start the updater', title: 'restart into the recovery updater: upload a firmware at http://<device>/ or with espota (pio upload)' });
+    const b = newEl('button', { cls: 'cmd-btn', text: '⬆ start the updater', title: 'restart into the recovery updater: upload a firmware at http://<device>/, or with pio upload (espota on ESP32, tools/teensy_http_upload.py on Teensy)' });
     b.addEventListener('click', async () => {
       if (!confirm('Restart the device into the recovery updater?\n\nDALHAL stops until a firmware is uploaded, or for at most 10 minutes.')) return;
       const url = `http://${location.host}/`;
@@ -196,6 +238,51 @@
     return newEl('div', { cls: 'si-actions' }, backup, fmt);
   }
 
+  // ── SD card: system/sd/mount, unmount, format/<id> ──
+  // The format is confirmed with the id of the card (manufacturer + serial number of its CID), asked for first and
+  // sent with the command: the device formats only the card with that id, not one put in meanwhile.
+
+  async function sdCommand(cmd, timeoutMs) {
+    try {
+      const r = JSON.parse(await wsRequest(cmd, 'sd', timeoutMs || 15000));
+      note(r.error ? `${cmd}: ${r.error}` : `${cmd}: ${r.info || 'ok'}`);
+    } catch (e) {
+      note(`${cmd} failed: ${e.message}`);
+    }
+    refresh();
+  }
+
+  async function sdFormat() {
+    let card;
+    try {
+      card = JSON.parse(await wsRequest('system/sd/info', 'sd', 5000));
+    } catch (e) { note(`system/sd/info failed: ${e.message}`); return; }
+    if (!card.id) { note('format: no card answers (put one in and mount it)'); return; }
+    const size = card.total_kb ? ` (${fmtBytes(card.total_kb * 1024)})` : '';
+    if (!confirm(`Format the SD card ${card.id}${size}?\n\nEVERYTHING on the card is lost. FAT32, exFAT above 32 GB.`)) return;
+    note(`formatting the card ${card.id}...`);
+    await sdCommand(`system/sd/format/${card.id}`, 120000); // a large card takes a while
+  }
+
+  function sdActions(sd) {
+    const btns = [];
+    if (sd.mounted) {
+      const un = newEl('button', { cls: 'cmd-btn', text: '⏏ unmount', title: 'unmount the card (system/sd/unmount), it can be taken out' });
+      un.addEventListener('click', () => sdCommand('system/sd/unmount'));
+      btns.push(un);
+    } else {
+      const m = newEl('button', { cls: 'cmd-btn', text: '⤓ mount', title: 'mount the card at /sd (system/sd/mount), with the settings of the boot' });
+      m.addEventListener('click', () => sdCommand('system/sd/mount'));
+      btns.push(m);
+    }
+    if (sd.can_format) {
+      const f = newEl('button', { cls: 'cmd-btn', text: '⚠ format', title: 'format the card (system/sd/format/<id>): asks for its id first and shows it' });
+      f.addEventListener('click', sdFormat);
+      btns.push(f);
+    }
+    return newEl('div', { cls: 'si-actions' }, ...btns);
+  }
+
   function status(text, kind) {
     const s = el('si-status');
     s.textContent = text;
@@ -207,6 +294,7 @@
     busy = true;
     try {
       const j = JSON.parse(await wsRequest('system/info', 'info', 5000));
+      info = j;
       render(j);
       status(`updated ${new Date().toLocaleTimeString()}`);
     } catch (e) {
@@ -216,10 +304,30 @@
     }
   }
 
+  /** the auto refresh: system/runtime only, everything when the device restarted (uptime went back) */
+  async function refreshRuntime() {
+    if (!info) { refresh(); return; }
+    if (busy) return;
+    busy = true;
+    let restarted = false;
+    try {
+      const j = JSON.parse(await wsRequest('system/runtime', 'runtime', 5000));
+      restarted = typeof j.uptime_ms === 'number' && j.uptime_ms < (info.uptime_ms || 0);
+      Object.assign(info, j);
+      if (!restarted) renderRuntime(info);
+      status(`runtime updated ${new Date().toLocaleTimeString()}`);
+    } catch (e) {
+      status(`no answer (${e.message}), retrying`, 'err');
+    } finally {
+      busy = false;
+    }
+    if (restarted) refresh();
+  }
+
   /** runs while the tab is shown, stops by itself when another tab is chosen */
   function tick() {
     if (el('tab-info').hidden) { clearInterval(timer); timer = null; return; }
-    if (el('si-auto').checked) refresh();
+    if (el('si-auto').checked) refreshRuntime();
   }
 
   function onShow() {

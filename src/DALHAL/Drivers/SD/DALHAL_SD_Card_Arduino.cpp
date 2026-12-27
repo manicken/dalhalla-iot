@@ -103,6 +103,24 @@ namespace Drivers {
                 return 0;
             }
 
+            void Unmount() {
+#if SOC_SDMMC_HOST_SUPPORTED
+                if (mounted == &SD_MMC) SD_MMC.end();
+#endif
+#if defined(DALHAL_SD_SPI_CS)
+                if (mounted == &SD) {
+                    SD.end();
+                    if (spi) { spi->end(); delete spi; spi = nullptr; }
+                }
+#endif
+                mounted = nullptr;
+            }
+
+            // the Arduino core gives no CID and no format: system/sd/format is ESP-IDF and Teensy only
+            bool ReadCid(uint8_t&, uint32_t&) { return false; }
+            bool CardAnswers() { return false; }
+            bool Format() { return false; }
+
             void PrintInfo() {
                 Serial.print(F("SD: size ")); Serial.print((uint32_t)(TotalBytes() / (1024 * 1024))); Serial.print(F(" MB, used "));
                 Serial.print((uint32_t)(UsedBytes() / (1024 * 1024))); Serial.println(F(" MB"));

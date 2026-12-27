@@ -27,6 +27,11 @@
 #if defined(DALHAL_PLATFORM_TEENSY4)
 
 #include <QNEthernet.h>
+#include <DalhalQnDriver.h>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <DALHAL/Core/Manager/DALHAL_GPIO_Manager.h> // ReserveSystemPin
 
 using qindesign::network::Ethernet;
 
@@ -34,13 +39,47 @@ namespace Network {
 namespace EthNativeLink {
 
     static bool started = false;
+    static bool useW5500 = false;
+    static W5500Config w5500;
+
+    bool UseW5500(const W5500Config& config) {
+        if (useW5500 || started || config.cs < 0) return false;
+        static const char OWNER[] = "W5500";
+        DALHAL::GPIO_manager::ReserveSystemPin((uint8_t)config.cs, OWNER);
+        if (config.rst >= 0) DALHAL::GPIO_manager::ReserveSystemPin((uint8_t)config.rst, OWNER);
+        if (config.irq >= 0) DALHAL::GPIO_manager::ReserveSystemPin((uint8_t)config.irq, OWNER);
+        w5500 = config;
+        useW5500 = true;
+        return true;
+    }
+
+    const char* Hardware() { return DalhalQnDriver::Active(); }
 
     void Begin() {
         if (started) return;
+        if (useW5500) {
+            DalhalQnDriver::Select(DalhalQnDriver::Kind::W5500);
+            if (w5500.rst >= 0) { // the reset pulse (min 500 us), then the chip needs about 1 ms (PLL)
+                pinMode(w5500.rst, OUTPUT);
+                digitalWrite(w5500.rst, LOW);
+                delay(1);
+                digitalWrite(w5500.rst, HIGH);
+                delay(2);
+            }
+            Ethernet.init(w5500.cs);
+            DalhalQnDriver::SetW5500Irq(w5500.irq);
+        } // else Auto: the built-in one when its PHY answers, else a W5500 on CS 10 (the driver default)
         // the DHCP host name (router list, DNS of some routers), Network::Hostname (the default of QNEthernet is
         // "qnethernet-lwip" for every board)
         Ethernet.setHostname(Network::Hostname());
         started = Ethernet.begin(); // DHCP, returns at once
+        if (started && useW5500 && strcmp(DalhalQnDriver::Active(), "W5500") != 0)
+            printf("Ethernet: ERROR: the W5500 (CS %d) does not answer, started the %s Ethernet instead, DHCP\r\n",
+                   w5500.cs, DalhalQnDriver::Active());
+        else if (started && useW5500) printf("Ethernet: started (W5500, %s), DHCP\r\n", w5500.irq >= 0 ? "INT" : "polled");
+        else if (started) printf("Ethernet: started (%s), DHCP\r\n", DalhalQnDriver::Active());
+        else if (useW5500) printf("Ethernet: ERROR: the W5500 (CS %d) does not answer (errno %d)\r\n", w5500.cs, errno);
+        else printf("Ethernet: ERROR: no Ethernet hardware answers (built-in PHY, W5500 on CS 10) (errno %d)\r\n", errno);
     }
 
     void Loop() {

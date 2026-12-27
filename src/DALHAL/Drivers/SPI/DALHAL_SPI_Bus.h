@@ -25,15 +25,24 @@
   The general purpose SPI buses (ESP-IDF spi_master). A bus is opened once (DMA) and shared by every device
   added to it with its own CS (SD card, W5500, ...); the driver serialises their transactions.
   busIndex: ESP32 0 = VSPI (SPI3_HOST), 1 = HSPI (SPI2_HOST); ESP32-C3/C6 0 = FSPI (SPI2_HOST).
+  Teensy 4 (DALHAL_SPI_Bus_Teensy.cpp): 0 = SPI, 1 = SPI1, 2 = SPI2 of Teensyduino; the pins must be pins of that
+  bus (SPIClass::pinIsSCK/MISO/MOSI, the alternatives included), its users take Port() with their own CS.
 */
 
 #pragma once
 
 #include <System/Platform/Platform.h>
 
-#if defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF)
+#if (defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF)) || defined(DALHAL_PLATFORM_TEENSY4)
+#define DALHAL_SPI_BUS
+#endif
+
+#if defined(DALHAL_SPI_BUS)
 
 #include <cstdint>
+#if defined(DALHAL_PLATFORM_TEENSY4)
+class SPIClass;
+#endif
 
 namespace Drivers {
     namespace SPI_Bus {
@@ -49,6 +58,11 @@ namespace Drivers {
 
         /** gives back one Open; the bus is freed when the last user closes it (all its devices must be removed) */
         void Close(uint8_t busIndex);
+
+#if defined(DALHAL_PLATFORM_TEENSY4)
+        /** the SPIClass of an open bus (SPI, SPI1, SPI2), nullptr when it is not open */
+        SPIClass* Port(uint8_t busIndex);
+#endif
     }
 }
 

@@ -21,15 +21,22 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
-// /sys/cfg.json item W5500: configures the Ethernet link (Network::EthW5500Link) on a SPI item, Network::Begin
-// starts it
+// /sys/cfg.json item W5500: configures the Ethernet link on a SPI item, Network::Begin starts it.
+// ESP32 (ESP-IDF): Network::EthW5500Link. Teensy 4.x: Network::EthNativeLink with the W5500 instead of the
+// built-in Ethernet (SPI bus 0 only; mhz and the static fallback are not used there yet)
 
 #pragma once
 
 #include <System/Platform/Platform.h>
 #include <System/Network/Links/EthW5500Link.h> // DALHAL_NET_W5500_SUPPORT, the link config
+#include <System/Network/Links/EthNativeLink.h> // Teensy 4: the link config
 
-#if defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF) && DALHAL_NET_W5500_SUPPORT
+#if (defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF) && DALHAL_NET_W5500_SUPPORT) || \
+    defined(DALHAL_PLATFORM_TEENSY4)
+#define DALHAL_SYS_W5500 1
+#endif
+
+#if defined(DALHAL_SYS_W5500)
 
 #include <DALHAL/Core/Types/DALHAL_Device.h>
 #include <DALHAL/Core/Types/DALHAL_Registry.h>
@@ -51,7 +58,11 @@ namespace DALHAL {
         void PrintTo(StringBuilderStreamer& sbs) override;
 
     private:
+#if defined(DALHAL_PLATFORM_TEENSY4)
+        Network::EthNativeLink::W5500Config config;
+#else
         Network::EthW5500Link::Config config;
+#endif
         bool configOk = false;   // set by the extractors when the cfg is usable
         bool configured = false; // the link took the config
     };

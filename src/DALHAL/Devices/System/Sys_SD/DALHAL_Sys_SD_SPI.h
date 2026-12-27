@@ -27,7 +27,9 @@
 
 #include "DALHAL_Sys_SD_Base.h"
 
-#if defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF)
+#include <DALHAL/Drivers/SPI/DALHAL_SPI_Bus.h> // DALHAL_SPI_BUS
+
+#if defined(DALHAL_SPI_BUS)
 
 #include <DALHAL/Core/Types/DALHAL_Registry.h>
 
