@@ -37,12 +37,18 @@
 #include <Arduino.h>
 #include <malloc.h>
 #include <CrashReport.h>
+#include "tb_wdog.h" // targets/teensy-recovery/shared (include dir set by tools/pio_teensy.py)
 extern "C" { extern unsigned long _heap_end; extern char* __brkval; }
 #elif defined(DALHAL_PLATFORM_PC)
 #include <cstdlib>
 #endif
 
 namespace Platform {
+
+#if !defined(DALHAL_PLATFORM_TEENSY4)
+    void WatchdogStart(uint32_t) {}
+    void WatchdogFeed() {}
+#endif
 
     const char* BackendName() {
 #if defined(DALHAL_BACKEND_ARDUINO)
@@ -195,6 +201,9 @@ namespace Platform {
         while (true) {}
     }
 
+    void WatchdogStart(uint32_t seconds) { tb_wdog_start(seconds); }
+    void WatchdogFeed() { tb_wdog_feed(); }
+
     void Abort(const char* reason) {
         Serial.println(reason);
         Serial.flush();
@@ -233,10 +242,24 @@ namespace Platform {
         return (uint32_t)((char*)&_heap_end - __brkval); // at least this much in one piece
     }
 
+    /** true when the last reset came from a fault, evaluated once: the CrashReport (RAM) and SRC_GPR5 survive a
+        software restart, so they are consumed here (printed to Serial, which clears them). Else a /reset out of
+        failsafe mode would look like a new crash and start failsafe mode again */
+    static bool FaultReset() {
+        static int8_t fault = -1;
+        if (fault < 0) {
+            const uint32_t srsr = ResetStatus(); // before the CrashReport print clears SRC_SRSR
+            const bool report = CrashReport;      // a fault (the core keeps the info in RAM over the reboot)
+            fault = (report || ((srsr & SRC_SRSR_LOCKUP_SYSRESETREQ) && SRC_GPR5 == 0x0BAD00F1)) ? 1 : 0; // auto reboot after a fault
+            if (report) Serial.print(CrashReport); // prints and clears (also SRC_GPR5)
+            else if (fault) SRC_GPR5 = 0;
+        }
+        return fault == 1;
+    }
+
     bool ResetWasCrash(bool includeWatchdogs) {
-        if (CrashReport) return true; // a fault (the core keeps the info in RAM over the reboot)
+        if (FaultReset()) return true;
         const uint32_t srsr = ResetStatus();
-        if ((srsr & SRC_SRSR_LOCKUP_SYSRESETREQ) && SRC_GPR5 == 0x0BAD00F1) return true; // auto reboot after a fault
         if (includeWatchdogs && (srsr & (SRC_SRSR_WDOG_RST_B | SRC_SRSR_WDOG3_RST_B))) return true;
         return false;
     }
@@ -245,7 +268,8 @@ namespace Platform {
         const uint32_t srsr = ResetStatus();
         if (srsr & (SRC_SRSR_WDOG_RST_B | SRC_SRSR_WDOG3_RST_B)) return "watchdog";
         if (srsr & SRC_SRSR_TEMPSENSE_RST_B) return "temperature";
-        if (srsr & SRC_SRSR_LOCKUP_SYSRESETREQ) return SRC_GPR5 == 0x0BAD00F1 ? "panic" : "software";
+        if (FaultReset()) return "panic";
+        if (srsr & SRC_SRSR_LOCKUP_SYSRESETREQ) return "software";
         if (srsr & SRC_SRSR_JTAG_SW_RST) return "debugger";
         if (srsr & SRC_SRSR_IPP_RESET_B) return "power on";
         return "unknown";

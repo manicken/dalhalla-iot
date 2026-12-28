@@ -25,8 +25,10 @@
 #include "tr_recovery.h"
 #include "teensy_boot_layout.h"
 #include "tb_flashwriter.h"
+#include "tb_wdog.h"
 #include <Arduino.h>
 #include <QNEthernet.h>
+#include <DalhalQnDriver.h> // Active(): the Ethernet hardware
 #include <lwip/timeouts.h> // sys_check_timeouts
 #include <lwip/stats.h>    // LWIP_STATS=1 (platformio.ini): what TCP did during the upload
 #include <string.h>
@@ -72,6 +74,7 @@ namespace Http {
             r.contentLength = -1;
             uint32_t t0 = millis();
             while (c.connected() || c.available()) {
+                tb_wdog_feed();
                 const int ch = c.read();
                 if (ch < 0) {
                     if (millis() - t0 > HEADER_TIMEOUT_MS) return false;
@@ -112,8 +115,9 @@ namespace Http {
             char json[400];
             const int n = snprintf(json, sizeof(json),
                 "{\"recovery\":\"%s\",\"id\":\"%s\",\"recoveryVersion\":\"%s\",\"recoveryDate\":\"%s %s\",\"reason\":\"%s\","
-                "\"app\":\"%s\",\"hostname\":\"%s\",\"desc\":\"%s\"}",
+                "\"app\":\"%s\",\"hostname\":\"%s\",\"eth\":\"%s\",\"desc\":\"%s\"}",
                 TB_BOARD, DALHAL_RECOVERY_ID, TR_VERSION, __DATE__, __TIME__, Recovery::ReasonText(), appText(), Recovery::Hostname(),
+                DalhalQnDriver::Active(),
                 DALHAL_RECOVERY_DESC + sizeof(TB_UPDATER_DESC) - 1);
             send(c, "200 OK", "application/json", json, (size_t)n);
         }
@@ -143,6 +147,7 @@ async function boot(){const x=await fetch('/boot',{method:'POST'});r.textContent
 #if LWIP_STATS
             const uint32_t tcpRecv0 = lwip_stats.tcp.recv, tcpDrop0 = lwip_stats.tcp.drop, tcpXmit0 = lwip_stats.tcp.xmit;
             const uint32_t linkDrop0 = lwip_stats.link.drop, linkMemErr0 = lwip_stats.link.memerr;
+            const uint32_t tcpChk0 = lwip_stats.tcp.chkerr, ipChk0 = lwip_stats.ip.chkerr, linkErr0 = lwip_stats.link.err;
 #endif
             static uint8_t buf[16384]; // more than the receive buffer of a connection (TCP_WND): one read empties it
             uint32_t got = 0;
@@ -150,6 +155,7 @@ async function boot(){const x=await fetch('/boot',{method:'POST'});r.textContent
             // the next frames out of the receive ring after every read, lwIP's timers (delayed ACK) while nothing is
             // there. Pre-erase + 4 segment window (platformio.ini): no segment is lost, ~1.3 s for 760 KB HEX
             while (req.contentLength < 0 || got < (uint32_t)req.contentLength) {
+                tb_wdog_feed();
                 if (c.available() <= 0) {
                     Ethernet.loop();
                     sys_check_timeouts();
@@ -168,7 +174,7 @@ async function boot(){const x=await fetch('/boot',{method:'POST'});r.textContent
             }
             if (req.contentLength >= 0 && got < (uint32_t)req.contentLength) {
                 TbFlashWriter::Abort("upload cut off");
-                Serial.printf("[recovery] upload cut off after %u bytes\r\n", (unsigned)got);
+                Serial.printf("[recovery] upload cut off after %u bytes, connected %d, %u ms since data\r\n", (unsigned)got, (int)c.connected(), (unsigned)(millis() - last));
                 sendText(c, "400 Bad Request", "upload cut off, the app area is empty: send it again\n");
                 return;
             }
@@ -188,11 +194,13 @@ async function boot(){const x=await fetch('/boot',{method:'POST'});r.textContent
                      (unsigned)(fus / 1000000), (unsigned)(fus % 1000000 / 100000),
                      TbFlashWriter::SkippedBytes() ? " (the boot selector/updater part of the image skipped)" : "");
 #if LWIP_STATS
-            char stats[120];
-            snprintf(stats, sizeof(stats), "tcp segments in %u, dropped %u, out %u; link dropped %u, no memory %u\n",
+            char stats[200];
+            snprintf(stats, sizeof(stats), "tcp segments in %u, dropped %u (checksum %u, ip checksum %u), out %u; "
+                     "link dropped %u, no memory %u, errors %u\n",
                      (unsigned)(lwip_stats.tcp.recv - tcpRecv0), (unsigned)(lwip_stats.tcp.drop - tcpDrop0),
+                     (unsigned)(lwip_stats.tcp.chkerr - tcpChk0), (unsigned)(lwip_stats.ip.chkerr - ipChk0),
                      (unsigned)(lwip_stats.tcp.xmit - tcpXmit0), (unsigned)(lwip_stats.link.drop - linkDrop0),
-                     (unsigned)(lwip_stats.link.memerr - linkMemErr0));
+                     (unsigned)(lwip_stats.link.memerr - linkMemErr0), (unsigned)(lwip_stats.link.err - linkErr0));
             strncat(text, stats, sizeof(text) - strlen(text) - 1);
 #endif
             Serial.print(F("[recovery] ")); Serial.print(text);

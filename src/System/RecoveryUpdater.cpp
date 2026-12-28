@@ -102,15 +102,32 @@ namespace RecoveryUpdater {
 #include <Arduino.h>
 #include <string.h>
 #include "teensy_boot_layout.h" // targets/teensy-recovery/shared (include dir set by tools/pio_teensy.py)
+#include "tb_netcfg.h"
+#include <System/Network/Links/EthNativeLink.h> // the W5500 wiring
 
 namespace RecoveryUpdater {
 
     bool Available() { return tb_image_entry(TB_UPDATER_OFF, TB_UPDATER_SIZE) != 0; }
 
-    void SyncSettings() {} // the updater uses DHCP and the default name (nothing to copy)
+    void SyncSettings() {
+        if (!Available()) return;
+        // the updater uses DHCP and the default name, it needs only the Ethernet hardware (shared/tb_netcfg.h)
+        tb_netcfg_t c;
+        memset(&c, 0, sizeof(c));
+        c.kind = TB_NET_AUTO;
+        c.cs = c.rst = c.irq = c.sck = c.miso = c.mosi = -1;
+        const Network::EthNativeLink::W5500Config* w = Network::EthNativeLink::GetW5500Config();
+        if (w != nullptr) {
+            c.kind = TB_NET_W5500;
+            c.cs = (int8_t)w->cs; c.rst = (int8_t)w->rst; c.irq = (int8_t)w->irq;
+            c.sck = (int8_t)w->sck; c.miso = (int8_t)w->miso; c.mosi = (int8_t)w->mosi;
+        }
+        tb_netcfg_write(&c); // writes only a change
+    }
 
     bool Request() {
         if (!Available()) { Serial.println(F("recovery updater: none on this device")); return false; }
+        SyncSettings();
         tb_write(tb_make(TB_REQ, 0));
         Serial.println(F("recovery updater: requested, restart into it"));
         return true;

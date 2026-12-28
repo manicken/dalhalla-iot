@@ -27,7 +27,8 @@
   invitation) sets NVS "recovery"/"req" = 1, makes factory the boot partition and restarts; the updater receives
   the image and boots the new app. Without a factory partition (the old two app layout) nothing here is active.
   Teensy 4 (targets/teensy-recovery/README.md): the boot selector starts the updater when the state word
-  (a block in OCRAM) says REQ; a new firmware runs as a trial until ConfirmApp. SyncSettings does nothing there.
+  (a block in OCRAM) says REQ; a new firmware runs as a trial until ConfirmApp. SyncSettings copies the Ethernet hardware (W5500
+  wiring) into the EEPROM emulation (shared/tb_netcfg.h).
 */
 
 #pragma once
@@ -46,8 +47,9 @@ namespace RecoveryUpdater {
         image in the updater area) */
     bool Available();
 
-    /** at boot: copies what the updater needs into NVS "recovery" (W5500 wiring + static address); NVS does not
-        write a value that did not change, so this costs no flash wear */
+    /** at boot: copies what the updater needs into NVS "recovery" (W5500 wiring + static address; Teensy: the
+        Ethernet hardware + W5500 wiring into the EEPROM emulation); neither writes a value that did not change, so
+        this costs no flash wear */
     void SyncSettings();
 
     /** sets the request + factory as boot partition; the caller restarts. false (logged) when not available */

@@ -26,7 +26,11 @@
 
 #include <Arduino.h>
 #include <QNEthernet.h>
+#include <SPI.h>            // the W5500 (the library finder sees the SPI library here)
+#include <DalhalQnDriver.h> // ports/teensy/QNEthernetDriver: built-in Ethernet or W5500
 #include "teensy_boot_layout.h"
+#include "tb_wdog.h"
+#include "tb_netcfg.h"
 #include "tr_recovery.h"
 #include "tr_http.h"
 
@@ -43,6 +47,7 @@ namespace Recovery {
     static char hostname[24];
     static uint32_t lastActivityMs = 0;
     static uint32_t rebootAtMs = 0;
+    static bool ledFree = true; // false: pin 13 is the SCK of the W5500
 
     // back to the app when it asked for the updater and no upload came (a valid app, nothing to do here)
     constexpr uint32_t IDLE_BACK_TO_APP_MS = 10u * 60u * 1000u;
@@ -74,6 +79,35 @@ namespace Recovery {
         if (state == TB_REQ) tb_write(tb_make(TB_NONE, 0));
     }
 
+    /** the Ethernet hardware DALHAL copied (shared/tb_netcfg.h), as DALHAL's Network::EthNativeLink */
+    static void beginEthernet() {
+        tb_netcfg_t c;
+        const bool fromApp = tb_netcfg_read(&c);
+        if (c.kind == TB_NET_W5500) {
+            if (c.sck >= 0) SPI.setSCK(c.sck);
+            if (c.miso >= 0) SPI.setMISO(c.miso);
+            if (c.mosi >= 0) SPI.setMOSI(c.mosi);
+            DalhalQnDriver::Select(DalhalQnDriver::Kind::W5500);
+            // polled, also when DALHAL uses the INT pin: with INT the updater lost the first TCP window of an
+            // upload (2026-12-28, the cause not found; DALHAL's own receive with INT works), polled is ~2.8 s
+            DalhalQnDriver::SetW5500Irq(-1);
+            if (c.rst >= 0) {
+                pinMode(c.rst, OUTPUT);
+                digitalWrite(c.rst, LOW);
+                delay(1);
+                digitalWrite(c.rst, HIGH);
+                delay(2);
+            }
+            Ethernet.init(c.cs);
+        } // else automatic: the built-in one when its PHY answers, else a W5500 on CS 10
+        const bool started = Ethernet.begin(); // DHCP
+        const bool isW5500 = strcmp(DalhalQnDriver::Active(), "W5500") == 0;
+        if (isW5500 && (c.sck < 0 ? 13 : c.sck) == LED_BUILTIN) ledFree = false;
+        Serial.printf("[recovery] Ethernet: %s%s (%s)\r\n", started ? "" : "ERROR: none answers, tried ",
+                      c.kind == TB_NET_W5500 ? "W5500 of the app" : "automatic", fromApp ? "setting of the app" : "no setting of the app");
+        if (started) Serial.printf("[recovery] Ethernet hardware: %s\r\n", DalhalQnDriver::Active());
+    }
+
     static void restart() {
         Serial.println(F("[recovery] restart"));
         Serial.flush();
@@ -85,14 +119,16 @@ namespace Recovery {
 
 void setup() {
     Serial.begin(115200);
-    pinMode(LED_BUILTIN, OUTPUT);
+    tb_wdog_start(16); // a hung updater resets (and comes back here), fed in loop and the upload
     Recovery::setupReason();
 
     uint8_t mac[6];
     Ethernet.macAddress(mac);
     snprintf(Recovery::hostname, sizeof(Recovery::hostname), "dalhal-%02x%02x%02x", mac[3], mac[4], mac[5]);
     Ethernet.setHostname(Recovery::hostname);
-    Ethernet.begin(); // DHCP
+    Recovery::beginEthernet();
+    if (!Recovery::ledFree) Serial.println(F("[recovery] LED off: pin 13 is the SCK of the W5500"));
+    if (Recovery::ledFree) pinMode(LED_BUILTIN, OUTPUT); // after the Ethernet: pin 13 may be the SCK of the W5500
     if (MDNS.begin(Recovery::hostname)) MDNS.addService("_http", "_tcp", 80);
     Http::Begin();
     Recovery::Activity();
@@ -103,10 +139,11 @@ void setup() {
 }
 
 void loop() {
+    tb_wdog_feed();
     Http::Poll();
 
-    // pin 13: short flash every 500 ms
-    digitalWriteFast(LED_BUILTIN, (millis() % 500) < 60 ? HIGH : LOW);
+    // pin 13: short flash every 500 ms (not when it is the SCK of the W5500)
+    if (Recovery::ledFree) digitalWriteFast(LED_BUILTIN, (millis() % 500) < 60 ? HIGH : LOW);
 
     if (Recovery::rebootAtMs != 0 && (int32_t)(millis() - Recovery::rebootAtMs) >= 0) Recovery::restart();
     if (Recovery::Why() == Recovery::Reason::Requested && Recovery::AppValid() &&

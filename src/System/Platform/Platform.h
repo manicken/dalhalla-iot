@@ -69,6 +69,12 @@ namespace Platform {
     /** aborts with a crash reset, used to force the failsafe/recovery mode on next boot */
     [[noreturn]] void Abort(const char* reason);
 
+    /** starts the hardware watchdog (Teensy 4: WDOG1, can not be stopped again), no-op on the other platforms
+     *  (ESP32 has the IDF task watchdog). seconds 0 = off */
+    void WatchdogStart(uint32_t seconds);
+    /** feeds the hardware watchdog, call it from the main loop and long blocking work */
+    void WatchdogFeed();
+
     /** chip name, e.g. "ESP32-C3", "ESP8266", "PC" */
     const char* ChipName();
 

@@ -23,6 +23,7 @@
 
 #include "Network.h"
 #include "Mdns.h"
+#include <System/Platform/Platform.h>
 
 #if defined(ESP32) || defined(ESP8266)
 // no link selected by build flags means WiFi only (the original behavior)
@@ -33,6 +34,8 @@
 #include "Links/EthW5500Link.h"
 #elif defined(DALHAL_PLATFORM_TEENSY4)
 #include "Links/EthNativeLink.h"
+#include <SPI.h>
+#include "tb_netcfg.h" // targets/teensy-recovery/shared (include dir set by tools/pio_teensy.py)
 #elif defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
 #include <WiFi.h>
 #endif
@@ -108,6 +111,7 @@ namespace Network {
         while (!IsUp() && (millis() - t) < DALHAL_WIFI_STA_TIMEOUT_MS) {
             Loop();
             delay(1); // lets the idle task run (task watchdog)
+            Platform::WatchdogFeed();
         }
 #endif
         CheckUpDown();
@@ -172,6 +176,7 @@ namespace Network {
         while (!IsUp() && (millis() - t) < DALHAL_ETH_TIMEOUT_MS) {
             Loop();
             delay(1);
+            Platform::WatchdogFeed();
         }
         CheckUpDown();
     }
@@ -181,7 +186,21 @@ namespace Network {
         CheckUpDown();
     }
 
-    void BeginFailsafe() { EthNativeLink::Begin(); }
+    /** failsafe mode does not read /sys/cfg.json: the Ethernet hardware comes from the copy DALHAL keeps for the
+        recovery updater (shared/tb_netcfg.h, written at every normal boot). W5500 polled, as the updater */
+    void BeginFailsafe() {
+        tb_netcfg_t c;
+        if (tb_netcfg_read(&c) && c.kind == TB_NET_W5500 && c.cs >= 0) {
+            if (c.sck >= 0) SPI.setSCK(c.sck);
+            if (c.miso >= 0) SPI.setMISO(c.miso);
+            if (c.mosi >= 0) SPI.setMOSI(c.mosi);
+            EthNativeLink::W5500Config w;
+            w.cs = c.cs; w.rst = c.rst; w.irq = -1;
+            w.sck = c.sck; w.miso = c.miso; w.mosi = c.mosi;
+            EthNativeLink::UseW5500(w);
+        }
+        EthNativeLink::Begin();
+    }
     void LoopFailsafe() { EthNativeLink::Loop(); }
 
 #elif defined(_WIN32) || defined(__linux__) || defined(__APPLE__)

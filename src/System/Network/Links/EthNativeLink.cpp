@@ -53,6 +53,8 @@ namespace EthNativeLink {
         return true;
     }
 
+    const W5500Config* GetW5500Config() { return useW5500 ? &w5500 : nullptr; }
+
     const char* Hardware() { return DalhalQnDriver::Active(); }
 
     void Begin() {

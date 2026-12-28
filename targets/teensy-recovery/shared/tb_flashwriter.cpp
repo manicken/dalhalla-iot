@@ -23,6 +23,7 @@
 
 #include "tb_flashwriter.h"
 #include "teensy_boot_layout.h"
+#include "tb_wdog.h"
 #include <Arduino.h>
 #include <stdlib.h>
 #include <string.h>
@@ -77,6 +78,7 @@ namespace TbFlashWriter {
         void eraseFor(uint32_t off) {
             const uint32_t sector = off / SECTOR;
             if (isErased(sector)) return;
+            tb_wdog_feed(); // a whole image erase takes longer than the watchdog timeout
             const uint32_t abs = st.areaOff + off;
             const uint32_t block = abs & ~(BLOCK - 1);
             bool wholeBlock = block >= st.areaOff && block + BLOCK <= st.areaOff + st.areaSize;

@@ -44,9 +44,6 @@
 #include <LittleFS.h>
 //#include "FrontendFiles/DALHAL_WebSocketAPI_httpFile.h"
 
-#if defined(ESP8266) || defined(ESP32)
-#include <System/System.h> //  defines DALHAL_SYSTEM_H_
-#endif
 
 #include "FrontendFiles/DALHAL_VirtualFile.h"
 #include "FrontendFiles/DALHAL_FileList.h"
@@ -119,14 +116,13 @@ namespace DALHAL {
                 rxParts.erase(client->id());
             }
             //Serial.printf("WS RX: %s\n", cmd.c_str());
-#if defined(DALHAL_SYSTEM_H_)
-            // absolute failsafe command as WS run througth AsyncWebServer and runs in the BG it's mostly allways available
+            // absolute failsafe command, handled here as the command queue may be the thing that hangs: on ESP32
+            // AsyncWebServer runs in its own task, so this works even when the main loop hangs (on Teensy the web
+            // server runs in the loop, there the watchdog covers a hang and this is a way into failsafe mode)
             ZeroCopyString zcCmd(cmd.c_str());
-            
             if (zcCmd.EqualsIC(F("system/EnterRecoveryMode"))) {
-                System::EnterRecoveryMode();
+                Platform::Abort("******** FORCED_RECOVERY ********");
             }
-#endif
             //client->text("ACK");
             uint32_t clientId = client->id();
 

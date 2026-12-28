@@ -54,6 +54,41 @@ This file lists what has been done, one chapter per day, newest first.
   - Tested on HW (the user's W5500 on the 4.1), polled and with INT on pin 14: DHCP, ping (also 1400 bytes), HTTP
     (50 requests in a row, 6 at once), WebSocket. With INT the ping time stays at 0-3 ms, so the chip is read on
     the interrupt and not on the 100 ms fallback.
+- The Teensy recovery updater (1.1) also runs over a W5500 (`targets/teensy-recovery/README.md`):
+  - It has both Ethernet drivers of DALHAL and the W5500 driver patches (now in `tools/qn_patches.py`, shared by
+    both builds; the updater does not take the TCP flow control patch).
+  - It does not read `/sys/cfg.json`: DALHAL copies the Ethernet hardware (W5500 `cs`, `rst`, SPI pins) at every
+    boot into the EEPROM emulation (`shared/tb_netcfg.h`, last 16 bytes, written only when it changed), as the NVS
+    copy of the ESP32 updater. No record: automatic.
+  - LED 13 stays off when it is the SCK of the W5500. `/info` shows `eth` (`built-in` or `W5500`).
+  - The upload answer also shows TCP/IP checksum errors and link errors.
+  - The updater polls the W5500 also when DALHAL uses INT: with INT it lost the first TCP window of an upload
+    (the sender gave up after 7 KB). Investigated on HW (lwIP state, segment log, SPI at 12 MHz): our ACKs did not
+    reach the sender and a queued segment was overwritten; the cause is not found. DALHAL's own receive with INT
+    works (the 180 KB updater upload, HTTP).
+  - Tested on HW (the user's W5500 on the 4.1, the cable on the W5500): update over the network through the
+    updater, 2.4-3.2 s, 2-10 of ~1590 segments retransmitted; the new DALHAL confirms itself.
+- Hardware watchdog on Teensy 4.x (WDOG1, `targets/teensy-recovery/shared/tb_wdog.h`): `Platform::WatchdogStart`/
+  `WatchdogFeed` (no-op on ESP32/ESP8266/PC). DALHAL starts it first in `setup()` with 16 s (`DALHAL_WATCHDOG_S`,
+  0 = off) and feeds it every loop, in the network start wait, while the SD card is formatted (every progress
+  output) and in the flash erase of the image writer. Once started it can not be stopped until the next reset.
+  A hang resets the chip; DALHAL then starts in failsafe mode (a watchdog reset counts as a crash, as on ESP32).
+  The recovery updater (1.2) starts the same watchdog and feeds it in its loop and the HTTP read loops.
+  - Tested on HW: normal running (no false resets), an update over the network through updater 1.2, and a
+    temporary hang in `loop()` (removed): reset after the timeout, then failsafe mode.
+  - Failsafe mode feeds the watchdog in its own loop (the first test showed a reset every 16 s there).
+- Failsafe mode on Teensy uses the W5500: it does not read `/sys/cfg.json`, so it takes the Ethernet hardware from
+  the copy DALHAL keeps for the recovery updater (`shared/tb_netcfg.h`), W5500 polled. Before, it started only the
+  built-in Ethernet and a unit with the cable on a W5500 was not reachable. Tested on HW: hang -> watchdog reset ->
+  failsafe with `Ethernet: started (W5500, polled)`, HTTP + ping, update through failsafe -> updater.
+- The WebSocket command `system/EnterRecoveryMode` (the "absolute failsafe" command, handled in the receive callback
+  before the command queue) works on Teensy: it was inside `#if defined(DALHAL_SYSTEM_H_)` and System.h was
+  included only for ESP, so on Teensy the command went to the queue (`UnsupportedCommand`). It now calls
+  `Platform::Abort` directly, as the ESP-IDF backend. pc_sim does not build this file (own WebSocket server).
+- Teensy: `/reset` out of failsafe mode started failsafe mode again. The CrashReport (RAM) and `SRC_GPR5` survive a
+  software restart, so every restart looked like a new crash. `Platform` now evaluates a fault reset once and
+  consumes the CrashReport (printed to Serial, which clears it). Tested on HW: command -> failsafe (W5500) ->
+  `/reset` -> normal mode.
 
 ## 2026-12-27
 

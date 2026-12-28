@@ -51,10 +51,13 @@ namespace EthNativeLink {
         int cs = -1;  // chip select
         int rst = -1; // reset (low pulse at Begin), -1: not connected
         int irq = -1; // INT, -1: polled
+        int sck = -1, miso = -1, mosi = -1; // of SPI bus 0 (the SPI item opened it with them), for the updater
     };
 
     /** the W5500 item of /sys/cfg.json: once at boot, before Begin; locks the pins. false when already set */
     bool UseW5500(const W5500Config& config);
+    /** the W5500 of the cfg, nullptr: none (automatic); RecoveryUpdater::SyncSettings copies it for the updater */
+    const W5500Config* GetW5500Config();
     /** "built-in" or "W5500" when started, "" before */
     const char* Hardware();
 

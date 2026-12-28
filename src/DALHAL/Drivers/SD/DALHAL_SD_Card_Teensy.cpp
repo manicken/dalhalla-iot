@@ -33,6 +33,7 @@
 #include <SD.h>
 #include <LittleFS.h> // ports/teensy/LittleFS: DalhalFS
 #include <DALHAL/Drivers/SPI/DALHAL_SPI_Bus.h>
+#include <System/Platform/Platform.h>
 
 namespace Drivers {
     namespace SD_Card {
@@ -137,10 +138,19 @@ namespace Drivers {
                 return true;
             }
 
+            /** the formatter output to Serial, every write also feeds the watchdog (the FAT writing prints
+                progress dots, a big card takes longer than the watchdog timeout) */
+            class FeedingPrint : public Print {
+            public:
+                size_t write(uint8_t c) override { Platform::WatchdogFeed(); return Serial.write(c); }
+                size_t write(const uint8_t* buf, size_t len) override { Platform::WatchdogFeed(); return Serial.write(buf, len); }
+            };
+
             bool Format() {
                 if (!CardAnswers()) return false;
                 // FAT32 (FAT16 for small cards), exFAT above 32 GB; restarts the volume afterwards
-                if (!SD.format(0, 0, Serial)) return false;
+                FeedingPrint out;
+                if (!SD.format(0, 0, out)) return false;
                 usedValid = false;
                 if (SD.sdfs.fatType() != 0) sdFs.attach(&SD); // the volume SD.format restarted: mounted
                 return true;

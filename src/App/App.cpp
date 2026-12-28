@@ -111,6 +111,10 @@ namespace App {
 #endif
 #if defined(DALHAL_PLATFORM_ESP32)
         RecoveryUpdater::SyncSettings(); // the W5500 wiring for the recovery updater (NVS)
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+        RecoveryUpdater::SyncSettings(); // the Ethernet hardware for the recovery updater (EEPROM emulation)
+#endif
+#if defined(DALHAL_PLATFORM_ESP32)
 #if defined(DALHAL_BACKEND_ESPIDF)
         // with the recovery updater the app receives no firmware: an espota invitation restarts into the updater,
         // which answers the next try of the host (espota.py tries 10 times, 10 s each)

@@ -105,6 +105,7 @@ namespace System {
         unsigned long long failsafeLoopTimeoutMs_MaxEnd = failsafeLoopTimeoutMs_Start + failsafeLoopTimeoutMs;
         // --- STEP 4: FAILSAFE LOOP ---
         while (true) {
+            Platform::WatchdogFeed(); // the loop of the main loop() is not reached in failsafe mode
             Network::LoopFailsafe();
             ArduinoOTA.handle();    // Required
             HeartbeatLed::task();   // Non-blocking

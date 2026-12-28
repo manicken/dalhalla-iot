@@ -44,14 +44,37 @@ handler restarts the board). A new app that hangs without restarting stays hung 
 The updater is a minimal Teensyduino + QNEthernet firmware:
 
 - It gets its address by DHCP, uses the hostname `dalhal-<last 3 MAC bytes>`, and announces mDNS `_http._tcp`.
-- It flashes LED 13 briefly.
+- It flashes LED 13 briefly, except when pin 13 is the SCK of a W5500.
+- It uses the same Ethernet hardware as DALHAL (see below).
+- It starts the hardware watchdog WDOG1 (16 s, [shared/tb_wdog.h](shared/tb_wdog.h)) and feeds it in its loop, the HTTP
+  read loops and the flash erase. A hung updater resets and comes back (the boot state is kept). DALHAL starts the
+  same watchdog; it can not be stopped once started.
+
+### Ethernet hardware
+
+The updater has both Ethernet drivers of DALHAL ([ports/teensy/QNEthernetDriver](../../ports/teensy/QNEthernetDriver)):
+the built-in MAC + PHY of the Teensy 4.1, and a W5500 on SPI bus 0. It does not read `/sys/cfg.json`. DALHAL copies
+the choice at every boot into the EEPROM emulation ([shared/tb_netcfg.h](shared/tb_netcfg.h), the last 16 bytes):
+
+- the `W5500` item of `/sys/cfg.json`: kind W5500 with its `cs`, `rst` and the pins of its SPI item
+- no item: automatic
+
+Nothing is written when the record did not change. Without a valid record (a board that never ran this DALHAL) the
+updater is automatic, as DALHAL without the item: the built-in Ethernet when its PHY answers, else a W5500 on CS 10.
+
+The updater always polls the W5500, also when DALHAL uses its INT pin. With INT the updater lost the first TCP
+window of an upload and the sender gave up (the cause is not found yet; DALHAL's own receive with INT works).
+Polled, an update over a W5500 takes about 2.5-3 s.
+
+The build takes the W5500 driver patches of [tools/qn_patches.py](../../tools/qn_patches.py) (bounded waits, INT
+handling), not DALHAL's TCP flow control patch.
 
 It has these routes:
 
 | Route | Does |
 |---|---|
 | `GET /` | Upload page |
-| `GET /info` | JSON: `recovery`, `id`, `reason`, `app` state, `hostname` |
+| `GET /info` | JSON: `recovery`, `id`, `reason`, `app` state, `hostname`, `eth` (`built-in` or `W5500`) |
 | `POST /update` | The body is the DALHAL `firmware.hex`. It is written into the app area while it arrives. Then the state becomes `TRIAL` and the board restarts. |
 | `POST /boot` | Starts the app (if it is valid) |
 
@@ -79,6 +102,9 @@ An update of 760 KB HEX is received and written in about 1.3 s. Two settings mak
 - The TCP receive window stays at the lwIP default of 4 segments. QNEthernet's Ethernet receive ring has only 5
   frames. A larger window overflows the ring while a flash page is written (interrupts are off), the sender loses
   frames, and the upload takes 8-24 s instead.
+
+Over a W5500 (polled, SPI at 30 MHz) the same update takes about 2.5-3 s. The W5500 has its own 16 KB receive
+buffer, so no frames are lost while a flash page is written.
 
 ## Building and uploading
 

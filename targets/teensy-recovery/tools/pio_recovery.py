@@ -3,6 +3,9 @@
 - links the updater for its area (TB_UPDATER_OFF of shared/teensy_boot_layout.h): a copy of the board's linker
   script with the FLASH origin and length changed
 - builds the boot selector (tools/build_boot.py) into the build folder
+- the Ethernet drivers of DALHAL (ports/teensy/QNEthernetDriver: the built-in one or a W5500, chosen while running,
+  shared/tb_netcfg.h tells which) with the W5500 driver patches of tools/qn_patches.py (the flow control patch of
+  DALHAL is not used here)
 """
 import os
 import sys
@@ -21,6 +24,30 @@ build_dir = env.subst("$BUILD_DIR")
 framework_dir = env.PioPlatform().get_package_dir("framework-arduinoteensy")
 
 env.BuildSources(os.path.join("$BUILD_DIR", "shared"), os.path.join(project_dir, "shared"))
+
+# the QNEthernet drivers of DALHAL (CPPPATH: QNEthernet finds qnethernet_external_driver.h there, and SCons follows
+# the header for the rebuild); the wrappers include the driver sources of the library, so its src too
+repo_dir = os.path.dirname(os.path.dirname(project_dir))
+qn_driver_dir = os.path.join(repo_dir, "ports", "teensy", "QNEthernetDriver")
+qn_src = os.path.join(env.subst("$PROJECT_LIBDEPS_DIR"), env.subst("$PIOENV"), "QNEthernet", "src")
+# (the folders of an extra source folder get no library include dirs from the finder: SPI for the W5500 driver)
+env.Append(CPPPATH=[qn_driver_dir, qn_src, os.path.join(framework_dir, "libraries", "SPI")])
+env.BuildSources(os.path.join("$BUILD_DIR", "qn_driver"), qn_driver_dir)
+
+sys.path.insert(0, os.path.join(repo_dir, "tools"))
+import qn_patches  # noqa: E402
+
+
+def qn_middleware(node):
+    # a fresh install of the library: patched before the wrapper that includes the W5500 driver is compiled
+    if node.srcnode().get_abspath().endswith("qn_driver_w5500.cpp"):
+        qn_patches.patch_dir(qn_src, qn_patches.W5500_FILES)
+    return node
+
+
+if not env.GetOption("clean"):
+    qn_patches.patch_dir(qn_src, qn_patches.W5500_FILES)
+    env.AddBuildMiddleware(qn_middleware, "*.cpp")
 
 
 def relink(env, off, size, name):
@@ -52,7 +79,6 @@ import re  # noqa: E402
 upload_port = env.subst("$UPLOAD_PORT").strip()
 if upload_port and re.match(r"^(https?://)?[A-Za-z0-9.-]+\.[A-Za-z0-9-]+(:\d+)?/?$", upload_port) \
         and not upload_port.upper().startswith("COM"):
-    repo_dir = os.path.dirname(os.path.dirname(project_dir))
     env.Replace(
         UPLOAD_PROTOCOL="custom",
         UPLOADCMD='"$PYTHONEXE" "%s" --target recovery "%s" "%s"' % (

@@ -95,6 +95,7 @@ namespace DALHAL {
                 out->config.cs = csField.ExtractFrom(j);
                 out->config.rst = rstField.ExtractFrom(j);
                 out->config.irq = irqField.ExtractFrom(j);
+                out->config.sck = spi->sck; out->config.miso = spi->miso; out->config.mosi = spi->mosi;
                 out->configOk = true;
 #else
                 Network::EthW5500Link::Config& c = out->config;
