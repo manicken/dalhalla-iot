@@ -58,6 +58,7 @@
 #include <DALHAL/Core/JsonConfig/DALHAL_JSON_Schema_ToJsonString.h>
 
 #include <DALHAL/API/DALHAL_BlockStreamer.h>
+#include <DALHAL/API/DALHAL_FsCommands.h> // fs/...
 #include <DALHAL/API/DALHAL_StringBuilderStreamer.h>
 
 #if defined(DALHAL_HAS_WIFI) && defined(ESP8266)
@@ -154,8 +155,12 @@ namespace DALHAL {
             CommandCallback cb = WithRequestId(pr.cb, id);
             SendMarker(cb, "{\"type\":\"cmd\"}");
             s_curId = id; s_curCb = &cb; s_curDetached = false;
-            ZeroCopyString zcCmd(pr.command.c_str());
-            execute(zcCmd, cb);
+            if (pr.binary) { // the same id/cmd/done as a command: the client waits for its answer the same way
+                FsCommands::OnBinary(reinterpret_cast<const uint8_t*>(pr.command.data()), pr.command.size(), cb);
+            } else {
+                ZeroCopyString zcCmd(pr.command.c_str());
+                execute(zcCmd, cb);
+            }
             const bool detached = s_curDetached;
             s_curId = 0; s_curCb = nullptr; s_curDetached = false;
             if (!detached) {
@@ -428,10 +433,21 @@ namespace DALHAL {
         DALHAL_CMD_EXEC_ENTRY("type", Exec_Help_Cmd_Type, "help/type/<type>: functions and events of a device type (help/type alone lists the types); a configured device: ?<path>, e.g. hal/read/value/?hum"),
     };
 
+    static constexpr CommandNode FsItems[] = {
+        DALHAL_CMD_EXEC_ENTRY("mounts", FsCommands::Exec_Mounts, "the mounted filesystems with total/used bytes"),
+        DALHAL_CMD_EXEC_ENTRY("list", FsCommands::Exec_List, "fs/list/fs=littlefs&path=%2Fdir: the folder as JSON (the parameters %XX encoded, as /fs?op=list)"),
+        DALHAL_CMD_EXEC_ENTRY("get", FsCommands::Exec_Get, "fs/get/fs=&path=&offset=0&len=8192: a part of a file (binary block)"),
+        DALHAL_CMD_EXEC_ENTRY("put", FsCommands::Exec_Put, "fs/put/fs=&path=&size=N: starts an upload, the data follows as binary messages [1][data] of at most 8192 bytes"),
+        DALHAL_CMD_EXEC_ENTRY_WFLAG("delete", FsCommands::Exec_Delete, CommandNode::Flags::DANGER, "fs/delete/fs=&path=: a file or an empty folder (&recursive=1&confirm=<last 6 hex digits of the MAC>: a folder with its content)"),
+        DALHAL_CMD_EXEC_ENTRY("mkdir", FsCommands::Exec_Mkdir, "fs/mkdir/fs=&path=: a folder"),
+        DALHAL_CMD_EXEC_ENTRY("rename", FsCommands::Exec_Rename, "fs/rename/fs=&from=&to=: rename/move within one filesystem"),
+    };
+
     static constexpr CommandNode RootItems[] = {
         DALHAL_CMD_GROUP_ENTRY("hal", HalItems, "HAL subsystem"),
         DALHAL_CMD_GROUP_ENTRY("api", ApiItems, "API specific commands"),
         DALHAL_CMD_GROUP_ENTRY("system", SystemItems, "System commands"),
+        DALHAL_CMD_GROUP_ENTRY("fs", FsItems, "the filesystems (the frontend and the extensions; tools can also use HTTP /fs?op=..)"),
 #if defined(DALHAL_HAS_WIFI) // Arduino WiFi API (arduino core or ports/esp-idf/WiFi)
         DALHAL_CMD_GROUP_ENTRY("wifi", WiFiItems, "WiFi management"),
 #endif

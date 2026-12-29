@@ -49,6 +49,7 @@ namespace DALHAL {
         hostname = nullptr; // points into the JSON document, Network::Hostname() has the copy
         Network::SetMdns(mdns);
         Network::SetMdnsServices(services);
+        Network::SetFsHttp(fsHttp);
     }
 
     void Sys_Network::PrintTo(StringBuilderStreamer& sbs) {
@@ -56,6 +57,7 @@ namespace DALHAL {
         sbs.write_json_value_separator(); sbs.write_jsonString(F("hostname"), Network::Hostname());
         sbs.write_json_value_separator(); sbs.write_jsonBool(F("mdns"), mdns);
         sbs.write_json_value_separator(); sbs.write_jsonBool(F("services"), services);
+        sbs.write_json_value_separator(); sbs.write_jsonBool(F("fs_http"), fsHttp);
         sbs.write_json_value_separator();
         sbs.write_jsonString(F("state"), !mdns ? F("mDNS off") : (Network::Mdns::Running() ? F("mDNS running") : F("mDNS not started (no network yet)")));
     }

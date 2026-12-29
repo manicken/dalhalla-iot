@@ -79,7 +79,7 @@
   }
 
   async function http(method, url, body) {
-    const r = await fetch(url, { method, body, cache: 'no-store' });
+    const r = await devFetch(url, { method, body, cache: 'no-store' });
     const text = await r.text();
     if (!r.ok) throw new Error(`${r.status} ${text}`);
     return text;

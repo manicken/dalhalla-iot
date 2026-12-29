@@ -37,13 +37,21 @@
   Everything but the upload works from the address bar of a browser, e.g. to rename a broken /api/ override.
   One handler instead of seven: less RAM (Arduino), fewer of the max_uri_handlers slots (ESP-IDF).
   fs= selects the filesystem ("littlefs" when missing, "sd" when an SD card is mounted), see FS_Json::Get.
-  HTTP and not WebSocket commands on purpose: the frontend gets a direct answer for every call.
+  The frontend and the extensions use the fs/... WebSocket commands (DALHAL_FsCommands.h), this route is for tools
+  (tools/dalhal_flash.py: one PUT) and for manual fixes from the address bar. It can be turned off without DALHAL
+  losing anything: built without it with -DDALHAL_FS_HTTP=0, or off at runtime with "fs_http": false in the Network
+  item of /sys/cfg.json (403; failsafe mode does not read /sys/cfg.json, there it stays on).
   An upload is written to <path>.tmp first and replaces the file only when it is complete.
 */
 
 #pragma once
 
 #include <System/Platform/Platform.h>
+
+/** 0: the route is not built in (FS_Http::setup does nothing) */
+#ifndef DALHAL_FS_HTTP
+#define DALHAL_FS_HTTP 1
+#endif
 
 #if defined(DALHAL_BACKEND_ARDUINO)
 
@@ -53,8 +61,12 @@
 #define FS_HTTP_USAGE "usage: /fs?op=mounts|list|get|put|delete|mkdir|rename&fs=littlefs&path=/... (rename: &from=/..&to=/..)"
 
 namespace FS_Http {
+#if DALHAL_FS_HTTP
     /** adds the /fs route */
     void setup(AsyncWebServer& server);
+#else
+    inline void setup(AsyncWebServer&) {}
+#endif
 }
 
 #endif

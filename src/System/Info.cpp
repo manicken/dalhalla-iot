@@ -60,6 +60,7 @@
 #if defined(DALHAL_PLATFORM_TEENSY4)
 #include <System/RecoveryUpdater.h>
 #include "teensy_boot_layout.h" // targets/teensy-recovery/shared (include dir set by tools/pio_teensy.py)
+#include <QNEthernet.h> // Ethernet.macAddress (the "mac" of system/info)
 #endif
 #include <DALHAL/Support/DALHAL_Time.h>
 #include <DALHAL/Drivers/SD/DALHAL_SD_Card.h> // DALHAL_SD_CARD
@@ -324,6 +325,14 @@ namespace Info
             }
         }
 #elif defined(DALHAL_PLATFORM_TEENSY4)
+        {
+            // the Ethernet MAC (chip fuses): the last 6 hex digits confirm a format / a folder delete (FS_Json::MacSuffix)
+            uint8_t mac[6] = {};
+            qindesign::network::Ethernet.macAddress(mac);
+            char macStr[18];
+            snprintf(macStr, sizeof(macStr), "%02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("mac"), macStr);
+        }
         {
             // targets/teensy-recovery: boot selector + updater + this app in its area
             sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("partition"));

@@ -95,11 +95,10 @@ namespace DALHAL {
             AwsFrameInfo *info = (AwsFrameInfo*)arg;
 
             std::string cmd;
+            // a binary message: an upload part (DALHAL_FsCommands.h), the bytes go to the queue as they are
+            const bool binary = info->message_opcode == WS_BINARY;
+            if (info->message_opcode != WS_TEXT && !binary) return;
             if (info->final && info->index == 0 && info->len == len) {
-                if (info->opcode != WS_TEXT) {
-                    Serial.println(F("info->opcode != WS_TEXT"));
-                    return;
-                }
                 cmd.assign((char*)data, len); // the usual case: the whole message at once
             } else {
                 // a bigger message comes in parts (info->index = offset in the frame, info->len = frame length)
@@ -120,7 +119,7 @@ namespace DALHAL {
             // AsyncWebServer runs in its own task, so this works even when the main loop hangs (on Teensy the web
             // server runs in the loop, there the watchdog covers a hang and this is a way into failsafe mode)
             ZeroCopyString zcCmd(cmd.c_str());
-            if (zcCmd.EqualsIC(F("system/EnterRecoveryMode"))) {
+            if (!binary && zcCmd.EqualsIC(F("system/EnterRecoveryMode"))) {
                 Platform::Abort("******** FORCED_RECOVERY ********");
             }
             //client->text("ACK");
@@ -163,7 +162,8 @@ namespace DALHAL {
                         c->binary(body.start, body.Length());
                     }
                     return true;
-                }
+                },
+                binary
             });
             CommandExecutor_UNLOCK_QUEUE();
 

@@ -35,8 +35,17 @@
 //                                       firmware (hal/config/reload), saved to cfg.json only when that worked,
 //                                       else the running config stays; log = the new firmware log lines
 //     format(cfg)                       the text as the Config tab writes it
+//   fs (API 3)                          the files of the device (over the WebSocket: devFetch, main.js); path absolute,
+//                                       opts.fs = 'littlefs' (default) or 'sd'; a failure throws Error('<status> <text>')
+//     read(path, opts)                  Promise of the text
+//     readBytes(path, opts)             Promise of a Uint8Array
+//     write(path, data, opts)           data: string, Uint8Array, ArrayBuffer or Blob (written to .tmp, then renamed)
+//     list(path, opts)                  Promise of [{ name, dir, size }]
+//     mkdir(path, opts)                 Promise of true (made) or false (it was there)
+//     remove(path, opts)                a file or an empty folder
+//     rename(from, to, opts)            within one filesystem
 
-const EXT_API = 2;
+const EXT_API = 3;
 
 const DalhalExt = (() => {
   const exts = {};    // id -> { folder, def, error }
@@ -45,7 +54,7 @@ const DalhalExt = (() => {
   const disabled = () => location.pathname.startsWith('/failsafe') || new URLSearchParams(location.search).has('noext');
 
   async function folders() {
-    const r = await fetch('/fs?op=list&fs=littlefs&path=/api/ext', { cache: 'no-store' });
+    const r = await devFetch('/fs?op=list&fs=littlefs&path=/api/ext', { cache: 'no-store' });
     if (!r.ok) return []; // no /api/ext: no extensions
     const items = await r.json();
     return (Array.isArray(items) ? items : [])
@@ -57,7 +66,7 @@ const DalhalExt = (() => {
   // ── the device config, the same way as the Config tab applies it ──
   const cfgUrl = (name) => `/fs?fs=littlefs&path=${encodeURIComponent('/hal/' + name)}`;
   async function http(method, url, body) {
-    const r = await fetch(url, { method, body, cache: 'no-store' });
+    const r = await devFetch(url, { method, body, cache: 'no-store' });
     const text = await r.text();
     if (!r.ok) throw new Error(`${r.status} ${text}`);
     return text;
@@ -112,6 +121,29 @@ const DalhalExt = (() => {
     return () => { const i = list.indexOf(fn); if (i >= 0) list.splice(i, 1); };
   }
 
+  // ── ctx.fs: the /fs calls of the frontend, over the WebSocket ──
+  const fsApi = (() => {
+    const q = encodeURIComponent;
+    const fsOf = (opts) => q((opts && opts.fs) || 'littlefs');
+    async function call(method, query, body) {
+      const r = await devFetch(`/fs?${query}`, { method, body, cache: 'no-store' });
+      if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+      return r;
+    }
+    return {
+      read: async (path, opts) => (await call('GET', `fs=${fsOf(opts)}&path=${q(path)}`)).text(),
+      readBytes: async (path, opts) => new Uint8Array(await (await call('GET', `fs=${fsOf(opts)}&path=${q(path)}`)).arrayBuffer()),
+      write: async (path, data, opts) => { await call('PUT', `fs=${fsOf(opts)}&path=${q(path)}`, data); },
+      list: async (path, opts) => (await call('GET', `op=list&fs=${fsOf(opts)}&path=${q(path)}`)).json(),
+      mkdir: async (path, opts) => {
+        try { await call('POST', `op=mkdir&fs=${fsOf(opts)}&path=${q(path)}`); return true; }
+        catch (e) { if (e.message.startsWith('409')) return false; throw e; }
+      },
+      remove: async (path, opts) => { await call('DELETE', `op=delete&fs=${fsOf(opts)}&path=${q(path)}`); },
+      rename: async (from, to, opts) => { await call('POST', `op=rename&fs=${fsOf(opts)}&from=${q(from)}&to=${q(to)}`); },
+    };
+  })();
+
   function makeCtx(folder, def) {
     const base = `ext/${folder}/`;
     return {
@@ -141,6 +173,7 @@ const DalhalExt = (() => {
       loadScript: (file) => loadScript(base + file),
       notify: (msg, type = 'info') => notify(`${def.title || def.id}: ${msg}`, type),
       config,
+      fs: fsApi,
     };
   }
 

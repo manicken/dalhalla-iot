@@ -108,7 +108,7 @@
 
   /** one request, the answer text, throws with the device's error text on a non 2xx status */
   async function api(method, url, body) {
-    const r = await fetch(url, { method, body, cache: 'no-store' });
+    const r = await devFetch(url, { method, body, cache: 'no-store' });
     const text = await r.text();
     if (!r.ok) throw new Error(`${r.status} ${text}`);
     return text;
@@ -344,7 +344,7 @@
     msg(`loading ${l}…`);
     let bytes;
     try {
-      const r = await fetch(fileUrl(l), { cache: 'no-store' });
+      const r = await devFetch(fileUrl(l), { cache: 'no-store' });
       if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
       bytes = new Uint8Array(await r.arrayBuffer());
     } catch (e) {
@@ -527,7 +527,7 @@
     dlg.step(`reading ${l} from the device…`);
     let buffer;
     try {
-      const r = await fetch(fileUrl(l), { cache: 'no-store' });
+      const r = await devFetch(fileUrl(l), { cache: 'no-store' });
       if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
       buffer = await r.arrayBuffer();
     } catch (e) { dlg.done(`could not read ${l}: ${e.message}`, true); return; }
@@ -547,7 +547,7 @@
     markSelection();
     try {
       await ensureZip();
-      const r = await fetch(fileUrl(l), { cache: 'no-store' });
+      const r = await devFetch(fileUrl(l), { cache: 'no-store' });
       if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
       const entries = Zip.list(await r.arrayBuffer());
       const files = entries.filter((e) => !e.dir);
@@ -577,7 +577,7 @@
         ++progress.n;
         if (progress.onStep) progress.onStep(`reading file ${progress.n} from the device`, l);
         else msg(`reading ${progress.n}: ${l}`);
-        const r = await fetch(fileUrl(l), { cache: 'no-store' });
+        const r = await devFetch(fileUrl(l), { cache: 'no-store' });
         if (!r.ok) throw new Error(`${l}: ${r.status} ${await r.text()}`);
         out.push({ name, data: new Uint8Array(await r.arrayBuffer()) });
       }

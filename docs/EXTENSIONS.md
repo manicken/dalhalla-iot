@@ -77,6 +77,14 @@ may change between firmware versions.
 | `config.read()` | (API 2) Promise of the saved `/hal/cfg.json` (the array of root items) |
 | `config.apply(cfg)` | (API 2) Promise of `{ ok, log }`: written to `cfg.new.json`, checked and loaded by the firmware (`hal/config/reload`), saved to `cfg.json` only when that worked, else the running config stays; `log` = the new firmware log lines. An open Config tab without unsaved changes loads it again |
 | `config.format(cfg)` | (API 2) the text as the Config tab writes it |
+| `fs.read(path, opts)`, `fs.readBytes(path, opts)` | (API 3) Promise of the file as text / `Uint8Array`; rejects when it is missing |
+| `fs.write(path, data, opts)` | (API 3) write a file (text, `Uint8Array` or `Blob`); the folder must exist |
+| `fs.list(path, opts)` | (API 3) Promise of the entries of a folder |
+| `fs.mkdir(path, opts)` | (API 3) create a folder: `true`, `false` when it already exists |
+| `fs.remove(path, opts)`, `fs.rename(from, to, opts)` | (API 3) delete a file or empty folder / rename or move |
+
+`ctx.fs` uses the `fs/...` commands over the open WebSocket ([API.md](API.md#fs-files)), not HTTP; `opts.fs` is
+`littlefs` (default) or `sd`.
 
 `onTag`, `onLog`, `onConnect` and `onDisconnect` return a function that removes the listener again.
 
@@ -88,15 +96,14 @@ device. Install only your own extensions or ones you have read.
 ## pc_sim
 
 The simulated LittleFS is the current directory of the sim. Put an extension in `<cwd>/api/ext/<name>/` and
-open `http://127.0.0.1:82/`. pc_sim answers `/fs?op=list|mounts|mkdir`, reads, writes and deletes
-files with `/fs?path=` (GET, PUT, DELETE; the Config and Files tabs and `ctx.config` work too) and serves `/api/`
-overrides.
+open `http://127.0.0.1:82/`. pc_sim answers the `fs/...` commands (the Config and Files tabs, `ctx.config` and
+`ctx.fs` work), the HTTP `/fs` for tools, and serves `/api/` overrides.
 
 ## Extensions in the repo
 
 - `extensions/fx`: write LED effects for an `FX_RP2040` (the FX language, [FX_EFFECTS.md](FX_EFFECTS.md)): editor
   with live compile, a preview of the tree in the browser, param sliders, send to the device, keep in cfg. Needs
-  extension API 2 for "keep in cfg".
+  extension API 3 (`ctx.fs`).
 - `extensions/rego600`: the front panel of the REGO600 heat pump controller (buttons, encoder, LCD with
   CharLCDSim from the 80c552-sim project, no external library). Needs a `REGO600` device.
 - `extensions/rego600panel`: the screen, LEDs and buttons of the REGO600 front panel through a `REGO600_PANEL`

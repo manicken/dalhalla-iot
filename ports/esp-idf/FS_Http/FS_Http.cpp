@@ -23,6 +23,9 @@
 
 #include "FS_Http.h"
 
+#if DALHAL_FS_HTTP
+
+#include <System/Network/Network.h> // FsHttpEnabled
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -253,6 +256,8 @@ namespace FS_Http {
     // one route for everything (FS_Http.h): one of the max_uri_handlers slots, and every op but the upload
     // works from the address bar of a browser
     static esp_err_t FsHandler(httpd_req_t* req) {
+        if (!Network::FsHttpEnabled())
+            return HttpServer::SendText(req, "403 Forbidden", "the HTTP file access is off (\"fs_http\": false in the Network item of /sys/cfg.json)");
         char op[16] = "";
         if (!HttpServer::GetQueryParam(req, "op", op, sizeof(op))) {
             // no op: from the method
@@ -296,3 +301,5 @@ namespace FS_Http {
         if (HttpServer::On("/fs", (httpd_method_t)HTTP_ANY, FsHandler)) registeredOn = HttpServer::Handle(); // HTTP_ANY is an int
     }
 }
+
+#endif // DALHAL_FS_HTTP

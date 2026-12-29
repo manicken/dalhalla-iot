@@ -436,7 +436,6 @@ void AsyncWebServer::closeConn(Conn& c) {
 void AsyncWebServer::poll() {
     if (!_running || _conns == nullptr) return;
     accept();
-    const uint32_t now = millis();
     for (int i = 0; i < DALHAL_HTTP_MAX_CONNECTIONS; i++) {
         Conn& c = _conns[i];
         if (c.state == State::Free) continue;
@@ -481,12 +480,16 @@ void AsyncWebServer::poll() {
                 if (!got && c.state == State::Body && millis() - c.lastRx > 10000) closeConn(c); // the body stopped coming
                 break;
             }
-            case State::WebSocket:
+            case State::WebSocket: {
                 readWs(c);
                 if (c.state != State::WebSocket) break;
-                if (now - c.lastRx > 90000) { closeConn(c); break; }  // nothing (not even a pong) for 90 s
-                if (now - c.lastPing > 30000) { c.lastPing = now; c.wsc.ping(); }
+                // millis() after readWs: it sets lastRx, a "now" from before would be older, now - lastRx wraps
+                // around (uint32_t) and closed the connection in the middle of a big message
+                const uint32_t t = millis();
+                if (t - c.lastRx > 90000) { closeConn(c); break; }  // nothing (not even a pong) for 90 s
+                if (t - c.lastPing > 30000) { c.lastPing = t; c.wsc.ping(); }
                 break;
+            }
             default:
                 break;
         }

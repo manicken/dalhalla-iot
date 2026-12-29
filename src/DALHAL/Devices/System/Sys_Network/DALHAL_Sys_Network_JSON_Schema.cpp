@@ -47,10 +47,13 @@ namespace DALHAL {
             // the mDNS services: _dalhal._tcp (TXT id, mcu, ver, env, ws) and the web server as _http._tcp; false =
             // only the name answers (not found by a service search)
             constexpr SchemaBool servicesField = {"services", FieldPolicy::Optional, true};
+            // the HTTP file route /fs?op=... (for tools); false = 403, the frontend and the extensions use the fs/...
+            // WebSocket commands (failsafe mode does not read /sys/cfg.json: on there)
+            constexpr SchemaBool fsHttpField = {"fs_http", FieldPolicy::Optional, true};
 
             constexpr const SchemaTypeBase* fields[] = {
                 &CommonBase::disabled_type_uidreq_note_group,
-                &hostnameField, &mdnsField, &servicesField,
+                &hostnameField, &mdnsField, &servicesField, &fsHttpField,
                 nullptr,
             };
 
@@ -62,6 +65,7 @@ namespace DALHAL {
                 out->hostname = hostnameField.ExtractFrom(j);
                 out->mdns = mdnsField.ExtractFrom(j);
                 out->services = servicesField.ExtractFrom(j);
+                out->fsHttp = fsHttpField.ExtractFrom(j);
             }
 
         }

@@ -35,11 +35,14 @@ function wsSendRaw(cmd, rec) {
   return rec;
 }
 
-/** sends cmd, resolves with the text of the next chunked answer with the given tag */
-function wsRequest(cmd, tag, timeoutMs = 15000) {
+/** sends cmd, resolves with the text of the next chunked answer with the given tag.
+    cmd can also be bytes (Uint8Array: a binary message, an upload part of devFetch).
+    opts.raw: resolves with { dataType, bytes } (the answer as it came, e.g. the part of a file) */
+function wsRequest(cmd, tag, timeoutMs = 15000, opts = {}) {
   return new Promise((resolve, reject) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) { reject(new Error('WebSocket not connected')); return; }
-    const w = { cmd, tag, rec: { cmd }, resolve, reject };
+    const label = typeof cmd === 'string' ? cmd : `(binary ${cmd.length} bytes)`;
+    const w = { cmd: label, tag, rec: { cmd: label }, resolve, reject, raw: !!opts.raw };
     w.timer = setTimeout(() => {
       wsWaiters.splice(wsWaiters.indexOf(w), 1);
       reject(new Error(`no answer to ${cmd}`));
@@ -57,6 +60,100 @@ function wsDeliver(match, settle) {
   clearTimeout(w.timer);
   settle(w);
   return true;
+}
+
+// ── devFetch: the files of the device (/fs?op=...) over the WebSocket ──
+// The same calls and answers as fetch('/fs?...') of the HTTP route (FS_Http), but through the fs/... commands
+// (DALHAL_FsCommands.h): one channel for everything (the serial link later), and the HTTP route can be turned off.
+// Everything that is not /fs goes to fetch. ?fshttp in the address: the files over HTTP as before (a test / fallback).
+const FS_CHUNK = 8192;
+function fsOverWs() { return !new URLSearchParams(location.search).has('fshttp'); }
+
+/** the bytes of a fetch body: string, Blob, ArrayBuffer, a typed array */
+async function bodyBytes(body) {
+  if (body == null) return new Uint8Array(0);
+  if (typeof body === 'string') return new TextEncoder().encode(body);
+  if (body instanceof Blob) return new Uint8Array(await body.arrayBuffer());
+  if (body instanceof ArrayBuffer) return new Uint8Array(body);
+  if (ArrayBuffer.isView(body)) return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+  return new TextEncoder().encode(String(body));
+}
+
+/** a Response from the JSON answer of a fs/ command: {"status":..,"info"|"error":..} or the data itself */
+function fsResponse(r) {
+  const text = decoder.decode(r.bytes);
+  if (r.dataType === 'json') {
+    try {
+      const j = JSON.parse(text);
+      if (j && !Array.isArray(j) && typeof j.status === 'number')
+        return new Response(j.error || j.info || '', { status: j.status, headers: { 'Content-Type': 'text/plain' } });
+    } catch (e) { /* the data itself */ }
+    return new Response(text, { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+  return new Response(r.bytes, { status: 200 });
+}
+
+let fsPutChain = Promise.resolve(); // one upload at a time (the device has one upload)
+
+/** resolves when the WebSocket is open (at once when it is), rejects after timeoutMs: the files of the page load
+    (cfg, the extension list) are asked for before the WebSocket has connected */
+function wsReady(timeoutMs = 10000) {
+  if (ws && ws.readyState === WebSocket.OPEN) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const once = () => { clearTimeout(timer); wsHooks.connect.splice(wsHooks.connect.indexOf(once), 1); resolve(); };
+    const timer = setTimeout(() => { wsHooks.connect.splice(wsHooks.connect.indexOf(once), 1); reject(new Error('WebSocket not connected')); }, timeoutMs);
+    wsHooks.connect.push(once);
+  });
+}
+
+async function devFetch(url, opts = {}) {
+  if (!fsOverWs() || typeof url !== 'string' || !url.startsWith('/fs?')) return fetch(url, opts);
+  await wsReady();
+  const params = new URLSearchParams(url.slice(4));
+  const method = (opts.method || 'GET').toUpperCase();
+  const op = params.get('op') || (method === 'PUT' || method === 'POST' ? 'put' : method === 'DELETE' ? 'delete' : 'get');
+  if (op === 'raw' || op === 'format') return fetch(url, opts); // the partition itself (ESP-IDF): HTTP only
+  params.delete('op');
+  const query = () => [...params].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  const req = (cmd, timeout) => wsRequest(cmd, 'fs', timeout || 15000, { raw: true });
+
+  if (op === 'get') { // in parts: no command blocks the device long, also on a slow link
+    const parts = [];
+    for (let off = 0; ; ) {
+      params.set('offset', off); params.set('len', FS_CHUNK);
+      const r = await req(`fs/get/${query()}`);
+      if (r.dataType !== 'binary') return fsResponse(r); // the error
+      parts.push(r.bytes);
+      off += r.bytes.length;
+      if (r.bytes.length < FS_CHUNK) break;
+    }
+    return new Response(new Blob(parts), { status: 200 });
+  }
+  if (op === 'put') {
+    const data = await bodyBytes(opts.body);
+    const run = async () => {
+      params.set('size', data.length);
+      let r = await req(`fs/put/${query()}`);
+      let res = fsResponse(r);
+      if (!res.ok || data.length === 0) return res;
+      let chunk = FS_CHUNK;
+      try { chunk = JSON.parse(decoder.decode(r.bytes)).chunk || FS_CHUNK; } catch (e) { /* the default */ }
+      for (let off = 0; off < data.length; off += chunk) {
+        const part = data.subarray(off, off + chunk);
+        const msg = new Uint8Array(part.length + 1);
+        msg[0] = 1; // FS_BIN_PUT
+        msg.set(part, 1);
+        r = await req(msg, 30000);
+        res = fsResponse(r);
+        if (!res.ok) return res;
+      }
+      return res; // the answer to the last part: renamed, "OK"
+    };
+    const p = fsPutChain.then(run, run);
+    fsPutChain = p.catch(() => {});
+    return p;
+  }
+  return fsResponse(await req(`fs/${op}/${query()}`));
 }
 
 // same server as the page: port 80 on ESP-IDF, port 82 on the Arduino build (until it also moves to port 80)
@@ -109,7 +206,8 @@ function connect() {
           for (const c of chunks) { merged.set(c, offset); offset += c.length; }
           const text = decoder.decode(merged);
           const rec = reqById.get(jsonData.id);
-          if (wsDeliver((w) => w.tag === jsonData.tag && (!rec || w.rec === rec), (w) => w.resolve(text))) return;
+          if (wsDeliver((w) => w.tag === jsonData.tag && (!rec || w.rec === rec),
+                        (w) => w.resolve(w.raw ? { dataType: jsonData.dataType, bytes: merged } : text))) return;
           if (jsonData.dataType === 'json') {
             try { 
               let parsedJson = JSON.parse(text);

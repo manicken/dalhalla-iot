@@ -54,6 +54,7 @@ namespace DALHAL {
         const char* hostname = nullptr; // only valid while the JSON document exists (the constructor)
         bool mdns = true;
         bool services = true;
+        bool fsHttp = true;
     };
 
 }

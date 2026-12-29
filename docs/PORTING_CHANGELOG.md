@@ -55,6 +55,29 @@ This file lists what has been done, one chapter per day, newest first.
     DHCP again), a cable moved to the other port is used from the next restart. No automatic restart (DALHAL
     controls things) and no switch while running (QNEthernet is not made for it); maybe with the own W5500 driver.
   - A pulled SCK (the user's test): the network goes down, the firmware keeps running (the bounded waits).
+- File operations over the WebSocket: `fs/mounts|list|get|put|delete|mkdir|rename` (`src/DALHAL/API/DALHAL_FsCommands.cpp`,
+  [API.md](API.md#fs-files)), the same parameters, texts and status codes as HTTP `/fs`. `get` answers a binary
+  block (new `dataType` `binary`) of at most 8192 bytes; `put` takes binary client messages `[1][data]`, each acked,
+  written via `.tmp`. Binary messages from the client go through the command queue (`PendingRequest.binary`) on
+  all three WebSocket backends (Arduino, ESP-IDF, PC). First step to the serial link: the GUI and the extensions
+  then need only the one command channel.
+  - The GUI uses it for all files (`devFetch` in `main.js`: Files, Config, Scripts, Extensions, Transfer, the
+    extension loader); `?fshttp` in the URL makes it use HTTP again. Raw flash read and format stay on HTTP (ESP-IDF).
+  - Extensions: `ctx.fs` (API 3: read, readBytes, write, list, mkdir, remove, rename); `fx` and `script` use it.
+  - HTTP `/fs` stays for tools (`tools/dalhal_flash.py`) and can be turned off: build flag `DALHAL_FS_HTTP=0`, or
+    `"fs_http": false` in the `Network` item of `/sys/cfg.json` (403). Not in the failsafe mode, which does not
+    read `/sys/cfg.json`.
+  - Tested: pc_sim (16 command checks, 14 GUI checks in headless Chrome, all tabs, 0 HTTP `/fs` requests) and the
+    Teensy 4.1 (300 KB: put 3.0 s, get 1.85 s; the same GUI checks). Not tested: the ESP32/ESP-IDF builds,
+    `"fs_http": false`, `DALHAL_FS_HTTP=0`.
+- Teensy `system/info` has `mac` (the Ethernet MAC from the fuses): the recursive delete of the Files tab and the
+  SD format confirm need its last 6 digits and could not work on Teensy before.
+
+### Fixed
+
+- Teensy web server port (`ports/teensy/ESPAsyncWebServer`): a WebSocket was closed after a while during a long
+  transfer ("no data for 90 s" while data came). `poll()` read the time before `readWs()` set `lastRx`, so
+  `now - lastRx` wrapped round to a huge number. The time is now read after it.
 
 ## 2026-12-28
 

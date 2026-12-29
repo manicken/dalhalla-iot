@@ -23,10 +23,11 @@
 
 #include "FS_Http.h"
 
-#if defined(DALHAL_BACKEND_ARDUINO)
+#if defined(DALHAL_BACKEND_ARDUINO) && DALHAL_FS_HTTP
 
 #include <string>
 #include <Support/FS_Json.h>
+#include <System/Network/Network.h> // FsHttpEnabled
 
 namespace FS_Http {
 
@@ -212,6 +213,7 @@ namespace FS_Http {
 
     // the body of an upload (op=put), other ops have no body
     static void HandleFsBody(AsyncWebServerRequest* request, uint8_t* data, size_t len, size_t index, size_t total) {
+        if (!Network::FsHttpEnabled()) return; // HandleFs answers 403
         if (GetOp(request) == F("put")) HandlePutBody(request, data, len, index, total);
     }
 
@@ -220,6 +222,7 @@ namespace FS_Http {
     static void HandleFs(AsyncWebServerRequest* request) {
         // ESPAsyncWebServer also gives "/fs/..." to this handler, ESP-IDF matches "/fs" only: the same on both
         if (request->url() != F("/fs")) { SendText(request, 404, F("404: Not Found")); return; }
+        if (!Network::FsHttpEnabled()) { SendText(request, 403, F("the HTTP file access is off (\"fs_http\": false in the Network item of /sys/cfg.json)")); return; }
         const String op = GetOp(request);
         if (op == F("get")) {
             // a folder gives its listing, so /fs?path=/dir works in a browser too

@@ -48,6 +48,8 @@ namespace DALHAL {
             return "json";
         } else if (currentDataType == DataType::PlainText) {
             return "text";
+        } else if (currentDataType == DataType::Binary) {
+            return "binary";
         } else {
             return "unknown";
         }

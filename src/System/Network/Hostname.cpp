@@ -67,5 +67,8 @@ namespace Network {
     bool MdnsEnabled() { return mdnsEnabled; }
     void SetMdnsServices(bool enabled) { mdnsServices = enabled; }
     bool MdnsServicesEnabled() { return mdnsServices; }
+    static bool fsHttp = true;
+    void SetFsHttp(bool enabled) { fsHttp = enabled; }
+    bool FsHttpEnabled() { return fsHttp; }
 
 }

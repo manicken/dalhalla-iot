@@ -17,6 +17,7 @@
 #include <vector>
 #include <filesystem>
 #include <iterator>
+#include <cstdint>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -449,15 +450,22 @@ namespace DALHAL {
                 }
             }
 
-            // Message loop
-            while (running_) {
+            // Message loop: the frames out of a receive buffer (a frame can come in parts, or several in one recv)
+            std::string rx;
+            bool closed = false;
+            while (running_ && !closed) {
                 recvResult = recv(clientSocket, buffer, sizeof(buffer), 0);
 
                 if (recvResult > 0) {
-                    // Parse WebSocket frame
-                    std::string message = parseWebSocketFrame(buffer, recvResult);
-                    if (!message.empty()) {
-                        std::cout << "Client #" << clientId << " RX: " << message << std::endl;
+                    rx.append(buffer, (size_t)recvResult);
+                    std::string message;
+                    int opcode = 0;
+                    while (takeWebSocketFrame(rx, message, opcode)) {
+                        if (opcode == 0x8) { closed = true; break; } // close
+                        if (opcode != 0x1 && opcode != 0x2) continue; // ping/pong/continuation: not used by the frontend
+                        const bool binary = opcode == 0x2; // an upload part (DALHAL_FsCommands.h)
+                        if (binary) std::cout << "Client #" << clientId << " RX: binary " << message.size() << " bytes" << std::endl;
+                        else std::cout << "Client #" << clientId << " RX: " << message << std::endl;
 
                         CommandExecutor_LOCK_QUEUE();
                         CommandExecutor::g_pending.push({
@@ -466,11 +474,11 @@ namespace DALHAL {
                                 // sendToClient(int clientId, const std::string& msg, DALHAL::CmdCbType type)
                                 std::string cmd = body.ToString();
                                 return sendToClient(clientId, cmd, type);
-                            }
+                            },
+                            binary
                         });
                         CommandExecutor_UNLOCK_QUEUE();
-                        
-                        // In real implementation, would queue command
+                        message.clear();
                     }
                 }
                 else if (recvResult == 0) {
@@ -492,46 +500,35 @@ namespace DALHAL {
             closesocket(clientSocket);
         }
 
-        // WebSocket frame parsing (simplified)
-        std::string parseWebSocketFrame(const char* buffer, int len) {
-            if (len < 2) return "";
-
-            unsigned char* data = (unsigned char*)buffer;
-            bool fin = (data[0] & 0x80) != 0;
-            int opcode = data[0] & 0x0f;
-
-            if (!fin || opcode != 0x1) return "";  // Only handle text frames
-
-            int payloadLen = data[1] & 0x7f;
-            int headerLen = 2;
-            int maskStart = 2;
-
-            if (payloadLen == 126) {
-                payloadLen = (data[2] << 8) | data[3];
-                headerLen = 4;
-                maskStart = 4;
+        /** takes the first complete frame out of rx (client frames are masked), false when it is not complete yet */
+        static bool takeWebSocketFrame(std::string& rx, std::string& out, int& opcode) {
+            if (rx.size() < 2) return false;
+            const unsigned char* d = (const unsigned char*)rx.data();
+            opcode = d[0] & 0x0f;
+            const bool masked = (d[1] & 0x80) != 0;
+            uint64_t len = d[1] & 0x7f;
+            size_t pos = 2;
+            if (len == 126) {
+                if (rx.size() < 4) return false;
+                len = ((uint64_t)d[2] << 8) | d[3];
+                pos = 4;
+            } else if (len == 127) {
+                if (rx.size() < 10) return false;
+                len = 0;
+                for (int i = 0; i < 8; i++) len = (len << 8) | d[2 + i];
+                pos = 10;
             }
-            else if (payloadLen == 127) {
-                // 64-bit length (simplified, not fully implemented)
-                return "";
+            unsigned char mask[4] = {0, 0, 0, 0};
+            if (masked) {
+                if (rx.size() < pos + 4) return false;
+                std::memcpy(mask, d + pos, 4);
+                pos += 4;
             }
-
-            bool masked = (data[1] & 0x80) != 0;
-            if (!masked) return "";
-
-            unsigned char mask[4];
-            std::memcpy(mask, &data[maskStart], 4);
-
-            int payloadStart = maskStart + 4;
-            if (payloadStart + payloadLen > len) return "";
-
-            std::string result;
-            result.reserve(payloadLen);
-            for (int i = 0; i < payloadLen; i++) {
-                result += static_cast<char>(data[payloadStart + i] ^ mask[i % 4]);
-            }
-
-            return result;
+            if (rx.size() < pos + len) return false;
+            out.resize((size_t)len);
+            for (size_t i = 0; i < (size_t)len; i++) out[i] = (char)(d[pos + i] ^ mask[i % 4]);
+            rx.erase(0, pos + (size_t)len);
+            return true;
         }
 
         // WebSocket frame encoding

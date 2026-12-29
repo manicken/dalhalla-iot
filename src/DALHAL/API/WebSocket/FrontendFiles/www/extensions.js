@@ -17,7 +17,7 @@
   let pendingBuf = null, pendingLabel = '';
 
   async function api(method, url, body) {
-    const r = await fetch(url, { method, body, cache: 'no-store' });
+    const r = await devFetch(url, { method, body, cache: 'no-store' });
     const text = await r.text();
     if (!r.ok) throw new Error(`${r.status} ${text}`);
     return text;
@@ -120,7 +120,7 @@
     try {
       if (!window.Zip) await loadScript('zip.js');
       const entries = [{ name: `${name}/` }];
-      for (const f of files) entries.push({ name: `${name}/${f.rel}`, data: new Uint8Array(await (await fetch(fsUrl(f.path), { cache: 'no-store' })).arrayBuffer()) });
+      for (const f of files) entries.push({ name: `${name}/${f.rel}`, data: new Uint8Array(await (await devFetch(fsUrl(f.path), { cache: 'no-store' })).arrayBuffer()) });
       const a = newEl('a', { href: URL.createObjectURL(await Zip.create(entries)), download: `${name}.zip` });
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);

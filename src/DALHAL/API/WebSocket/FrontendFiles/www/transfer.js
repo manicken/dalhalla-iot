@@ -29,7 +29,7 @@
   let busy = false;
 
   async function http(method, url, body) {
-    const r = await fetch(url, { method, body, cache: 'no-store' });
+    const r = await devFetch(url, { method, body, cache: 'no-store' });
     const text = await r.text();
     if (!r.ok) throw new Error(`${r.status} ${text}`);
     return text;
@@ -80,7 +80,7 @@
     const out = [];
     for (const it of items) {
       if (it.dir || it.name.endsWith('.tmp')) continue;
-      const r = await fetch(fileUrl(`${SCRIPTS_DIR}/${it.name}`), { cache: 'no-store' });
+      const r = await devFetch(fileUrl(`${SCRIPTS_DIR}/${it.name}`), { cache: 'no-store' });
       if (!r.ok) throw new Error(`${SCRIPTS_DIR}/${it.name}: ${r.status}`);
       out.push({ name: it.name, data: new Uint8Array(await r.arrayBuffer()) });
     }

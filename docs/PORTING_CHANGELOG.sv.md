@@ -56,6 +56,30 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
     (DALHAL styr saker) och inget byte medan den kör (QNEthernet är inte byggt för det); kanske med den egna
     W5500-drivern.
   - Utdragen SCK (användarens test): nätet går ner, firmwaren fortsätter köra (de begränsade väntorna).
+- Filoperationer över WebSocket: `fs/mounts|list|get|put|delete|mkdir|rename` (`src/DALHAL/API/DALHAL_FsCommands.cpp`,
+  [API.md](API.md#fs-files)), samma parametrar, texter och statuskoder som HTTP `/fs`. `get` svarar med ett binärt
+  block (ny `dataType` `binary`) på högst 8192 byte; `put` tar binära klientmeddelanden `[1][data]`, vart och ett
+  kvitteras, skrivs via `.tmp`. Binära meddelanden från klienten går genom kommandokön (`PendingRequest.binary`) i
+  alla tre WebSocket-backends (Arduino, ESP-IDF, PC). Första steget mot serielänken: GUI:t och tilläggen behöver då
+  bara den enda kommandokanalen.
+  - GUI:t använder det för alla filer (`devFetch` i `main.js`: Files, Config, Scripts, Extensions, Transfer,
+    tilläggsladdaren); `?fshttp` i URL:en gör att det använder HTTP igen. Rå flashläsning och format är kvar på HTTP
+    (ESP-IDF).
+  - Tillägg: `ctx.fs` (API 3: read, readBytes, write, list, mkdir, remove, rename); `fx` och `script` använder det.
+  - HTTP `/fs` finns kvar för verktyg (`tools/dalhal_flash.py`) och kan stängas av: byggflaggan `DALHAL_FS_HTTP=0`,
+    eller `"fs_http": false` i `Network`-posten i `/sys/cfg.json` (403). Inte i failsafe-läget, som inte läser
+    `/sys/cfg.json`.
+  - Testat: pc_sim (16 kommandokontroller, 14 GUI-kontroller i headless Chrome, alla flikar, 0 HTTP `/fs`-anrop) och
+    Teensy 4.1 (300 KB: put 3,0 s, get 1,85 s; samma GUI-kontroller). Inte testat: ESP32/ESP-IDF-byggena,
+    `"fs_http": false`, `DALHAL_FS_HTTP=0`.
+- Teensy `system/info` har `mac` (Ethernet-MAC:en från säkringarna): den rekursiva raderingen i Files-fliken och
+  bekräftelsen för SD-format behöver dess sista 6 siffror och kunde inte fungera på Teensy förut.
+
+### Rättat
+
+- Teensy-porten av webbservern (`ports/teensy/ESPAsyncWebServer`): en WebSocket stängdes efter en stund under en lång
+  överföring ("ingen data på 90 s" fast data kom). `poll()` läste tiden innan `readWs()` satte `lastRx`, så
+  `now - lastRx` slog runt till ett jättetal. Tiden läses nu efteråt.
 
 ## 2026-12-28
 

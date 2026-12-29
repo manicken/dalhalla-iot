@@ -75,6 +75,10 @@ namespace Network {
         <hostname>.local answers, the device is not found by a service search; set before Begin */
     void SetMdnsServices(bool enabled);
     bool MdnsServicesEnabled();
+    /** the HTTP file route /fs?op=... (FS_Http, for tools), on by default; off = 403, the frontend and the extensions
+        use the fs/... WebSocket commands and are not affected (the "fs_http" of the Network item) */
+    void SetFsHttp(bool enabled);
+    bool FsHttpEnabled();
 
 #if defined(ESP32) || defined(ESP8266) || defined(DALHAL_PLATFORM_TEENSY4)
     enum class Event {

@@ -92,8 +92,10 @@ namespace DALHAL {
         httpd_ws_frame_t frame = {};
         esp_err_t err = httpd_ws_recv_frame(req, &frame, 0); // length only
         if (err != ESP_OK) return err;
-        if (frame.type != HTTPD_WS_TYPE_TEXT) {
-            printf("WS frame is not text, ignored\r\n");
+        // a binary message: an upload part (DALHAL_FsCommands.h), the bytes go to the queue as they are
+        const bool binary = frame.type == HTTPD_WS_TYPE_BINARY;
+        if (frame.type != HTTPD_WS_TYPE_TEXT && !binary) {
+            printf("WS frame is not text or binary, ignored\r\n");
             return ESP_OK;
         }
         if (frame.len == 0) return ESP_OK;
@@ -108,7 +110,7 @@ namespace DALHAL {
         cmd.resize(frame.len);
 
         // absolute failsafe command, handled here as the command queue may be the thing that hangs
-        if (ZeroCopyString(cmd.c_str()).EqualsIC("system/EnterRecoveryMode")) {
+        if (!binary && ZeroCopyString(cmd.c_str()).EqualsIC("system/EnterRecoveryMode")) {
             Platform::Abort("******** FORCED_RECOVERY ********");
         }
 
@@ -122,7 +124,8 @@ namespace DALHAL {
                     return false;
                 }
                 return SendFrame(fd, body.start, body.Length(), FrameType(type));
-            }
+            },
+            binary
         });
         CommandExecutor_UNLOCK_QUEUE();
         return ESP_OK;

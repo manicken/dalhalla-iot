@@ -33,7 +33,8 @@ namespace DALHAL {
     public:
         enum class DataType {
             Json,
-            PlainText
+            PlainText,
+            Binary // file content (fs/get): the client keeps the bytes as they are
         };
         /**
          * Automatically starts the stream on construction.

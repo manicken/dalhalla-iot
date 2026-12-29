@@ -58,6 +58,8 @@ ones) never mix with the answers of other commands:
 - Id 0 marks blocks that are not the answer of a command (the log entries of the PC build).
 - Plain text control messages (e.g. `wifi/set_b64/OK`) carry no id.
 - The serial port has no ids: its commands run one at a time and cannot answer asynchronously.
+- A binary message from the client is queued like a command and gets its own `cmd`/`done`. Only `fs/put` uses
+  them (see [`fs`](#fs-files)); its first byte is the kind (`1` = data of the open upload).
 
 ### Pushed messages (WebSocket)
 
@@ -121,6 +123,26 @@ Commands that work on a device take a path:
 | `system/update` | restart into the recovery updater for a firmware update (ESP32) |
 | `system/HeartbeatLed` | heartbeat LED timing |
 
+### `fs`: files
+
+The file operations of the GUI (Files, Config, Scripts, Extensions, Transfer) and of extensions (`ctx.fs`) go over
+the WebSocket, so they need no second connection. The parameters are the ones of [HTTP `/fs`](#http), as a query
+after the op, values `%XX` encoded; `fs` is `littlefs` (default) or `sd`.
+
+| Command | |
+|---|---|
+| `fs/mounts/` | the mounted filesystems (JSON) |
+| `fs/list/fs=&path=` | the entries of a folder (JSON) |
+| `fs/get/fs=&path=&offset=&len=` | a binary block (`dataType` `binary`) of at most 8192 bytes from `offset`; the GUI reads big files in parts |
+| `fs/put/fs=&path=&size=N` | start an upload: answers `{"status":200,"info":"ready","chunk":8192}`, then send binary messages `[1][data]` (at most `chunk` bytes of data each); each is acked with `{"status":200,"got":N}`, the last one writes the file (via `.tmp`, renamed when complete) and answers `{"status":200,"info":"..."}`. One upload at a time; a new `fs/put` aborts an open one |
+| `fs/delete/fs=&path=[&recursive=1&confirm=<mac suffix>]` | delete a file or empty folder; a folder with its content needs `recursive=1` and `confirm` = the last 6 hex digits of the MAC (`system/info`), else 403 |
+| `fs/mkdir/fs=&path=` | create a folder (409 when it exists) |
+| `fs/rename/fs=&from=&to=` | rename or move |
+
+Answers that are not JSON lists are `{"status":N,"info":"..."}` or `{"status":N,"error":"..."}` with the same
+status codes as HTTP (tag `fs`). The serial port can send these commands too, but `fs/put` needs binary messages,
+so uploads work only over the WebSocket for now.
+
 ### `wifi`
 
 | Command | |
@@ -147,9 +169,14 @@ Port 80 serves:
 
 - `/` and the GUI files (built into the firmware; a file in `/api/` on LittleFS overrides a built in one)
 - `/ws`, the WebSocket
-- `/fs`, file access for the Files tab, on every mounted filesystem (`fs=littlefs` or `sd`):
+- `/fs`, file access for tools (`tools/dalhal_flash.py`, curl, scripts) that do not want to open a WebSocket, on
+  every mounted filesystem (`fs=littlefs` or `sd`):
   `GET /fs?op=mounts`, `GET /fs?op=list&fs=&path=`, `GET`/`PUT`/`DELETE /fs?fs=&path=` (PUT body = file content),
-  `POST /fs?op=mkdir&fs=&path=`, `POST /fs?op=rename&fs=&from=&to=`
+  `POST /fs?op=mkdir&fs=&path=`, `POST /fs?op=rename&fs=&from=&to=`.
+  The GUI does not need it (it uses [`fs/...`](#fs-files); `?fshttp` in the page URL makes it use HTTP again, for
+  tests). It can be turned off without breaking anything else: at build time with `-DDALHAL_FS_HTTP=0`, or at
+  runtime with `"fs_http": false` in the `Network` item of `/sys/cfg.json` (then it answers 403). The failsafe mode
+  does not read `/sys/cfg.json`, so there `/fs` is on unless the build flag removed it (a way to repair the FS).
 - other LittleFS files by their path
 
 OTA: espota on its usual port (PlatformIO upload with the device IP), handled by the recovery updater.

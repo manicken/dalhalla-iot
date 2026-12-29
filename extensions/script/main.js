@@ -56,7 +56,7 @@
 	DalhalExt.register({
 		id: "script",
 		title: "Script",
-		api: 1,
+		api: 3, // ctx.fs
 
 		init(ctx) {
 			ctx.loadCss("style.css");
@@ -66,18 +66,12 @@
 			let dirty = false;
 			let run = null;       // the running script
 
-			// ── LittleFS ──
-			async function fsCall(method, query, body) {
-				const r = await fetch(`/fs?${query}`, { method, body, cache: "no-store" });
-				if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
-				return r;
-			}
-			const fsPath = (p) => `fs=littlefs&path=${encodeURIComponent(p)}`;
+			// ── LittleFS (ctx.fs: over the WebSocket) ──
 			const fsApi = {
-				read: async (p) => (await fsCall("GET", fsPath(p))).text(),
-				readBytes: async (p) => new Uint8Array(await (await fsCall("GET", fsPath(p))).arrayBuffer()),
-				write: async (p, data) => { await fsCall("PUT", fsPath(p), new Blob([typeof data === "string" ? data : toBytes(data)], { type: "application/octet-stream" })); },
-				list: async (p) => (await fsCall("GET", "op=list&" + fsPath(p))).json(),
+				read: (p) => ctx.fs.read(p),
+				readBytes: (p) => ctx.fs.readBytes(p),
+				write: (p, data) => ctx.fs.write(p, typeof data === "string" ? data : toBytes(data)),
+				list: (p) => ctx.fs.list(p),
 			};
 
 			// ── output ──
@@ -238,7 +232,7 @@
 					if (!name.endsWith(".js")) name += ".js";
 				}
 				try {
-					try { await fsCall("POST", "op=mkdir&" + fsPath(SCRIPTS)); } catch (e) { /* exists */ }
+					try { await ctx.fs.mkdir(SCRIPTS); } catch (e) { /* the write below reports a problem */ }
 					await fsApi.write(`${SCRIPTS}/${name}`, editor.get());
 					current = name;
 					dirty = false;

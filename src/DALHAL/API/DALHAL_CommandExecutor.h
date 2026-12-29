@@ -43,8 +43,9 @@
 namespace DALHAL {
 
     struct PendingRequest {
-        std::string command;
+        std::string command; // a command, or the bytes of a binary message (binary)
         CommandCallback cb;
+        bool binary = false; // a binary message of the client (DALHAL_FsCommands.h: an upload part), not a command
     };
 
     /** the answer of a command that goes on after the command returned (CommandExecutor::Detach) */

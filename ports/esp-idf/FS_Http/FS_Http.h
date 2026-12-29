@@ -44,6 +44,11 @@
   fs= selects the filesystem ("littlefs" when missing), see FS_Json::Get.
   An upload is written to <path>.tmp first and replaces the file only when it is complete,
   so a broken upload never leaves a half written cfg.json.
+  The frontend and the extensions use the fs/... WebSocket commands (DALHAL_FsCommands.h), this route is for tools
+  (tools/dalhal_flash.py: one PUT) and for manual fixes from the address bar. It can be turned off without DALHAL
+  losing anything: built without it with -DDALHAL_FS_HTTP=0, or off at runtime with "fs_http": false in the Network
+  item of /sys/cfg.json (403; failsafe mode does not read /sys/cfg.json, there it stays on).
+  Off: op=raw and op=format of the System Info tab are gone too (they exist only here).
 */
 
 #pragma once
@@ -52,7 +57,16 @@
 #define FS_HTTP_USAGE "usage: /fs?op=mounts|list|get|put|delete|mkdir|rename&fs=littlefs&path=/... (rename: &from=/..&to=/..)" \
                       ", /fs?op=raw, POST /fs?op=format&confirm=<last 6 hex digits of the MAC>"
 
+/** 0: the route is not built in (FS_Http::setup does nothing) */
+#ifndef DALHAL_FS_HTTP
+#define DALHAL_FS_HTTP 1
+#endif
+
 namespace FS_Http {
+#if DALHAL_FS_HTTP
     /** adds the /fs route, call after HttpServer::Start() */
     void setup();
+#else
+    inline void setup() {}
+#endif
 }

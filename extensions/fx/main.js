@@ -23,13 +23,12 @@ pixel {
 }
 `;
 	const q = encodeURIComponent;
-	const fsUrl = (path) => `/fs?fs=littlefs&path=${q(path)}`;
 	const hex = (v) => '0x' + (v >>> 0).toString(16).toUpperCase().padStart(8, '0');
 
 	DalhalExt.register({
 		id: 'fx',
 		title: 'FX',
-		api: 1,
+		api: 3, // ctx.fs
 		async init(ctx) {
 			await ctx.loadScript('fxvm.js');
 			await ctx.loadScript('fxc.js');
@@ -47,7 +46,7 @@ pixel {
 			const paramVals = new Map();  // param name -> value (kept over recompiles)
 			const els = {};
 
-			// ---- files ----
+			// ---- files: the device (/fx) through ctx.fs, the examples of the extension with fetch ----
 			async function api(method, url, body) {
 				const r = await fetch(url, { method, body, cache: 'no-store' });
 				const text = await r.text();
@@ -56,13 +55,13 @@ pixel {
 			}
 			async function listFiles() {
 				try {
-					const items = JSON.parse(await api('GET', `/fs?op=list&fs=littlefs&path=${q(DIR)}`));
+					const items = await ctx.fs.list(DIR);
 					return items.filter((it) => !it.dir && /\.fxs$/i.test(it.name)).map((it) => it.name.split('/').pop().replace(/\.fxs$/i, '')).sort();
 				} catch (e) { return []; }
 			}
 			async function writeFile(path, data) {
-				await api('POST', `/fs?op=mkdir&fs=littlefs&path=${q(DIR)}`).catch((e) => { if (!e.message.startsWith('409')) throw e; });
-				await api('PUT', fsUrl(path), new Blob([data], { type: 'application/octet-stream' }));
+				await ctx.fs.mkdir(DIR);
+				await ctx.fs.write(path, data);
 			}
 			async function refreshFiles(select) {
 				const names = await listFiles();
@@ -77,7 +76,7 @@ pixel {
 			async function openFile(name) {
 				if (dirty() && !confirm('Discard the unsaved changes?')) { els.file.value = fileName; return; }
 				try {
-					const text = await api('GET', fsUrl(`${DIR}/${name}.fxs`));
+					const text = await ctx.fs.read(`${DIR}/${name}.fxs`);
 					fileName = name; savedText = text; setText(text); setTitle();
 				} catch (e) { ctx.notify(`${name}.fxs: ${e.message}`, 'error'); }
 			}
@@ -119,7 +118,7 @@ pixel {
 			}
 			async function removeFile() {
 				if (!fileName || !confirm(`Delete ${DIR}/${fileName}.fxs and .fxb?`)) return;
-				for (const ext of ['fxs', 'fxb']) await api('DELETE', fsUrl(`${DIR}/${fileName}.${ext}`)).catch(() => {});
+				for (const ext of ['fxs', 'fxb']) await ctx.fs.remove(`${DIR}/${fileName}.${ext}`).catch(() => {});
 				fileName = ''; savedText = ''; setTitle();
 				await refreshFiles('');
 			}
