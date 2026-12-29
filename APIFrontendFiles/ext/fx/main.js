@@ -8,7 +8,7 @@
  */
 (() => {
 	const DIR = '/fx';
-	const EXAMPLES = ['rainbow', 'sparkle', 'fire', 'spiral', 'twinkle'];
+	const EXAMPLES = ['rainbow', 'sparkle', 'fire', 'spiral', 'twinkle', 'colortest', 'rgbtest'];
 	const FPS = 50;   // the preview when neither the effect (fps) nor a device gives one
 	const TEMPLATE = (name) => `// ${name}: a new effect (the language: docs/FX_EFFECTS.md)
 fx ${name}
@@ -44,6 +44,11 @@ pixel {
 			let N = 100, NC = 16, view = '3d';
 			let devices = [], devUid = '', devStatus = null, statusTimer = null;
 			const paramVals = new Map();  // param name -> value (kept over recompiles)
+			// the LED order (colorOrder) of every strand: the byte order the LEDs take, set on the device live (#order,
+			// the RP2040 orders the bytes in fx_bitplanes16), "keep in cfg" stores it; the example colortest shows
+			// white-red-green-blue-white..., so a wrong order shows at once
+			const ORDERS = ['GRB', 'RGB', 'RBG', 'GBR', 'BRG', 'BGR'];
+			const STRANDS = 16;           // the RP2040 has 16 outputs
 			const els = {};
 
 			// ---- files: the device (/fx) through ctx.fs, the examples of the extension with fetch ----
@@ -423,7 +428,11 @@ pixel {
 					if (opsDiff.key !== devUid + st.opHash) readOpsDiff(devUid, st.opHash);
 					parts.push(newEl('div', { cls: 'fx-note', text: opsDiff.text }));
 				}
+				const asked = orderList(), applied = orderList(true);
+				if (st.link && st.applied && st.applied.set && st.timing && st.applied.timing !== st.timing) parts.push(newEl('div', { cls: 'fx-warn', text: `timing: the RP2040 uses ${st.applied.timing}, not ${st.timing} (RP2040 firmware without APA106 timing?)` }));
+				if (st.link && st.applied && st.applied.set && applied !== asked) parts.push(newEl('div', { cls: 'fx-warn', text: `LED order: the RP2040 uses ${applied}, not ${asked} (RP2040 firmware without colour orders?)` }));
 				els.devInfo.replaceChildren(...parts);
+				buildOrders();
 				// the preview uses the size of the device: the LEDs the effect gets (leds = per strand minus skip)
 				const devN = st.leds || st.ledsPerChannel;
 				if (st.channels && devN && (st.channels !== NC || devN !== N)) {
@@ -485,6 +494,76 @@ pixel {
 					ctx.notify(r.ok ? `${devUid} starts with ${path} now` : `cfg not saved: ${(r.log || []).slice(-1)[0] || 'see the log'}`, r.ok ? 'success' : 'error');
 				} catch (e) { ctx.notify(`cfg: ${e.message}`, 'error'); }
 			}
+			/** the LED order of strand c on the device: asked (the cfg or #order), or applied (what the RP2040 confirmed) */
+			function orderOf(c, applied) {
+				const st = devStatus, src = applied ? st && st.applied : st;
+				const names = (src && Array.isArray(src.colorOrder) && src.colorOrder) || [];
+				return ORDERS.includes(names[c]) ? names[c] : 'GRB';
+			}
+			/** the orders as colorOrder text: one name when all are the same, else a list without the GRB at the end */
+			function orderText(list) {
+				if (list.every((o) => o === list[0])) return list[0];
+				const a = list.slice();
+				while (a.length > 1 && a[a.length - 1] === 'GRB') a.pop();
+				return a.join(',');
+			}
+			const orderList = (applied) => orderText(Array.from({ length: STRANDS }, (_, c) => orderOf(c, applied)));
+			let orderKey = null;
+			function buildOrders() {
+				if (!els.orderEach) return;
+				const on = !!(devUid && devStatus);
+				const list = Array.from({ length: STRANDS }, (_, c) => orderOf(c));
+				const timing = (devStatus && devStatus.timing) || 'ws2812';
+				const key = devUid + '|' + on + '|' + list.join(',') + '|' + timing;
+				if (key === orderKey) return;   // not rebuilt at every status read: an open select stays open
+				orderKey = key;
+				const opts = () => ORDERS.map((n) => newEl('option', { value: n, text: n }));
+				const same = list.every((o) => o === list[0]);
+				els.orderAll.replaceChildren(...opts(), newEl('option', { value: '', text: 'mixed', disabled: true }));
+				els.orderAll.value = same ? list[0] : '';
+				els.orderAll.disabled = els.orderKeep.disabled = els.timing.disabled = !on;
+				els.timing.value = timing;
+				els.orderEach.replaceChildren(...list.map((o, c) => {
+					const sel = newEl('select', { title: `strand ${c}`, onchange: () => { const l = list.slice(); l[c] = sel.value; setOrders(l); } }, ...opts());
+					sel.value = o;
+					sel.disabled = !on;
+					return newEl('label', {}, `${c} `, sel);
+				}));
+			}
+			async function setOrders(list) {
+				const text = orderText(list);
+				try {
+					const a = JSON.parse(await ctx.request(`hal/write/string/${devUid}#order/${text}`, 'hal/write/string', 5000));
+					if (a.error) throw new Error(a.error);
+				} catch (e) { ctx.notify(`${devUid}: LED order: ${e.message}`, 'error'); }
+				await settled();
+			}
+			/** the status after SETTINGS went to the RP2040 and it answered (the device sends it from its loop) */
+			async function settled() {
+				await new Promise((res) => setTimeout(res, 400));
+				await readStatus(false);
+			}
+			async function setTiming(t) {
+				try {
+					const a = JSON.parse(await ctx.request(`hal/write/string/${devUid}#timing/${t}`, 'hal/write/string', 5000));
+					if (a.error) throw new Error(a.error);
+				} catch (e) { ctx.notify(`${devUid}: timing: ${e.message}`, 'error'); }
+				await settled();
+			}
+			async function keepOrderInCfg() {
+				if (!ctx.config) { ctx.notify('needs a newer GUI (extension API 2)', 'error'); return; }
+				const text = orderList(), timing = (devStatus && devStatus.timing) || 'ws2812';
+				try {
+					const cfg = await ctx.config.read();
+					const item = findUid(cfg, devUid);
+					if (!item) { ctx.notify(`${devUid} is not in /hal/cfg.json`, 'error'); return; }
+					if (!confirm(`Set "colorOrder": "${text}" and "timing": "${timing}" for ${devUid} in /hal/cfg.json? The device then starts with them.`)) return;
+					if (text === 'GRB') delete item.colorOrder; else item.colorOrder = text;
+					if (timing === 'ws2812') delete item.timing; else item.timing = timing;
+					const r = await ctx.config.apply(cfg);
+					ctx.notify(r.ok ? `${devUid}: colorOrder ${text}, timing ${timing} kept in the cfg` : `cfg not saved: ${(r.log || []).slice(-1)[0] || 'see the log'}`, r.ok ? 'success' : 'error');
+				} catch (e) { ctx.notify(`cfg: ${e.message}`, 'error'); }
+			}
 			function findUid(list, uid) {
 				for (const it of list || []) {
 					if (it && it.uid === uid) return it;
@@ -538,6 +617,16 @@ pixel {
 				const prevBar = newEl('div', { cls: 'fx-bar' }, viewSel, els.nc, newEl('span', { text: '×' }), els.n,
 					btn('⟲ restart', () => restart(), 'T from 0, state cleared'), els.perf);
 				els.params = newEl('div', { cls: 'fx-params' });
+				els.orderAll = newEl('select', { onchange: () => { if (els.orderAll.value) setOrders(Array(STRANDS).fill(els.orderAll.value)); } });
+				els.orderEach = newEl('div', { cls: 'fx-ledtypes' });
+				els.orderKeep = btn('keep in cfg', keepOrderInCfg, 'store the LED order and the timing (colorOrder, timing) of the device in /hal/cfg.json');
+				els.timing = newEl('select', { title: 'the bit timing of all 16 strands (one PIO program on the RP2040)', onchange: () => setTiming(els.timing.value) },
+					newEl('option', { value: 'ws2812', text: 'WS2812 (800 kHz)' }), newEl('option', { value: 'apa106', text: 'APA106 / PT9823' }));
+				const orderBox = newEl('details', { cls: 'fx-note' }, newEl('summary', { text: 'LED type (timing, colour byte order)' }),
+					newEl('div', { cls: 'fx-bar' }, newEl('span', { text: 'timing' }), els.timing, newEl('span', { text: 'order, all strands' }), els.orderAll, els.orderKeep,
+						newEl('a', { href: '#', text: 'colortest', title: 'the example colortest: white, red, green, blue, white …', onclick: (e) => { e.preventDefault(); openExample('colortest'); } })),
+					newEl('div', { text: 'Set on the device at once (until a reload). The timing is for all strands: APA106 / PT9823 (5/8 mm LEDs) need longer 1-bits than WS2812, with the wrong one they flicker and show wrong colours. With colortest every LED shows white → red → green → blue → white; another sequence = another order. GRB = WS2812.' }),
+					els.orderEach);
 
 				els.dev = newEl('select', { onchange: onDevice });
 				els.live = newEl('input', { type: 'checkbox', checked: true });
@@ -549,7 +638,7 @@ pixel {
 					newEl('div', { cls: 'fx-bar' }, els.dev, btn('↻', refreshDevices, 'read the devices again')),
 					newEl('div', { cls: 'fx-bar' }, els.send, els.def, els.keep),
 					newEl('label', { cls: 'fx-note' }, els.live, ' params change on the device too (when it runs this effect)'),
-					els.devInfo);
+					els.devInfo, orderBox);
 
 				page.append(newEl('div', { cls: 'fx-wrap' },
 					newEl('div', { cls: 'fx-left' }, bar, host, els.msg),

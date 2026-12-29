@@ -448,6 +448,9 @@ namespace DALHAL {
         DALHAL_CMD_EXEC_ENTRY_WFLAG("delete", FsCommands::Exec_Delete, CommandNode::Flags::DANGER, "fs/delete/fs=&path=: a file or an empty folder (&recursive=1&confirm=<last 6 hex digits of the MAC>: a folder with its content)"),
         DALHAL_CMD_EXEC_ENTRY("mkdir", FsCommands::Exec_Mkdir, "fs/mkdir/fs=&path=: a folder"),
         DALHAL_CMD_EXEC_ENTRY("rename", FsCommands::Exec_Rename, "fs/rename/fs=&from=&to=: rename/move within one filesystem"),
+        DALHAL_CMD_EXEC_ENTRY_WFLAG("format", FsCommands::Exec_Format, CommandNode::Flags::DANGER, "fs/format/confirm=<last 6 hex digits of the MAC>: format LittleFS, ALL files are lost (save fs/raw first); mounted again after it"),
+        DALHAL_CMD_EXEC_ENTRY("rawinfo", FsCommands::Exec_RawInfo, "fs/rawinfo: the size of the raw LittleFS image (fs/raw) and a file name for it"),
+        DALHAL_CMD_EXEC_ENTRY("raw", FsCommands::Exec_Raw, "fs/raw/offset=0&len=8192: a part of the LittleFS partition as it is on flash (binary block), the backup before a format; ESP32 and Teensy 4"),
     };
 
     static constexpr CommandNode LogItems[] = {

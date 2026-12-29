@@ -145,7 +145,7 @@
       live[title] = table;
       panel.append(table);
       if (title === 'Firmware' && j.partition && j.partition.recovery_layout && j.recovery && j.recovery.available !== false) panel.append(updaterButton());
-      if (title === 'LittleFS' && j.framework === 'esp-idf') panel.append(fsActions(j)); // /fs?op=raw|format: ESP-IDF only
+      if (title === 'LittleFS') panel.append(fsActions(j)); // fs/raw (ESP32, Teensy 4), fs/format (all but pc_sim)
       if (title === 'SD card') panel.append(sdActions(j.sd));
       body.append(panel);
     }
@@ -166,9 +166,10 @@
     return newEl('div', { cls: 'si-actions' }, b);
   }
 
-  // ── LittleFS: raw backup and format (/fs?op=raw, POST /fs?op=format&confirm=<MAC suffix>) ──
-  // Never formatted automatically: a filesystem that does not mount can still be saved raw and taken apart on
-  // a PC (mklittlefs -u). The format button always downloads the raw backup first.
+  // ── LittleFS: raw backup and format (fs/rawinfo + fs/raw, fs/format/confirm=<MAC suffix>) ──
+  // Over the WebSocket, so also over the serial bridge (the network does not have to work). Never formatted
+  // automatically: a filesystem that does not mount can still be saved raw and taken apart on a PC (mklittlefs -u).
+  // The format button always downloads the raw backup first (ESP32 and Teensy 4; elsewhere it asks).
 
   function note(text) {
     const n = el('si-note');
@@ -176,23 +177,33 @@
     n.hidden = !text;
   }
 
-  /** downloads the whole partition and saves it, resolves when the file is complete, throws on an error */
-  async function rawBackup() {
-    const r = await fetch('/fs?op=raw', { cache: 'no-store' });
-    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
-    const total = Number(r.headers.get('X-Partition-Size')) || 0;
-    const name = (/filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '') || [])[1] || 'littlefs.bin';
-    const reader = r.body.getReader();
+  /** a fs/ command: the bytes of a binary block, or the JSON answer ({status, info | error, ...}) */
+  async function fsCmd(cmd, timeoutMs) {
+    const r = await wsRequest(cmd, 'fs', timeoutMs || 15000, { raw: true });
+    if (r.dataType === 'binary') return r.bytes.slice();
+    return JSON.parse(new TextDecoder().decode(r.bytes));
+  }
+  const fsErr = (j) => new Error(`${j.status} ${j.error || j.info || ''}`);
+
+  /** downloads the whole partition and saves it: { name, size }, null when dlg.cancelled was set (nothing saved);
+      throws on an error. dlg: a busyDialog (modal.js), checked between the parts */
+  async function rawBackup(dlg) {
+    dlg.step('raw backup: asking for the size…');
+    const info = await fsCmd('fs/rawinfo');
+    if (info.status !== 200) throw fsErr(info);
+    const total = info.size, name = info.name || 'littlefs.bin';
     const parts = [];
     let got = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      parts.push(value);
-      got += value.length;
-      note(`raw backup: ${fmtBytes(got)}${total ? ` of ${fmtBytes(total)} (${Math.round(got * 100 / total)} %)` : ''}`);
+    while (got < total) { // in parts of 8192: no command blocks the device long, also on a slow link
+      if (dlg.cancelled) return null;
+      const b = await fsCmd(`fs/raw/offset=${got}&len=8192`, 30000);
+      if (!(b instanceof Uint8Array)) throw fsErr(b);
+      if (!b.length) break;
+      parts.push(b);
+      got += b.length;
+      dlg.step(`raw backup: ${fmtBytes(got)} of ${fmtBytes(total)} (${Math.round(got * 100 / total)} %)`, name, got, total);
     }
-    if (total && got !== total) throw new Error(`only ${fmtBytes(got)} of ${fmtBytes(total)} received`);
+    if (got !== total) throw new Error(`only ${fmtBytes(got)} of ${fmtBytes(total)} received`);
     const url = URL.createObjectURL(new Blob(parts, { type: 'application/octet-stream' }));
     const a = newEl('a', { href: url });
     a.download = name;
@@ -200,8 +211,17 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
-    note(`raw backup saved as ${name} (${fmtBytes(got)})`);
-    return name;
+    return { name, size: got };
+  }
+
+  const dialog = (title, cancel) => busyDialog(title, { cancel, onMsg: (t) => note(t) });
+
+  async function backupOnly() {
+    const dlg = dialog('Raw backup of LittleFS', 'cancel');
+    try {
+      const r = await rawBackup(dlg);
+      dlg.done(r ? `raw backup saved as ${r.name} (${fmtBytes(r.size)})` : 'raw backup cancelled, nothing was saved');
+    } catch (e) { dlg.done(`raw backup failed: ${e.message}`, true); }
   }
 
   async function format(j) {
@@ -211,29 +231,35 @@
     const typed = prompt(
       (mounted ? 'The filesystem is mounted and in use: formatting erases ALL files (cfg, scripts, the web files).\n\n'
                : 'The filesystem is not mounted. Formatting erases what is left of it.\n\n') +
-      'A raw backup of the whole partition is downloaded first.\n\n' +
+      'A raw backup of the whole partition is downloaded first; it can be skipped while it runs.\n\n' +
       `To confirm, type the last 6 hex digits of the MAC of this device (${mac}):`);
     if (typed === null) return;
     if (typed.trim().toUpperCase() !== suffix) { note('format cancelled: the MAC digits do not match'); return; }
+    // the MAC digits are the decision: skipping the backup formats at once (not needed, or started by habit)
+    const dlg = dialog('Format LittleFS', 'skip the backup, format now');
+    let backup;
     try {
-      await rawBackup();
+      const r = await rawBackup(dlg);
+      backup = r ? `raw backup saved as ${r.name}` : 'raw backup skipped';
     } catch (e) {
-      if (!confirm(`The raw backup failed (${e.message}).\n\nFormat anyway, WITHOUT a backup?`)) { note(`format cancelled, the backup failed: ${e.message}`); return; }
+      if (!confirm(`The raw backup failed (${e.message}).\n\nFormat anyway, WITHOUT a backup?`)) { dlg.done(`format cancelled, the backup failed: ${e.message}`, true); return; }
+      backup = 'no raw backup (it failed)';
     }
-    note('formatting...');
+    dlg.noCancel();
+    dlg.step('formatting… (the device does not answer meanwhile)');
     try {
-      const r = await fetch(`/fs?op=format&confirm=${encodeURIComponent(typed.trim())}`, { method: 'POST' });
-      note(`format: ${r.status} ${await r.text()}`);
+      const r = await fsCmd(`fs/format/confirm=${encodeURIComponent(typed.trim())}`, 120000); // an erase can take a while
+      dlg.done(`${backup}; format: ${r.error || r.info || r.status}`, r.status !== 200);
     } catch (e) {
-      note(`format failed: ${e.message}`);
+      dlg.done(`${backup}; format failed: ${e.message}`, true);
     }
     refresh();
   }
 
   function fsActions(j) {
     const backup = newEl('button', { cls: 'cmd-btn', text: '⬇ raw backup', title: 'download the whole LittleFS partition as it is on flash (also when it does not mount); unpack it on a PC with mklittlefs -u, write it back with the recovery (filesystem image) or esptool' });
-    backup.addEventListener('click', () => rawBackup().catch((e) => note(`raw backup failed: ${e.message}`)));
-    const fmt = newEl('button', { cls: 'cmd-btn', text: '⚠ format', title: 'erase the filesystem; downloads the raw backup first, asks for the last 6 hex digits of the MAC' });
+    backup.addEventListener('click', backupOnly);
+    const fmt = newEl('button', { cls: 'cmd-btn', text: '⚠ format', title: 'erase the filesystem; asks for the last 6 hex digits of the MAC, downloads the raw backup first (can be skipped)' });
     fmt.addEventListener('click', () => format(j));
     return newEl('div', { cls: 'si-actions' }, backup, fmt);
   }

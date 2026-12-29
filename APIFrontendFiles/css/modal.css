@@ -233,3 +233,13 @@
   font-family: monospace;
 }
 
+/* busyDialog (modal.js): a long task with progress, optional cancel */
+.busy { display: flex; flex-direction: column; gap: 8px; padding: 12px; min-width: 0; }
+.busy-text { font-weight: 600; }
+.busy-text.err { color: var(--c-red); }
+.busy-bar { width: 100%; height: 14px; }
+.busy-file { font-family: monospace; font-size: 12px; color: var(--fg-subtle); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 1em; }
+.busy-list { font-family: monospace; font-size: 12px; max-height: 160px; overflow: auto; }
+.busy-list .err { color: var(--c-red); }
+.busy-list:empty { display: none; }
+.busy-foot { display: flex; justify-content: flex-end; padding: 8px 12px; }

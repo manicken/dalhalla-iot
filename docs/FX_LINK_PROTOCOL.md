@@ -74,7 +74,7 @@ gets no action: a bad CRC is counted and ignored (the ESP32 times out and sends 
 | 0x13 | `FX_DEFAULT` | — | — |
 | 0x20 | `PARAM_SET` | `index u8, value i32` | `value i32` (after clamping to its range) |
 | 0x21 | `PARAM_GET` | `index u8` | `value i32, min i32, max i32, name str` |
-| 0x22 | `SETTINGS` | `brightness u8, maxBrightness u8, fps u8, flags u8` [`, skip u16`] | the same, as applied |
+| 0x22 | `SETTINGS` | `brightness u8, maxBrightness u8, fps u8, flags u8` [`, skip u16` [`, order u8` × k]] | the same, as applied |
 | 0x23 | `POWER` | later, section 5.5.2 | |
 | 0x24 | `TEST` | later, section 5.5.2 | |
 | 0x30 | `STATUS` | — | section 5.3 |
@@ -106,10 +106,17 @@ A 4 KB FXB takes about 30 ms at 2 Mbaud, the answers included.
   - `maxBrightness`: the hard cap (5.5.1); `brightness` is clamped to it.
   - `fps` 1..100 (default 50).
   - `flags` bit 0: output on (0 = all LEDs dark, the effect keeps running); bit 1: reverse (the wiring: the
-    effect's i = 0 is the far end of the strand).
+    effect's i = 0 is the far end of the strand); bit 2: APA106 timing for all 16 strands (APA106 / PT9823: '1' high
+    1.4 µs, '0' high 0.4 µs, PIO program `ws28xx_16ch_apa106`), else WS2812 (800 kHz). The RP2040 changes the PIO
+    program at the next latch. An RP2040 firmware without it answers the bit as 0.
   - `skip` (optional, then 6 bytes, the answer has it too): the first LEDs of every strand kept dark (the wiring),
     the effect renders N = LEDs per strand − skip. The ESP32 sends the 4 byte form when skip = 0 and no reverse,
     so older RP2040 firmware (4 bytes only) still works.
+  - `order` × k (optional, k = 0..16 after `skip`, so 6 + k bytes): the colour byte order of strands 0..k−1 (the LED
+    type): 0 = GRB (WS2812, the default), 1 = RGB, 2 = RBG, 3 = GBR, 4 = BRG, 5 = BGR; the strands after them are
+    GRB, an unknown code is GRB. Applied where the bit planes are built (`fx_bitplanes16`), so the effects always
+    work in r, g, b. The answer has the orders as applied, one per sent order. The ESP32 sends no orders when all
+    are GRB (an RP2040 firmware without orders takes 4 or 6 bytes only).
 - The settings are not stored on the RP2040. The ESP32 sends `SETTINGS` and the FXB after every reboot of the
   RP2040 (`bootId` changed in `STATUS`).
 

@@ -39,6 +39,10 @@
 #include <fstream>
 #else
 #include <Support/FS_Json.h>
+#include <LittleFS.h>        // the LittleFS object: format (FS_Json.h has only FS.h on the Arduino backend)
+#endif
+#if defined(DALHAL_PLATFORM_ESP32)
+#include <esp_partition.h>   // the raw image of the LittleFS partition
 #endif
 
 namespace DALHAL {
@@ -149,6 +153,64 @@ namespace DALHAL {
         static bool Rename(FsH fs, const std::string& a, const std::string& b) { return fs->rename(a.c_str(), b.c_str()); }
         static bool RemoveRec(FsH fs, const std::string& p, uint32_t& count) { return FS_Json::RemoveRecursive(*fs, p.c_str(), count); }
         static bool ConfirmOk(const std::string& c) { return FS_Json::ConfirmOk(c.c_str()); }
+#endif
+
+        // ---------------- the LittleFS partition itself: format and the raw image ----------------
+        // FormatLittleFS: nullptr = formatted and mounted, else the error text.
+        // RawSize / RawRead: the partition as it is on flash, mounted or not (0 / false: not on this platform).
+#if defined(DALHAL_PLATFORM_PC)
+        static const char* FormatLittleFS() { return "not in the simulation (its LittleFS is a folder of the PC)"; }
+        static uint32_t RawSize() { return 0; }
+        static bool RawRead(uint32_t, uint8_t*, uint32_t) { return false; }
+#elif defined(DALHAL_PLATFORM_TEENSY4)
+        static const char* FormatLittleFS() {
+            Platform::WatchdogFeed();
+            const bool ok = LittleFS.format(); // quickFormat: stays mounted
+            Platform::WatchdogFeed();
+            return ok ? nullptr : "format failed";
+        }
+        // memory mapped (FlexSPI): the top of the program flash, the same place as LittleFS_Program::begin takes
+#if defined(ARDUINO_TEENSY41)
+        static const uint32_t TEENSY_FLASH_SIZE = 0x7C0000u;
+#elif defined(ARDUINO_TEENSY40)
+        static const uint32_t TEENSY_FLASH_SIZE = 0x1F0000u;
+#else
+        static const uint32_t TEENSY_FLASH_SIZE = 0;
+#endif
+        static uint32_t RawSize() { return TEENSY_FLASH_SIZE ? ((DALHAL_TEENSY_FS_BYTES + 0xFFFFu) & 0xFFFF0000u) : 0; }
+        static bool RawRead(uint32_t off, uint8_t* buf, uint32_t n) {
+            memcpy(buf, (const uint8_t*)(0x60000000u + TEENSY_FLASH_SIZE - RawSize() + off), n);
+            return true;
+        }
+#elif defined(DALHAL_PLATFORM_ESP32)
+        static const esp_partition_t* FsPartition() {
+#if defined(DALHAL_BACKEND_ESPIDF)
+            const char* label = LittleFS.partitionLabel();
+#else
+            const char* label = "spiffs"; // LITTLEFS_BEGIN_FUNC_CALL (System.h)
+#endif
+            return esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, label);
+        }
+        static const char* FormatLittleFS() {
+            if (FsPartition() == nullptr) return "no filesystem partition";
+            // esp_littlefs: a mounted partition is unmounted, formatted and mounted again (open files are gone)
+            if (!LittleFS.format()) return "format failed";
+#if defined(DALHAL_BACKEND_ESPIDF)
+            if (!LittleFS.isMounted() && !LittleFS.begin(false)) return "formatted, but the mount failed";
+#else
+            if (!LittleFS.begin(false, "/LittleFS", 10, "spiffs")) return "formatted, but the mount failed";
+#endif
+            return nullptr;
+        }
+        static uint32_t RawSize() { const esp_partition_t* p = FsPartition(); return p ? (uint32_t)p->size : 0; }
+        static bool RawRead(uint32_t off, uint8_t* buf, uint32_t n) {
+            const esp_partition_t* p = FsPartition();
+            return p != nullptr && esp_partition_read(p, off, buf, n) == ESP_OK;
+        }
+#else // ESP8266: only the format (it mounts a mounted filesystem again itself)
+        static const char* FormatLittleFS() { return LittleFS.format() ? nullptr : "format failed"; }
+        static uint32_t RawSize() { return 0; }
+        static bool RawRead(uint32_t, uint8_t*, uint32_t) { return false; }
 #endif
 
         // ---------------- the parameters: the query of the HTTP route ----------------
@@ -378,6 +440,71 @@ namespace DALHAL {
             else if (Exists(fs, to)) Reply(cb, 409, "target already exists");
             else if (!Rename(fs, from, to)) Reply(cb, 500, "rename failed");
             else Reply(cb, 200, "OK");
+            return HALOperationResult::Success;
+        }
+
+        // Never automatic (a filesystem that does not mount can still be saved with fs/raw first): only with the last
+        // 6 hex digits of this device's MAC, so a command meant for another device does nothing. LittleFS only (the
+        // SD card: system/sd/format). Works also when LittleFS is not mounted: that is when it is needed.
+        HALOperationResult Exec_Format(ZeroCopyString& zcStr, CommandCallback cb) {
+            std::string name, confirm;
+            Param(zcStr, "fs", name);
+            if (!name.empty() && name != "littlefs") { Reply(cb, 400, "only fs=littlefs (the SD card: system/sd/format)"); return HALOperationResult::Success; }
+            Param(zcStr, "confirm", confirm);
+#if defined(DALHAL_PLATFORM_PC)
+            Reply(cb, 501, FormatLittleFS());
+#else
+            if (!ConfirmOk(confirm)) { Reply(cb, 403, "confirm= must be the last 6 hex digits of the MAC of this device (System Info)"); return HALOperationResult::Success; }
+            PutAbort(); // its file is gone with the format
+            printf("fs/format: formatting LittleFS\r\n");
+            const char* err = FormatLittleFS();
+            if (err != nullptr) Reply(cb, 500, err);
+            else Reply(cb, 200, "OK, formatted and mounted: upload the files, then restart the device");
+#endif
+            return HALOperationResult::Success;
+        }
+
+        /** the size of the raw image (fs/raw) and the file name to save it as */
+        HALOperationResult Exec_RawInfo(ZeroCopyString& zcStr, CommandCallback cb) {
+            (void)zcStr;
+            const uint32_t size = RawSize();
+            if (size == 0) { Reply(cb, 501, "no raw image of LittleFS on this platform"); return HALOperationResult::Success; }
+            char name[32] = "littlefs.bin";
+#if !defined(DALHAL_PLATFORM_PC)
+            char suffix[7];
+            FS_Json::MacSuffix(suffix);
+            snprintf(name, sizeof(name), "littlefs_%s.bin", suffix);
+#endif
+            BlockStreamer bs(cb, "fs", BlockStreamer::DataType::Json);
+            StringBuilderStreamer& sbs = bs.writer();
+            sbs.write_json_object_begin();
+            sbs.write_jsonNumber(F("status"), (uint32_t)200);
+            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("size"), size);
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("name"), name);
+            sbs.write_json_object_end();
+            return HALOperationResult::Success;
+        }
+
+        // A part of the LittleFS partition as it is on flash, mounted or not: the backup before a format, and a
+        // filesystem that does not mount can be taken apart on a PC (mklittlefs -u). DALHAL keeps running, a file
+        // written during the download can be half in the copy.
+        HALOperationResult Exec_Raw(ZeroCopyString& zcStr, CommandCallback cb) {
+            const uint32_t size = RawSize();
+            if (size == 0) { Reply(cb, 501, "no raw image of LittleFS on this platform"); return HALOperationResult::Success; }
+            const uint32_t offset = ParamU32(zcStr, "offset", 0);
+            uint32_t len = ParamU32(zcStr, "len", FS_CMD_CHUNK);
+            if (len > FS_CMD_CHUNK) len = FS_CMD_CHUNK;
+            if (offset >= size) len = 0;                       // past the end: an empty block
+            else if (len > size - offset) len = size - offset;
+            BlockStreamer bs(cb, "fs", BlockStreamer::DataType::Binary);
+            StringBuilderStreamer& sbs = bs.writer();
+            uint8_t buf[512];
+            for (uint32_t done = 0; done < len; ) {
+                const uint32_t n = (len - done < sizeof(buf)) ? len - done : (uint32_t)sizeof(buf);
+                if (!RawRead(offset + done, buf, n)) break;    // a read error: a short block (the client sees the size)
+                sbs.write((const char*)buf, n);
+                done += n;
+            }
             return HALOperationResult::Success;
         }
 

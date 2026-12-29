@@ -49,6 +49,7 @@
   // ── the page ──
   const msgEl = newEl('div', { id: 'ex-msg' });
   const listEl = newEl('div', { id: 'ex-list' });
+  const bridgeNote = newEl('div', { cls: 'xp-note', hidden: true });   // via the serial bridge: where they come from
   const previewEl = newEl('div', { id: 'ex-preview' });
   const fileIn = newEl('input', { type: 'file', accept: '.zip,application/zip', hidden: true });
   const installBtn = newEl('button', { cls: 'cmd-btn', text: '⬆ install', disabled: true, onclick: () => install() });
@@ -63,7 +64,7 @@
     newEl('div', { cls: 'xp-panel' }, newEl('h3', { text: 'Installed' }),
       newEl('div', { cls: 'xp-note', text: `The folders in ${BASE} of LittleFS. An extension that is off is kept `
         + '(its folder gets a leading _). Extensions never run in /failsafe/, and ?noext turns them off for one visit.' }),
-      listEl, newEl('div', { cls: 'btn-row' }, newEl('button', { cls: 'cmd-btn', text: '↻ refresh', onclick: () => refresh() }), reloadBtn)),
+      bridgeNote, listEl, newEl('div', { cls: 'btn-row' }, newEl('button', { cls: 'cmd-btn', text: '↻ refresh', onclick: () => refresh() }), reloadBtn)),
     newEl('div', { cls: 'xp-panel' }, newEl('h3', { text: 'Install' }),
       newEl('div', { cls: 'xp-note', text: 'A .zip with the folder of an extension (<name>/main.js …), or its files '
         + '(main.js … at the top, the name comes from the zip name), or the full path (api/ext/<name>/…). '
@@ -77,26 +78,51 @@
     let items;
     try { items = (await list(BASE)).filter((it) => it.dir); } catch (e) { items = []; }   // no /api/ext yet
     // a top level const (ext-loader.js) is not a property of window: typeof, not window.DalhalExt
-    const states = (typeof DalhalExt !== 'undefined' ? DalhalExt.list() : []);
-    listEl.replaceChildren();
-    if (!items.length) { listEl.append(newEl('div', { cls: 'xp-note', text: 'no extensions installed' })); return; }
-    for (const it of items.sort((a, b) => a.name.localeCompare(b.name))) {
+    const loader = typeof DalhalExt !== 'undefined';
+    const states = loader ? DalhalExt.list() : [];
+    // where they come from: on the device only, or via the serial bridge also from the repo (ext-loader.js)
+    const src = loader ? DalhalExt.sources() : { bridge: null, repo: [], used: {} };
+    bridgeNote.textContent = src.bridge === 'repo'
+      ? 'Over the serial bridge: the extensions of the repo (APIFrontendFiles/ext/) are used before the ones '
+        + 'installed on the device. The buttons act on the device copy.'
+      : src.bridge === 'device' ? 'Over the serial bridge, only the extensions installed on the device (--device-ext).' : '';
+    bridgeNote.hidden = !src.bridge;
+
+    // one row per name: the device folder (<name>, or _<name> when off) and / or the repo folder
+    const rows = new Map();
+    for (const it of items) {
       const folder = it.name.split('/').pop();
       const on = !/^[_.]/.test(folder);
-      const name = on ? folder : folder.slice(1);
+      rows.set(on ? folder : folder.slice(1), { folder, on });
+    }
+    for (const name of src.repo) if (!rows.has(name)) rows.set(name, null);
+    listEl.replaceChildren();
+    if (!rows.size) { listEl.append(newEl('div', { cls: 'xp-note', text: 'no extensions installed' })); return; }
+
+    for (const name of [...rows.keys()].sort((a, b) => a.localeCompare(b))) {
+      const dev = rows.get(name);                       // null: only in the repo
+      const inRepo = src.repo.includes(name);
       let files = [];
-      try { files = await walk(`${BASE}/${folder}`); } catch (e) { /* listed below as 0 files */ }
-      const st = states.find((s) => s.folder === folder);
-      const state = !on ? 'off' : (st ? st.state : 'not loaded (reload the page)');
-      const hasMain = files.some((f) => f.rel === 'main.js');
-      listEl.append(newEl('div', { cls: 'ex-row' + (on ? '' : ' off') },
-        newEl('div', { cls: 'ex-name' }, newEl('b', { text: name }),
-          newEl('span', { cls: 'ex-info', text: ` ${files.length} files, ${fmtSize(files.reduce((n, f) => n + f.size, 0))}` })),
+      if (dev) try { files = await walk(`${BASE}/${dev.folder}`); } catch (e) { /* listed below as 0 files */ }
+      const used = src.used[name];                      // where the running main.js came from (undefined: not loaded)
+      const st = states.find((s) => s.folder === name);
+      const state = used ? (st ? st.state : 'not loaded') : (dev && !dev.on ? 'off' : 'not loaded (reload the page)');
+      const hasMain = !dev || used === 'repo' || files.some((f) => f.rel === 'main.js');
+      // "found in: repo + device (off) · used: repo"
+      const found = [inRepo && 'repo', dev && (dev.on ? 'device' : 'device (off)')].filter(Boolean).join(' + ');
+      const usedText = used === 'repo' ? 'repo' + (dev ? ' (the device copy is not used)' : '')
+        : used === 'device' ? 'device' : 'none';
+      const info = dev ? ` ${files.length} files, ${fmtSize(files.reduce((n, f) => n + f.size, 0))} on the device`
+        : ' only in APIFrontendFiles/ext/ (not installed on the device)';
+      listEl.append(newEl('div', { cls: 'ex-row' + (used || (dev && dev.on) ? '' : ' off') },
+        newEl('div', { cls: 'ex-name' }, newEl('b', { text: name }), newEl('span', { cls: 'ex-info', text: info }),
+          newEl('div', { cls: 'ex-info', text: `found in: ${found} · used: ${usedText}` })),
         newEl('div', { cls: 'ex-state' + (/^error/.test(state) || !hasMain ? ' err' : ''), text: hasMain ? state : 'no main.js' }),
-        newEl('div', { cls: 'ex-btns' },
-          newEl('button', { cls: 'cmd-btn', text: on ? 'turn off' : 'turn on', onclick: () => toggle(folder, name, on) }),
-          newEl('button', { cls: 'cmd-btn', text: '⬇ zip', title: `download as ${name}.zip (the folder, as in the repo)`, onclick: () => download(folder, name, files) }),
-          newEl('button', { cls: 'cmd-btn danger', text: 'remove', onclick: () => remove(folder, name) }))));
+        dev ? newEl('div', { cls: 'ex-btns' },
+          newEl('button', { cls: 'cmd-btn', text: dev.on ? 'turn off' : 'turn on', onclick: () => toggle(dev.folder, name, dev.on) }),
+          newEl('button', { cls: 'cmd-btn', text: '⬇ zip', title: `download the device copy as ${name}.zip (the folder, as in the repo)`, onclick: () => download(dev.folder, name, files) }),
+          newEl('button', { cls: 'cmd-btn danger', text: 'remove', onclick: () => remove(dev.folder, name) }))
+          : newEl('div', { cls: 'ex-btns' })));
     }
   }
 
@@ -116,15 +142,24 @@
     refresh();
   }
 
+  // the long tasks in a busyDialog (modal.js), its steps also in the message line of the tab
+  const dialog = (title, opts) => busyDialog(title, Object.assign({ onMsg: (t, err) => msg(t, err) }, opts));
+
   async function download(folder, name, files) {
+    const dlg = dialog(`Download ${name}.zip`, { cancel: 'cancel' }); // nothing is written: cancel at once
     try {
       if (!window.Zip) await loadScript('zip.js');
       const entries = [{ name: `${name}/` }];
-      for (const f of files) entries.push({ name: `${name}/${f.rel}`, data: new Uint8Array(await (await devFetch(fsUrl(f.path), { cache: 'no-store' })).arrayBuffer()) });
+      for (const [i, f] of files.entries()) {
+        if (dlg.cancelled) { dlg.done(`download of ${name}.zip cancelled, nothing was saved`); return; }
+        dlg.step(`reading ${i + 1} of ${files.length} from the device`, f.rel, i, files.length);
+        entries.push({ name: `${name}/${f.rel}`, data: new Uint8Array(await (await devFetch(fsUrl(f.path), { cache: 'no-store' })).arrayBuffer()) });
+      }
       const a = newEl('a', { href: URL.createObjectURL(await Zip.create(entries)), download: `${name}.zip` });
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    } catch (e) { msg(`${name}: ${e.message}`, true); }
+      dlg.done(`${name}.zip: ${files.length} files, the download has started`);
+    } catch (e) { dlg.done(`${name}: ${e.message}`, true); }
   }
 
   // ── install ──
@@ -189,13 +224,21 @@
     if (!pending) return;
     installBtn.disabled = true;
     let done = 0;
+    const total = pending.reduce((n, x) => n + x.files.length, 0);
+    // cancel: the file being written is finished, the rest is skipped (asked first: the extension is left incomplete)
+    const dlg = dialog(`Install from ${pendingLabel}`, {
+      cancel: 'cancel',
+      confirmCancel: 'Cancel the install?\n\nThe file being written now is finished, the rest is skipped: the extension is left incomplete (install it again, or remove it).',
+    });
+    let stoppedIn = null; // the extension that was left incomplete
     try {
       await mkdir('/api'); await mkdir(BASE);
       let installed = [];
       try { installed = (await list(BASE)).filter((it) => it.dir).map((it) => it.name.split('/').pop()); } catch (e) { /* none */ }
       for (const x of pending) {
+        if (dlg.cancelled) break; // between two extensions: nothing of this one is touched
         for (const old of installed.filter((f) => f === x.name || f === '_' + x.name)) {
-          msg(`${x.name}: removing the old files…`);
+          dlg.step(`${x.name}: removing the old files…`);
           await removeTree(`${BASE}/${old}`);
         }
         const root = `${BASE}/${x.name}`;
@@ -203,13 +246,20 @@
         for (const f of x.files) { const p = f.rel.split('/'); for (let k = 1; k < p.length; k++) dirs.add(`${root}/${p.slice(0, k).join('/')}`); }
         for (const d of [...dirs].sort((a, b) => a.split('/').length - b.split('/').length)) await mkdir(d);
         for (const f of x.files) {
-          msg(`${x.name}: ${f.rel} (${++done})`);
+          if (dlg.cancelled) { stoppedIn = x.name; break; } // between two files: the one before is complete
+          dlg.step(`${x.name}: writing ${done + 1} of ${total}`, f.rel, done, total);
           await api('PUT', fsUrl(`${root}/${f.rel}`), new Blob([await Zip.extract(pendingBuf, f.entry)], { type: 'application/octet-stream' }));
+          done++;
         }
+        if (stoppedIn) break;
       }
-      msg(`installed from ${pendingLabel}: ${pending.map((x) => x.name).join(', ')} (${done} files)`);
+      if (dlg.cancelled) {
+        dlg.done(`install cancelled after ${done} of ${total} files` + (stoppedIn ? `: ${stoppedIn} is incomplete (install it again, or remove it)` : ''), true);
+      } else {
+        dlg.done(`installed from ${pendingLabel}: ${pending.map((x) => x.name).join(', ')} (${done} files)`);
+      }
       changed();
-    } catch (e) { msg(`install failed: ${e.message}`, true); }
+    } catch (e) { dlg.done(`install failed: ${e.message}`, true); }
     pending = null; previewEl.replaceChildren();
     refresh();
   }

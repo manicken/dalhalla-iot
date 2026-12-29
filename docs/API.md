@@ -93,6 +93,36 @@ in on), not the ESP8266. Also in the failsafe mode.
 - ESP-IDF: while the mode is on, the console port runs with its driver (8 KB receive and send buffers), and
   printf / `ESP_LOG` of all tasks go through it with whole writes, so they never land inside a frame.
 
+#### The serial bridge (`tools/dalhal_serial_bridge.py`)
+
+The web GUI over the serial port, for a device without network (or a broken one):
+
+```
+~/.platformio/penv/Scripts/python.exe tools/dalhal_serial_bridge.py COM21              # Teensy, USB
+~/.platformio/penv/Scripts/python.exe tools/dalhal_serial_bridge.py COM5 --baud 921600 # ESP32 with a USB-UART chip
+```
+
+then open `http://127.0.0.1:8080/` (`--http <port>`, `--host 0.0.0.0` for the LAN too). Only Python and pyserial,
+both in the Python of PlatformIO. Close a serial monitor on the port first.
+
+- It serves the GUI from `APIFrontendFiles/` of the repo (a GUI change: edit, F5; no firmware build) and `/ws`, a
+  WebSocket with the same messages as the one of a device. Every message is one frame; the answers go back to the
+  tab that sent the command (by the `cmd` order and the request ids), id 0 and log messages to all tabs.
+- Extensions: `/ext/index.json` answers `{"source":"repo","folders":[...]}` with the folders of
+  `APIFrontendFiles/ext/`, and the extension loader adds them to the ones installed on the device. `/ext/<name>/...`
+  comes from the repo folder when it exists (develop an extension against a real device, no zip), else from
+  `/api/ext/<name>/` of the device (read with `fs/get`). `--device-ext`: only the extensions of the device, as on
+  the device itself (`{"source":"device","folders":[]}`). The Extensions tab shows for every extension where it was
+  found (repo, device, device (off)) and which copy is used; its buttons act on the device copy.
+- A second bridge on the same `--http` port stops at once with an error, before it opens the serial port.
+- It switches the device into the framed mode itself, pings it every 3 s, and after a restart or an unplug (no
+  frame for 30 s, or the port gone) connects again; the tabs are disconnected then and reconnect by themselves.
+  `fs/put` without `chunk=` gets `&chunk=4096`. Text the firmware prints between frames is shown in the bridge
+  window (`device: ...`). Ctrl+C sends `X` (text lines again).
+- HTTP `/fs` answers 501: the GUI uses `fs/...` over the WebSocket for everything, also the raw backup and the
+  format of LittleFS in System Info (`fs/raw`, `fs/format`).
+- Teensy 4.1 over USB through the bridge: 100 KB put 49 KB/s, get 105 KB/s; two tabs at once.
+
 ### Pushed messages (WebSocket)
 
 The device sends log messages to all WebSocket clients as they happen:
@@ -171,6 +201,9 @@ after the op, values `%XX` encoded; `fs` is `littlefs` (default) or `sd`.
 | `fs/delete/fs=&path=[&recursive=1&confirm=<mac suffix>]` | delete a file or empty folder; a folder with its content needs `recursive=1` and `confirm` = the last 6 hex digits of the MAC (`system/info`), else 403 |
 | `fs/mkdir/fs=&path=` | create a folder (409 when it exists) |
 | `fs/rename/fs=&from=&to=` | rename or move |
+| `fs/format/confirm=<mac suffix>` | format LittleFS, **all files are lost**, mounted again after it; also when it does not mount. `confirm` = the last 6 hex digits of the MAC, else 403. Not in pc_sim (501); the SD card: `system/sd/format` |
+| `fs/rawinfo/` | `{"status":200,"size":N,"name":"littlefs_<mac suffix>.bin"}`: the size of the raw image (501 where there is none) |
+| `fs/raw/offset=&len=` | a binary block of at most 8192 bytes of the LittleFS partition as it is on flash, mounted or not: the backup before a format, unpacked on a PC with `mklittlefs -u`. ESP32 (both backends) and Teensy 4; past the end an empty block. Teensy 4.1 over USB: 2 MB in 16 s |
 
 Answers that are not JSON lists are `{"status":N,"info":"..."}` or `{"status":N,"error":"..."}` with the same
 status codes as HTTP (tag `fs`). The text lines of the serial port can send these commands too, but `fs/put` needs binary messages: over the

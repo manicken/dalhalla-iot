@@ -41,3 +41,4 @@
 	.fx-right { order: -1; min-width: 0; overflow: visible; }
 	.fx-editor { min-height: 50vh; }
 }
+.fx-ledtypes { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; }

@@ -35,6 +35,7 @@
 #include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_Bool.h>
 #include <DALHAL/Core/JsonConfig/Types/Primitives/DALHAL_JSON_Schema_String.h>
 #include <DALHAL/Core/JsonConfig/Types/Logical/String/DALHAL_JSON_Schema_StringUID_Path.h>
+#include <DALHAL/Core/JsonConfig/Types/Logical/String/DALHAL_JSON_Schema_StringAnyOfArrayConstrained.h> // also ByArrayConstraints
 #include <DALHAL/Devices/SWD_Bridge/DALHAL_SWD_Bridge.h> // defines DALHAL_DEVICE_SWD_BRIDGE when the SWD driver exists
 #include <DALHAL/Core/JsonConfig/Types/Logical/DALHAL_JSON_Schema_HardwarePin.h>
 #include <DALHAL/Core/JsonConfig/Types/Root/DALHAL_JSON_Schema_JsonObjectSchema.h>
@@ -72,6 +73,13 @@ namespace DALHAL {
             // the strands are fed from the far end (the effect's i = 0 stays the top of the tree)
             constexpr SchemaUInt skipField = {"skip", FieldPolicy::Optional, (uint32_t)0, (uint32_t)1000, (uint32_t)0};
             constexpr SchemaBool reverseField = {"reverse", FieldPolicy::Optional, false};
+            // the LED type: the byte order of every strand, "GRB" (WS2812) for all, or a list from strand 0
+            // ("GRB,RBG,RBG", the strands after it GRB); GRB RGB RBG GBR BRG BGR (FX_RP2040::ParseColorOrder)
+            constexpr SchemaString colorOrderField = {"colorOrder", FieldPolicy::Optional, "GRB"};
+            // the bit timing of all 16 strands (one PIO program on the RP2040): ws2812 (800 kHz) or apa106 (APA106 /
+            // PT9823, T1H 1.36 us); FX_RP2040::TIMING_NAMES
+            constexpr ByArrayConstraints timingConstraints = {DALHAL::FX_RP2040::TIMING_NAMES, ByArrayConstraints::Policy::IgnoreCase};
+            constexpr SchemaStringAnyOfArrayConstrained timingField = {"timing", FieldPolicy::Optional, "ws2812", &timingConstraints};
 
             constexpr const SchemaTypeBase* fields[] = {
                 &CommonBase::disabled_type_uidreq_note_group, // DALHAL_CommonSchemas_Base
@@ -90,6 +98,8 @@ namespace DALHAL {
                 &onField,
                 &skipField,
                 &reverseField,
+                &colorOrderField,
+                &timingField,
                 nullptr,
             };
 
@@ -122,6 +132,13 @@ namespace DALHAL {
                 out->on = onField.ExtractFrom(j);
                 out->skip = (uint16_t)skipField.ExtractFrom(j);
                 out->reverse = reverseField.ExtractFrom(j);
+                const int timing = DALHAL::FX_RP2040::ParseTiming(timingField.ExtractFrom(j)); // validated: a known name
+                out->timing = timing > 0 ? (uint8_t)timing : 0;
+                const char* order = colorOrderField.ExtractFrom(j);
+                if (!DALHAL::FX_RP2040::ParseColorOrder(order, out->colorOrder, out->colorOrderCount)) {
+                    GlobalLogger.Warn(F("FX_RP2040 - colorOrder not valid (GRB RGB RBG GBR BRG BGR, comma separated, at most 16), all GRB: "), order);
+                    DALHAL::FX_RP2040::ParseColorOrder(nullptr, out->colorOrder, out->colorOrderCount);
+                }
             }
 
         }

@@ -63,48 +63,9 @@
     m.className = isErr ? 'err' : '';
   }
 
-  /** a blocking dialog for the long operations (zip, unzip): the page can not be used while it runs (that could
-      disturb it), and it shows what happens. step() while running, done() shows the result and an OK button.
-      The status bar gets the same text. */
-  function busyDialog(title) {
-    const text = newEl('div', { cls: 'fsb-busy-text' });
-    const bar = newEl('progress', { cls: 'fsb-busy-bar' });
-    const file = newEl('div', { cls: 'fsb-busy-file' });
-    const list = newEl('div', { cls: 'fsb-busy-list' });
-    const m = new Modal({ title, backdrop: true, draggable: false, closable: false, closeOnBackdropClick: false, closeOnEscape: false, width: 480 });
-    m.setBody(newEl('div', { cls: 'fsb-busy' }, text, bar, file, list));
-    const leave = (e) => { e.preventDefault(); e.returnValue = ''; }; // reload / leave the page: ask first
-    window.addEventListener('beforeunload', leave);
-    m.open();
-    let finished = false;
-    return {
-      /** what is done now; done/total for the bar (no total: a moving bar) */
-      step(t, f = '', done, total) {
-        text.textContent = t;
-        file.textContent = f;
-        if (total) { bar.max = total; bar.value = done; } else bar.removeAttribute('value');
-        msg(f ? `${t} ${f}` : t);
-      },
-      /** a line in the list below (a failed or skipped file) */
-      note(line, isErr = true) { list.append(newEl('div', { cls: isErr ? 'err' : '', text: line })); },
-      /** the end: the result text and an OK button that closes the dialog */
-      done(t, isErr = false) {
-        if (finished) return;
-        finished = true;
-        window.removeEventListener('beforeunload', leave);
-        bar.hidden = true;
-        file.textContent = '';
-        text.textContent = t;
-        text.classList.toggle('err', isErr);
-        msg(t, isErr);
-        const ok = newEl('button', { cls: 'cmd-btn', text: 'OK', onclick: () => m.destroy() });
-        m.setFooter(newEl('div', { cls: 'fsb-busy-foot' }, ok));
-        ok.focus();
-      },
-      /** closes at once (cancelled before anything was done) */
-      close() { finished = true; window.removeEventListener('beforeunload', leave); m.destroy(); },
-    };
-  }
+  /** a blocking dialog for the long operations (zip, unzip, uploads): busyDialog (modal.js), its steps and the
+      result also in the status bar of the tab. opts.cancel / opts.confirmCancel: a cancel button */
+  const busy = (title, opts = {}) => busyDialog(title, Object.assign({ onMsg: (t, err) => msg(t, err) }, opts));
 
   /** one request, the answer text, throws with the device's error text on a non 2xx status */
   async function api(method, url, body) {
@@ -440,6 +401,13 @@
     return rel;
   }
 
+  // an unzip can be cancelled: the file being written is finished, the rest is skipped (asked first: the folder is
+  // left with only a part of the zip)
+  const UNZIP_CANCEL = {
+    cancel: 'cancel',
+    confirmCancel: 'Cancel the unzip?\n\nThe file being written now is finished, the rest is skipped: the folder is left with only a part of the zip.',
+  };
+
   /** unpacks the zip in buffer into the folder dir; label is the zip name for the messages */
   async function unzipInto(buffer, dir, label, dlg = null) {
     let entries;
@@ -461,7 +429,7 @@
     if (!files.length) { if (dlg) dlg.done(`${label} contains no files`, true); else msg(`${label} contains no files`, true); return; }
     const total = files.reduce((n, f) => n + f.entry.size, 0);
     if (!confirm(`Unzip ${files.length} files (${fmtSize(total)}) from ${label} into ${dir}?`)) { if (dlg) dlg.close(); return; }
-    if (!dlg) dlg = busyDialog(`Unzip ${label}`);
+    if (!dlg) dlg = busy(`Unzip ${label}`, UNZIP_CANCEL);
 
     // what is already there, to ask once about overwriting
     dlg.step('checking existing files…');
@@ -471,6 +439,7 @@
         JSON.parse(await api('GET', `/fs?op=list&${params(f)}`)).forEach((x) => existing.add(join(f, x.name)));
       } catch (e) { /* the folder does not exist yet */ }
     }
+    if (dlg.cancelled) { dlg.done(`unzip of ${label} cancelled, nothing was written`); return; }
     const clashes = files.filter((f) => existing.has(join(dir, f.rel))).length;
     const overwrite = clashes === 0 ||
       confirm(`${clashes} of the ${files.length} files already exist.\n\nOK = overwrite them\nCancel = keep them (they are skipped)`);
@@ -488,6 +457,7 @@
 
     let done = 0, skipped = 0, failed = 0;
     for (const f of files) {
+      if (dlg.cancelled) break; // between two files: the one before is complete
       const l = join(dir, f.rel);
       if (!overwrite && existing.has(l)) { skipped++; continue; }
       dlg.step(`unzipping ${done + skipped + failed + 1} of ${files.length} into ${dir}`, f.rel, done + skipped + failed, files.length);
@@ -503,6 +473,11 @@
     }
     dlg.step('refreshing the file list…');
     await refreshDir(dir, true);
+    const left = files.length - done - skipped - failed;
+    if (dlg.cancelled && left > 0) {
+      dlg.done(`unzip cancelled: ${done} files unzipped into ${dir}, ${left} not (the folder has only a part of ${label})`, true);
+      return;
+    }
     dlg.done(`unzipped ${done} files into ${dir}` + (skipped ? `, ${skipped} kept` : '') + (failed ? `, ${failed} failed` : ''), failed > 0);
   }
 
@@ -523,7 +498,7 @@
 
   /** a .zip on the device: the browser reads it from the device and unpacks it into dir */
   async function unzipFromDevice(l, dir = parentOf(l)) {
-    const dlg = busyDialog(`Unzip ${baseName(l)}`);
+    const dlg = busy(`Unzip ${baseName(l)}`, UNZIP_CANCEL);
     dlg.step(`reading ${l} from the device…`);
     let buffer;
     try {
@@ -531,6 +506,7 @@
       if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
       buffer = await r.arrayBuffer();
     } catch (e) { dlg.done(`could not read ${l}: ${e.message}`, true); return; }
+    if (dlg.cancelled) { dlg.done(`unzip of ${baseName(l)} cancelled, nothing was written`); return; }
     await unzipInto(buffer, dir, baseName(l), dlg);
   }
 
@@ -565,7 +541,7 @@
   }
 
   /** all files and folders below dir as [{ name: relative path, data }] for Zip.create, folders end with / */
-  async function collect(dir, rel = '', out = [], progress = { n: 0, onStep: null }) {
+  async function collect(dir, rel = '', out = [], progress = { n: 0, onStep: null, cancelled: null }) {
     const items = JSON.parse(await api('GET', `/fs?op=list&${params(dir)}`));
     if (rel && !items.length) out.push({ name: rel + '/' }); // keep empty folders
     for (const it of items) {
@@ -574,6 +550,7 @@
       if (it.dir) {
         await collect(l, name, out, progress);
       } else {
+        if (progress.cancelled && progress.cancelled()) throw Object.assign(new Error('cancelled'), { cancelled: true });
         ++progress.n;
         if (progress.onStep) progress.onStep(`reading file ${progress.n} from the device`, l);
         else msg(`reading ${progress.n}: ${l}`);
@@ -585,10 +562,10 @@
     return out;
   }
 
-  /** the folder dir with everything below it as a zip Blob */
-  async function buildZip(dir, onStep = null) {
+  /** the folder dir with everything below it as a zip Blob; cancelled(): true = stop (throws an Error with .cancelled) */
+  async function buildZip(dir, onStep = null, cancelled = null) {
     await ensureZip();
-    const files = await collect(dir, '', [], { n: 0, onStep });
+    const files = await collect(dir, '', [], { n: 0, onStep, cancelled });
     if (onStep) onStep(`packing ${files.length} entries…`, ''); else msg(`packing ${files.length} entries…`);
     return { blob: await Zip.create(files), count: files.filter((f) => !f.name.endsWith('/')).length };
   }
@@ -598,27 +575,43 @@
     const { fs, path } = split(dir);
     const day = new Date().toISOString().slice(0, 10);
     const zipName = path === '/' ? `dalhal-${fs}-${day}.zip` : `${baseName(path)}-${day}.zip`;
-    const dlg = busyDialog(`Download ${zipName}`);
+    const dlg = busy(`Download ${zipName}`, { cancel: 'cancel' });
     try {
-      const { blob, count } = await buildZip(dir, (t, f) => dlg.step(t, f));
+      const { blob, count } = await buildZip(dir, (t, f) => dlg.step(t, f), () => dlg.cancelled);
       const href = URL.createObjectURL(blob);
       downloadUrl(href, zipName);
       setTimeout(() => URL.revokeObjectURL(href), 10000);
       dlg.done(`${zipName}: ${count} files, ${fmtSize(blob.size)}, the download has started`);
-    } catch (e) { dlg.done(`zip of ${dir} failed: ${e.message}`, true); }
+    } catch (e) {
+      if (e.cancelled) dlg.done(`download of ${zipName} cancelled, nothing was saved`);
+      else dlg.done(`zip of ${dir} failed: ${e.message}`, true);
+    }
   }
 
   // ── operations ──
   async function upload(files, dir) {
+    // several files: a dialog that can be cancelled (the file being sent is finished, the rest is skipped)
+    const dlg = files.length < 2 ? null : busy(`Upload ${files.length} files to ${dir}`, {
+      cancel: 'cancel',
+      confirmCancel: 'Cancel the upload?\n\nThe file being sent now is finished, the rest is skipped.',
+    });
+    let done = 0, error = '';
     for (const f of files) {
+      if (dlg && dlg.cancelled) break;
       const l = join(dir, f.name);
-      msg(`uploading ${f.name} (${fmtSize(f.size)}) to ${dir}…`);
+      if (dlg) dlg.step(`uploading ${done + 1} of ${files.length} to ${dir}`, `${f.name} (${fmtSize(f.size)})`, done, files.length);
+      else msg(`uploading ${f.name} (${fmtSize(f.size)}) to ${dir}…`);
       try {
         await api('PUT', fileUrl(l), asBinary(f));
-        msg(`uploaded ${l}`);
-      } catch (e) { msg(`upload of ${f.name} failed: ${e.message}`, true); break; }
+        done++;
+      } catch (e) { error = `upload of ${f.name} failed: ${e.message}`; break; }
     }
-    refreshDir(dir, true);
+    await refreshDir(dir, true);
+    const result = error ? `${error} (${done} of ${files.length} uploaded)`
+      : done < files.length ? `upload cancelled: ${done} of ${files.length} files uploaded to ${dir}`
+      : files.length === 1 ? `uploaded ${join(dir, files[0].name)}` : `uploaded ${done} files to ${dir}`;
+    if (dlg) dlg.done(result, !!error || done < files.length);
+    else msg(result, !!error);
   }
 
   async function newFile(dir) {

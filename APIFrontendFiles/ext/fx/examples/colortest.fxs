@@ -1,0 +1,18 @@
+// Colour test for the LED order: every LED shows white -> red -> green -> blue -> white ... (one step per hold ms).
+// The sequence always starts with white, so the step after white is red. Another sequence = another LED order:
+// change it in "LED order" of the FX tab (the device) until it is white-red-green-blue, then "keep in cfg".
+fx colortest
+param hold  = 1000 [100..10000]   // ms per colour
+param level = 128  [0..255]       // the brightness of the colours (the cap of the device applies too)
+
+frame {
+    s = (t / hold) % 4               // 0 white, 1 red, 2 green, 3 blue
+    rr = s == 0 || s == 1 ? level : 0
+    gg = s == 0 || s == 2 ? level : 0
+    bb = s == 0 || s == 3 ? level : 0
+}
+pixel {
+    r = rr
+    g = gg
+    b = bb
+}

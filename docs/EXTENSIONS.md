@@ -99,6 +99,14 @@ The simulated LittleFS is the current directory of the sim. Put an extension in 
 open `http://127.0.0.1:82/`. pc_sim answers the `fs/...` commands (the Config and Files tabs, `ctx.config` and
 `ctx.fs` work), the HTTP `/fs` for tools, and serves `/api/` overrides.
 
+## Over the serial bridge
+
+`tools/dalhal_serial_bridge.py <port>` ([API.md](API.md#the-serial-bridge-toolsdalhal_serial_bridgepy)) serves the
+extensions straight from their sources in `APIFrontendFiles/ext/<name>/`: develop one against a real device,
+edit and F5, no zip and no install. A repo folder is used before an installed one with the same name (also one that
+is off on the device); extensions only on the device are loaded from it. `--device-ext` uses only the ones on the
+device. The Extensions tab shows for each one where it was found and which copy runs.
+
 ## Extensions in the repo
 
 In `APIFrontendFiles/`, each with its zip in `APIextensions/`:

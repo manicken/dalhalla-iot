@@ -248,18 +248,21 @@ namespace DALHAL {
                 return;
             }
             case L::SETTINGS: {
-                if (n != 4 && n != 6) break; // 6: + skip u16 (flags bit 1 = reverse), as the RP2040 firmware
+                if (n != 4 && (n < 6 || n > 22)) break; // 6+k: + skip u16 + k colour orders (flags bit 1 = reverse), as the RP2040 firmware
                 brightness = (uint8_t)r.u8();
                 const uint8_t m = (uint8_t)r.u8();
                 maxBrightness = m > HARD_MAX ? HARD_MAX : m;
                 const uint8_t f = (uint8_t)r.u8();
                 fps = f < 1 ? 1 : (f > 100 ? 100 : f);
-                flags = (uint8_t)(r.u8() & 3);
-                skip = n == 6 ? (uint16_t)r.u16() : 0;
+                flags = (uint8_t)(r.u8() & 7); // bit 2: APA106 timing (only the PIO program on the RP2040)
+                skip = n >= 6 ? (uint16_t)r.u16() : 0;
                 if (skip > LEDS - 1) skip = LEDS - 1;
                 settingsSet = 1;
                 w.u8(brightness); w.u8(maxBrightness); w.u8(fps); w.u8(flags);
-                if (n == 6) w.u16(skip);
+                if (n >= 6) {
+                    w.u16(skip);
+                    for (uint8_t c = 0; 6 + c < n; c++) { const uint8_t o = (uint8_t)r.u8(); w.u8(o < 6 ? o : 0); } // the orders as applied (no LED bytes here)
+                }
                 answer(ans, seq, w);
                 return;
             }

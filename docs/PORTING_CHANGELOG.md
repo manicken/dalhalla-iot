@@ -108,6 +108,48 @@ This file lists what has been done, one chapter per day, newest first.
   the UART received. `system/serial/framed/<baud>` switches a UART to that speed while the mode is on (921600: about
   90 KB/s instead of 11). The ESP-IDF failsafe loop reads the serial port too now. Tested on the Teensy again
   (also with a baud: answered, ignored by USB). ESP-IDF not built (the user builds it).
+- The serial bridge `tools/dalhal_serial_bridge.py` ([API.md](API.md#the-serial-bridge-toolsdalhal_serial_bridgepy)),
+  step 3 of the serial link: the web GUI at `http://127.0.0.1:8080/` with a device on a serial port, Python +
+  pyserial only (the Python of PlatformIO). HTTP for the GUI files (live from `APIFrontendFiles/`), a WebSocket
+  `/ws` whose messages go 1:1 into frames, the answers routed to the tab that asked (several tabs). Starts the framed
+  mode itself, pings, connects again after a restart or an unplug, adds `chunk=4096` to `fs/put`, shows the debug
+  text of the firmware. Extensions: the local sources of `APIFrontendFiles/ext/` (listed in `/ext/index.json`, which
+  `ext-loader.js` now adds to the folders of the device; a device answers 404), else the files of the device.
+  - Tested on the Teensy 4.1 (COM21): commands from two WebSocket clients at once (2 x 20, no answer at the wrong
+    client), 100 KB put 49 KB/s / get 105 KB/s, the GUI in headless Edge (the file checks, all extension tabs loaded
+    from the repo), `system/reset` (the bridge and the page connected again by themselves), the `X` at the end
+    (text lines again). Not tested: an ESP32 UART with `--baud`.
+  - `--device-ext`: only the extensions installed on the device. The Extensions tab shows for every extension where
+    it was found (`repo`, `device`, `device (off)`) and which copy is used (`DalhalExt.sources()` of
+    `ext-loader.js`), also the repo-only ones (no device buttons). Tested on the Teensy with three test folders
+    (in both, off on the device, device only) in both modes; removed afterwards.
+  - A second bridge on the same HTTP port: Python sets SO_REUSEADDR, which on Windows let it listen next to the
+    first one without an error. Turned off; the bridge stops before it opens the serial port.
+  - The bridge and `tools/serial_framed_test.py` open the port with DTR and RTS off: pyserial turns them on, and on
+    ESP32/ESP8266 boards with a USB-UART chip they drive EN/IO0, so every open (also the reconnect) restarted the
+    board. The framed mode itself never restarts anything (leaving it only turns a flag off and, on ESP-IDF, gives
+    the UART driver back). Teensy checked again; esp32dev (the user): no restart any more when the bridge
+    disconnects.
+- LittleFS format and raw backup as commands: `fs/format/confirm=<mac suffix>`, `fs/rawinfo`, `fs/raw/offset=&len=`
+  (`DALHAL_FsCommands.cpp`, [API.md](API.md#fs-files)). Before, only HTTP `/fs?op=format|raw` of ESP-IDF, so not
+  over the serial bridge, and the Arduino ESP32 and Teensy builds had neither. Format: ESP32 (both backends), Teensy
+  4, ESP8266, mounted again after it, also when the filesystem did not mount; not in pc_sim. Raw: ESP32
+  (`esp_partition_read`) and Teensy 4 (the memory mapped top of the program flash, as `LittleFS_Program`). System
+  Info uses the commands (the buttons on every platform now, the backup first as before). Teensy:
+  `LittleFS.format()` works also when the mount had failed. The bridge waits 30 s without a frame (was 15) before
+  it takes the device as gone: a format can block the loop for seconds.
+  - Tested on the Teensy 4.1 over the bridge: `fs/rawinfo`, the whole 2 MB image with `fs/raw` (16 s, 128 KB/s, the
+    LittleFS superblock in it), past the end, `fs/format` with a wrong confirm (403) and `fs=sd` (400). The format
+    itself: not tested yet (it erases the files of the device). Not built: ESP32, ESP8266.
+- The long tasks of the GUI can be cancelled: `busyDialog` (moved from `files.js` to `modal.js`, shared) got an
+  optional cancel button; the task checks it between its steps. Raw backup: cancel (nothing saved). Format: the
+  backup still starts first, its button is "skip the backup, format now" (the MAC digits are the decision), the
+  format itself can not be stopped. Zip download (Files, Extensions): cancel at once. Unzip (Files), extension
+  install and an upload of several files: cancel asks first, the file being written is finished, the rest skipped,
+  the result says what is left incomplete.
+  - Tested in pc_sim (headless Edge): the cancel button with and without the question, `buildZip` stopping after
+    the current file, without cancel as before. Not tested: the raw backup / format / unzip / install dialogs on a
+    device (the Teensy was in use).
 - Every target is its own PlatformIO project in `targets/` now, also the ones built from the root before:
   `targets/pc` (pc_sim, pc_sim_debug), `targets/teensy` (teensy41), `targets/esp8266` (esp01_1m, esp01_1m_minimal,
   esp07, esp12e), next to esp-idf, recovery and teensy-recovery (`src_dir = ../../src`, `lib_dir = ../../lib`). The
@@ -118,6 +160,30 @@ This file lists what has been done, one chapter per day, newest first.
   takes ArduinoJson from `targets/pc/.pio/libdeps/pc_sim` (before: an old env of the root project). Checked:
   pc_sim, pc_sim_debug, CMake, teensy41 (the same sizes as before, the QNEthernet patches in the new library copy),
   an upload to the Teensy over the network through the root env. ESP8266 not built.
+- FX_RP2040: the colour byte order per strand (the LED type), cfg `"colorOrder"`: one name for all strands
+  (`"RGB"`) or a list from strand 0 (`"GRB,RBG,RBG"`), GRB RGB RBG GBR BRG BGR. Two PT9823 showed the fire effect in
+  blue: they do not take GRB. The order belongs to the wiring, not to the effect, so the RP2040 applies it where the
+  bit planes are built (`fx_bitplanes16`, a table index per strand, no extra pass) and every effect stays in r, g, b.
+  `SETTINGS` takes the orders after `skip` (6 + k bytes, k ≤ 16, the answer echoes them); DALHAL sends them only
+  when one is not GRB, so older RP2040 firmware keeps working. The status has `colorOrder` (asked) and
+  `applied.colorOrder`. `hal/write/string/<uid>#order/<colorOrder>` sets it at once (until a reload). The FX tab
+  has "LED order" below the device: one select for all strands and one per strand, sent at once, "keep in cfg"
+  stores it as `colorOrder`; it warns when the RP2040 confirms another order (firmware without orders). New
+  examples: colortest (white → red → green → blue → white …, so a wrong order shows at once) and rgbtest (r, g, b as
+  params). Tested: the RP2040 host test (mixed orders against a reference, pure red RBG/GRB), the RP2040 build,
+  pc_sim (list, one name, invalid name, 17 names; the status and the echo of the simulated RP2040), the FX tab in
+  headless Edge (one strand, all strands, keep in cfg), both examples in the JS VM, teensy41 built. Not tested on
+  the LEDs yet.
+- FX_RP2040: the bit timing, cfg `"timing": "ws2812" | "apa106"`. With the order right (RGB) the PT9823 still showed
+  fire and spiral wrong and flickering: the RP2040 VM gives the same bits as the preview (`tools/fxtest`, all 7
+  examples bit exact), but APA106 / PT9823 want a 1-bit high for 1.36 µs and got the 0.75 µs of WS2812. The RP2040
+  now has two PIO programs (`ws28xx_16ch`, `ws28xx_16ch_apa106` at 10 MHz: 0.4 / 1.4 µs), both loaded at boot, and
+  switches at the latch while the output is idle; one timing for all 16 strands (one state machine). `SETTINGS` flags
+  bit 2 (older RP2040 firmware answers it as 0, the status then warns). `#timing/<name>` sets it at once; the FX tab
+  has it next to the LED order ("LED type"), "keep in cfg" stores both. The tab reads the status 0.4 s after a
+  change, so no warning shows before the RP2040 has answered. Tested: RP2040 built (28 of 32 PIO instructions),
+  pc_sim (cfg apa106 in capitals, the echo, invalid name rejected by the cfg check), FX tab in headless Edge,
+  teensy41 built. Not tested on the LEDs yet.
 
 ### Fixed
 

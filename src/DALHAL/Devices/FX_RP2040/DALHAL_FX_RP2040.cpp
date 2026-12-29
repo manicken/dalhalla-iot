@@ -381,6 +381,53 @@ namespace DALHAL {
         return r;
     }
 
+    /* static */ // "GRB,RBG,..." as the cfg field colorOrder, e.g. hal/write/string/tree#order/RBG; not stored (the cfg is)
+    HALOperationResult FX_RP2040::writeString_order(Device* device, const ZeroCopyString& zcStrParameters, StringBuilderStreamer& sbs) {
+        FX_RP2040& self = static_cast<FX_RP2040&>(*device);
+        char text[16 * 4 + 1];
+        const size_t len = (size_t)(zcStrParameters.end - zcStrParameters.start);
+        if (len == 0 || len >= sizeof(text)) return HALOperationResult::InvalidArgument;
+        memcpy(text, zcStrParameters.start, len);
+        text[len] = '\0';
+        uint8_t order[16];
+        uint8_t count = 0;
+        if (!ParseColorOrder(text, order, count)) return HALOperationResult::InvalidArgument;
+        memcpy(self.colorOrder, order, sizeof(order));
+        self.colorOrderCount = count;
+        self.needSettings = true; // sent with SETTINGS, the answer fills applied.colorOrder
+        sbs.write_jsonString(F("colorOrder"), text);
+        return HALOperationResult::Success;
+    }
+
+    constexpr const char* FX_RP2040::TIMING_NAMES[]; // the definition (C++11/14 need it when it is used by address)
+
+    int FX_RP2040::ParseTiming(const char* name) {
+        if (name == nullptr || *name == '\0') return 0;
+        for (int k = 0; TIMING_NAMES[k] != nullptr; k++) {
+            const char* a = name;
+            const char* b = TIMING_NAMES[k];
+            while (*a != '\0' && *b != '\0' && (*a | 0x20) == *b) { a++; b++; } // the names: lower case letters and digits
+            if (*a == '\0' && *b == '\0') return k;
+        }
+        return -1;
+    }
+
+    /* static */ // "ws2812" or "apa106", e.g. hal/write/string/tree#timing/apa106; not stored (the cfg is)
+    HALOperationResult FX_RP2040::writeString_timing(Device* device, const ZeroCopyString& zcStrParameters, StringBuilderStreamer& sbs) {
+        FX_RP2040& self = static_cast<FX_RP2040&>(*device);
+        char text[8];
+        const size_t len = (size_t)(zcStrParameters.end - zcStrParameters.start);
+        if (len == 0 || len >= sizeof(text)) return HALOperationResult::InvalidArgument;
+        memcpy(text, zcStrParameters.start, len);
+        text[len] = '\0';
+        const int t = ParseTiming(text);
+        if (t < 0) return HALOperationResult::InvalidArgument;
+        self.timing = (uint8_t)t;
+        self.needSettings = true; // flags bit 2 of SETTINGS, the answer fills applied.timing
+        sbs.write_jsonString(F("timing"), TIMING_NAMES[t]);
+        return HALOperationResult::Success;
+    }
+
     static const char* resetReasonName(uint8_t r) {
         switch (r) {
             case 0: return "power-on";
@@ -410,6 +457,15 @@ namespace DALHAL {
         sbs.write_json_value_separator(); sbs.write_jsonBool(F("on"), self.on);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("skip"), (uint32_t)self.skip);
         sbs.write_json_value_separator(); sbs.write_jsonBool(F("reverse"), self.reverse);
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("timing"), TIMING_NAMES[self.timing ? 1 : 0]);
+        // the byte order of every strand (the LED type), strand 0 first
+        sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("colorOrder"));
+        sbs.write_json_array_begin();
+        for (uint8_t c = 0; c < 16; c++) {
+            if (c > 0) sbs.write_json_value_separator();
+            sbs.write_jsonQuoted(ColorOrderName(self.colorOrder[c]));
+        }
+        sbs.write_json_array_end();
         // the LEDs per strand the effect gets (n): the strands minus the skipped ones
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("leds"), (uint32_t)(self.ledsPerCh > self.skip ? self.ledsPerCh - self.skip : (self.ledsPerCh ? 1u : 0u)));
         sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("applied"));
@@ -421,6 +477,15 @@ namespace DALHAL {
         sbs.write_json_value_separator(); sbs.write_jsonBool(F("on"), (self.appliedFlags & 1) != 0);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("skip"), (uint32_t)self.appliedSkip);
         sbs.write_json_value_separator(); sbs.write_jsonBool(F("reverse"), (self.appliedFlags & 2) != 0);
+        sbs.write_json_value_separator(); sbs.write_jsonString(F("timing"), TIMING_NAMES[(self.appliedFlags & 4) ? 1 : 0]); // an older RP2040 firmware clears bit 2
+        // as applied: the strands after the list are GRB (an older RP2040 firmware sends none: GRB everywhere)
+        sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("colorOrder"));
+        sbs.write_json_array_begin();
+        for (uint8_t c = 0; c < 16; c++) {
+            if (c > 0) sbs.write_json_value_separator();
+            sbs.write_jsonQuoted(ColorOrderName(c < self.appliedOrderCount ? self.appliedOrder[c] : 0));
+        }
+        sbs.write_json_array_end();
         sbs.write_json_object_end();
         sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("params"));
         sbs.write_json_array_begin();
@@ -585,6 +650,8 @@ namespace DALHAL {
     constexpr FunctionEntry<FunctionTypes::WriteString> FX_RP2040::writeStringFunctions[] = {
         DALHAL_FUNCTION_ENTRY("param", FX_RP2040::writeString_param, "an effect param by name: <name>/<value>"),
         DALHAL_FUNCTION_ENTRY("fx", FX_RP2040::writeString_fx, "load an FX VM effect: fx/<path of an .fxb in LittleFS>"),
+        DALHAL_FUNCTION_ENTRY("timing", FX_RP2040::writeString_timing, "the bit timing of all strands, as timing of the cfg: timing/ws2812 or timing/apa106 (until a reload)"),
+        DALHAL_FUNCTION_ENTRY("order", FX_RP2040::writeString_order, "the colour byte order (LED type), as colorOrder of the cfg: order/RGB or order/GRB,RBG (until a reload)"),
     };
 
     constexpr DeviceFunctionTable FX_RP2040::FunctionTable = {
@@ -617,6 +684,48 @@ namespace DALHAL {
         return HALOperationResult::Success;
     }
 #endif
+
+    // ---------------------------------------------------------------- the byte order of the LED types
+
+    // the FX_ORDER_* codes of the RP2040 firmware (fx_core.h): the index is the code, 0 = GRB
+    static const char* const COLOR_ORDER_NAMES[] = {"GRB", "RGB", "RBG", "GBR", "BRG", "BGR"};
+    static const uint8_t COLOR_ORDER_COUNT = sizeof(COLOR_ORDER_NAMES) / sizeof(COLOR_ORDER_NAMES[0]);
+
+    const char* FX_RP2040::ColorOrderName(uint8_t code) {
+        return code < COLOR_ORDER_COUNT ? COLOR_ORDER_NAMES[code] : "?";
+    }
+
+    bool FX_RP2040::ParseColorOrder(const char* text, uint8_t (&out)[16], uint8_t& count) {
+        memset(out, 0, sizeof(out));
+        count = 0;
+        if (text == nullptr || *text == '\0') return true; // none: all GRB
+        const char* s = text;
+        while (true) {
+            while (*s == ' ') s++;
+            const char* e = s;
+            while (*e != '\0' && *e != ',' && *e != ' ') e++;
+            int code = -1;
+            for (uint8_t k = 0; k < COLOR_ORDER_COUNT; k++) {
+                const char* nm = COLOR_ORDER_NAMES[k];
+                if (e - s == 3 && (s[0] & ~0x20) == nm[0] && (s[1] & ~0x20) == nm[1] && (s[2] & ~0x20) == nm[2]) { code = k; break; } // either case
+            }
+            if (code < 0 || count >= 16) return false;
+            out[count++] = (uint8_t)code;
+            while (*e == ' ') e++;
+            if (*e == '\0') break;
+            if (*e != ',') return false;
+            s = e + 1;
+        }
+        if (count == 1) { // one name: every strand
+            for (uint8_t c = 1; c < 16; c++) out[c] = out[0];
+            count = out[0] == 0 ? 0 : 16; // all GRB: nothing to send (older RP2040 firmware keeps working)
+        } else {
+            uint8_t last = count; // trailing GRB entries need not be sent (the strands after the list are GRB)
+            while (last > 0 && out[last - 1] == 0) last--;
+            count = last;
+        }
+        return true;
+    }
 
     // ---------------------------------------------------------------- device
 
@@ -840,6 +949,9 @@ namespace DALHAL {
                 appliedBrightness = (uint8_t)r.u8(); appliedMaxBrightness = (uint8_t)r.u8();
                 appliedFps = (uint8_t)r.u8(); appliedFlags = (uint8_t)r.u8();
                 appliedSkip = (uint16_t)r.u16(); // only in the long form (skip/reverse), else 0
+                appliedOrderCount = 0;           // the byte orders as applied (only when sent)
+                memset(appliedOrder, 0, sizeof(appliedOrder));
+                while (r.ok && r.pos < r.len && appliedOrderCount < 16) appliedOrder[appliedOrderCount++] = (uint8_t)r.u8();
                 settingsSet = 1;
 #if HAS_REACTIVE_STATE_CHANGE(FX_RP2040)
                 triggerStateChange(); // the settings run: HASS entities on brightness, fps, on read them again
@@ -914,8 +1026,10 @@ namespace DALHAL {
         if (discoverIndex >= 0) { w.u8((uint32_t)discoverIndex); sendRequest(L::PARAM_GET, w); return; }
         if (needSettings) {
             needSettings = false;
-            w.u8(brightness); w.u8(maxBrightness); w.u8(fps); w.u8((on ? 1 : 0) | (reverse ? 2 : 0));
-            if (skip != 0 || reverse) w.u16(skip); // the long form only when used: older RP2040 firmware takes 4 bytes
+            w.u8(brightness); w.u8(maxBrightness); w.u8(fps); w.u8((on ? 1 : 0) | (reverse ? 2 : 0) | (timing ? 4 : 0)); // bit 2: an older RP2040 firmware ignores it (ws2812)
+            // the long form only when used: older RP2040 firmware takes 4 bytes (6 with skip, no byte orders)
+            if (skip != 0 || reverse || colorOrderCount != 0) w.u16(skip);
+            for (uint8_t c = 0; c < colorOrderCount; c++) w.u8(colorOrder[c]); // strand 0.., the rest GRB
             sendRequest(L::SETTINGS, w);
             return;
         }
@@ -984,6 +1098,16 @@ namespace DALHAL {
         sbs.write_json_value_separator(); sbs.write_jsonBool(F("on"), on);
         if (skip != 0) { sbs.write_json_value_separator(); sbs.write_jsonNumber(F("skip"), (uint32_t)skip); }
         if (reverse) { sbs.write_json_value_separator(); sbs.write_jsonBool(F("reverse"), true); }
+        if (timing) { sbs.write_json_value_separator(); sbs.write_jsonString(F("timing"), TIMING_NAMES[1]); }
+        if (colorOrderCount != 0) {
+            char text[16 * 4] = "";
+            size_t n = 0;
+            bool allSame = colorOrderCount == 16;
+            for (uint8_t c = 1; allSame && c < 16; c++) allSame = colorOrder[c] == colorOrder[0];
+            const uint8_t shown = allSame ? 1 : colorOrderCount; // all the same: one name, as in the cfg
+            for (uint8_t c = 0; c < shown; c++) n += (size_t)snprintf(text + n, sizeof(text) - n, c ? ",%s" : "%s", ColorOrderName(colorOrder[c]));
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("colorOrder"), text);
+        }
         sbs.write_json_value_separator(); sbs.write_jsonBool(F("link"), linkUp);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("linkDowns"), linkDowns);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("timeouts"), timeouts);

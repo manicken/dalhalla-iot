@@ -1,0 +1,12 @@
+// Colour test with red, green and blue set by hand (the params): every LED shows the same colour.
+// Turn up only red: the LEDs must glow red, else the LED order is wrong (see "LED order" of the FX tab).
+fx rgbtest
+param red   = 64 [0..255]
+param green = 0  [0..255]
+param blue  = 0  [0..255]
+
+pixel {
+    r = red
+    g = green
+    b = blue
+}

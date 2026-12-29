@@ -74,6 +74,8 @@ bool DalhalLittleFS::begin(bool, const char*, uint8_t, const char*) {
 }
 
 bool DalhalLittleFS::format() {
-    if (base_ == nullptr && !begin()) return false;
-    return flashFs.quickFormat();
+    if (base_ == nullptr) begin();              // sets up the flash area also when its mount fails
+    if (!flashFs.quickFormat()) return false;   // formats and mounts
+    attach(&flashFs);
+    return true;
 }

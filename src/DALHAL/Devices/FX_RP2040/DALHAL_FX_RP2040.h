@@ -29,8 +29,14 @@
       "runpin": 4,                                     optional: RUN of the RP2040, a hard reset when the link is lost
       "fx": "/fx/rainbow.fxb",                         optional: an FX VM effect (FXB) in LittleFS, sent to the RP2040
       "brightness": 255, "maxbrightness": 32, "fps": 50, "on": true,
-      "skip": 0, "reverse": false }                    optional, the wiring: the first LEDs of every strand kept dark,
+      "skip": 0, "reverse": false,                     optional, the wiring: the first LEDs of every strand kept dark,
                                                        reverse = fed from the ground (the effect's i = 0 stays the top)
+      "colorOrder": "GRB",                             optional, the byte order of the LED type: one for every strand,
+                                                       or a list from strand 0 ("GRB,RBG,RBG"; the strands after it
+                                                       GRB). GRB RGB RBG GBR BRG BGR; applied by the RP2040 when it
+                                                       builds the bit planes, the effects stay the same
+      "timing": "ws2812" }                             optional, the bit timing of all strands: ws2812 (800 kHz) or
+                                                       apa106 (APA106 / PT9823: T1H 1.36 us), a PIO program each
   - one request at a time, 50 ms timeout, 3 tries; PING every second while the link is down
   - when the link comes up, and after every reboot of the RP2040 (bootId in STATUS changed): the params of the
     running effect are read (names, ranges), then the settings and the params written here are sent again
@@ -100,6 +106,16 @@ namespace DALHAL {
         const Registry::DefineBase* GetRegistryDefine() override { return &RegistryDefine; }
 
         explicit FX_RP2040(DeviceCreateContext& context);
+
+        /** the cfg colorOrder ("GRB", or "GRB,RBG,..." from strand 0) as FX_ORDER codes of the RP2040 firmware
+         *  (0 = GRB, the default); count = the strands in the list (1 name = all 16). false when a name is unknown
+         *  or the list is too long (then out / count are not valid) */
+        static bool ParseColorOrder(const char* text, uint8_t (&out)[16], uint8_t& count);
+        /** "GRB", "RGB", ... of a code, "?" when unknown */
+        static const char* ColorOrderName(uint8_t code);
+        // the bit timing (cfg "timing", #timing): 0 = ws2812, 1 = apa106 (SETTINGS flags bit 2); -1 = unknown name
+        static constexpr const char* TIMING_NAMES[] = {"ws2812", "apa106", nullptr};
+        static int ParseTiming(const char* name);
         ~FX_RP2040() override;
 
         void loop() override;
@@ -134,6 +150,8 @@ namespace DALHAL {
         static HALOperationResult readString_ops(Device* device, ZeroCopyString zcStrParameters, StringBuilderStreamer& sbs);
         static HALOperationResult writeString_param(Device* device, const ZeroCopyString& zcStrParameters, StringBuilderStreamer& sbs);
         static HALOperationResult writeString_fx(Device* device, const ZeroCopyString& zcStrParameters, StringBuilderStreamer& sbs);
+        static HALOperationResult writeString_order(Device* device, const ZeroCopyString& zcStrParameters, StringBuilderStreamer& sbs);
+        static HALOperationResult writeString_timing(Device* device, const ZeroCopyString& zcStrParameters, StringBuilderStreamer& sbs);
         static HALOperationResult exec_fxdefault(Device* device);
 
         // from the cfg (DALHAL_FX_RP2040_JSON_Schema.cpp)
@@ -151,6 +169,9 @@ namespace DALHAL {
         bool on = true;
         uint16_t skip = 0;             // the wiring (cfg): LEDs at the start of every strand kept dark
         bool reverse = false;          // the wiring (cfg): the strands are fed from the far end of the effect
+        uint8_t colorOrder[16] = {};   // the LED type (cfg "colorOrder"): the byte order of every strand, 0 = GRB
+        uint8_t colorOrderCount = 0;   // strands with an order to send (0: all GRB, the short SETTINGS)
+        uint8_t timing = 0;            // the bit timing of all strands (cfg "timing"): 0 ws2812, 1 apa106
 
         Drivers::UART_Port* port = nullptr;
 #if defined(DALHAL_BACKEND_PC)
@@ -228,6 +249,8 @@ namespace DALHAL {
         uint32_t uptimeS = 0;
         uint8_t appliedBrightness = 0, appliedMaxBrightness = 0, appliedFps = 0, appliedFlags = 0;
         uint16_t appliedSkip = 0;
+        uint8_t appliedOrder[16] = {}; // the byte orders as the RP2040 applied them
+        uint8_t appliedOrderCount = 0; // 0: none in the answer (older RP2040 firmware, or none sent: all GRB)
         uint8_t nParam = 0;
         struct Param {
             char name[DALHAL_FX_RP2040_PARAM_NAME];

@@ -9,8 +9,13 @@ in the **FX** tab of the web UI. The tab compiles it to FXB bytecode (`.fxb`,
 
 The tab is an extension: `APIextensions/fx.zip`. Install it with the Extensions tab ([EXTENSIONS.md](EXTENSIONS.md)).
 
-- **Files:** the effects in `/fx/*.fxs` on the device. The examples (rainbow, sparkle, fire, spiral, twinkle) come
-  with the extension. New starts from a template. Save writes both `/fx/<name>.fxs` and `/fx/<name>.fxb`.
+- **Files:** the effects in `/fx/*.fxs` on the device. The examples (rainbow, sparkle, fire, spiral, twinkle, and
+  colortest / rgbtest for the LED order) come with the extension. New starts from a template. Save writes both
+  `/fx/<name>.fxs` and `/fx/<name>.fxb`.
+- **LED type:** below the device, the bit timing of all strands (WS2812, or APA106 / PT9823 for the 5/8 mm LEDs,
+  `#timing`) and the colour byte order of every strand (GRB = WS2812, RGB, RBG, GBR, BRG, BGR, `#order`), set on the
+  device at once. Run colortest: every LED shows white → red → green → blue → white …; when the
+  sequence is wrong, change the order until it is right, then "keep in cfg" stores it as `colorOrder`.
 - **Compile:** the editor compiles while you type. Errors are marked on their line. The line under the editor shows
   the size, the steps per LED and per frame, the RAM, and an estimate of the time per frame on the RP2040. The
   estimate is about 0.35 µs per step per LED (measured at 125 MHz) and is compared with half the frame period. The

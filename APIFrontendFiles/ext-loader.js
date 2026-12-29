@@ -53,14 +53,35 @@ const DalhalExt = (() => {
 
   const disabled = () => location.pathname.startsWith('/failsafe') || new URLSearchParams(location.search).has('noext');
 
+  // where the extensions come from (the Extensions tab shows it):
+  //   bridge  null = the page is served by the device itself; else the mode of the serial bridge
+  //           (tools/dalhal_serial_bridge.py): 'repo' = its repo sources (APIFrontendFiles/ext/) are used before the
+  //           files of the device, 'device' = only the device (started with --device-ext)
+  //   repo    the folders of APIFrontendFiles/ext/ the bridge serves (empty in the 'device' mode and on a device)
+  //   used    folder -> 'repo' | 'device': where the loaded main.js came from
+  const sources = { bridge: null, repo: [], used: {} };
+
   async function folders() {
+    const names = new Set();
     const r = await devFetch('/fs?op=list&fs=littlefs&path=/api/ext', { cache: 'no-store' });
-    if (!r.ok) return []; // no /api/ext: no extensions
-    const items = await r.json();
-    return (Array.isArray(items) ? items : [])
-      .filter((it) => it.dir && !/^[_.]/.test(it.name))
-      .map((it) => it.name.split('/').pop())
-      .sort();
+    if (r.ok) { // no /api/ext: no extensions on the device
+      const items = await r.json();
+      (Array.isArray(items) ? items : [])
+        .filter((it) => it.dir && !/^[_.]/.test(it.name))
+        .forEach((it) => { const n = it.name.split('/').pop(); names.add(n); sources.used[n] = 'device'; });
+    }
+    // the serial bridge answers /ext/index.json: { source: 'repo' | 'device', folders: [...] }. In the 'repo'
+    // mode it serves /ext/<folder>/ from the repo when the folder is there, so the repo wins. A device answers 404.
+    try {
+      const l = await fetch('/ext/index.json', { cache: 'no-store' });
+      if (l.ok) {
+        const j = await l.json();
+        sources.bridge = j.source === 'device' ? 'device' : 'repo';
+        sources.repo = Array.isArray(j.folders) ? j.folders : [];
+        sources.repo.forEach((n) => { names.add(n); sources.used[n] = 'repo'; });
+      }
+    } catch (e) { /* not the bridge */ }
+    return [...names].sort();
   }
 
   // ── the device config, the same way as the Config tab applies it ──
@@ -250,5 +271,5 @@ const DalhalExt = (() => {
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', loadAll);
   else loadAll(); // loaded later (a test, or the page was already parsed)
-  return { register, list, API: EXT_API };
+  return { register, list, sources: () => sources, API: EXT_API };
 })();

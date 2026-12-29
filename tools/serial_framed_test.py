@@ -32,7 +32,11 @@ def enc(t, payload):
 
 class Link:
     def __init__(self, port):
-        self.s = serial.Serial(port, 115200, timeout=0.05)
+        # DTR/RTS off before the open: on ESP32/ESP8266 boards they drive EN/IO0, a plain open restarts the board
+        self.s = serial.Serial()
+        self.s.port, self.s.baudrate, self.s.timeout = port, 115200, 0.05
+        self.s.dtr = self.s.rts = False
+        self.s.open()
         self.buf = bytearray(); self.esc = False
         self.frames = []; self.noise = []
     def pump(self, secs):

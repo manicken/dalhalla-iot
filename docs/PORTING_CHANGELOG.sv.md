@@ -110,6 +110,48 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   `system/serial/framed/<baud>` byter en UART till den hastigheten medan läget är på (921600: cirka 90 KB/s i stället
   för 11). ESP-IDF:s failsafe-loop läser också serieporten nu. Testat på Teensyn igen (även med baud: besvarat,
   ignorerat av USB). ESP-IDF inte byggt (användaren bygger det).
+- Seriebryggan `tools/dalhal_serial_bridge.py` ([API.md](API.md#the-serial-bridge-toolsdalhal_serial_bridgepy)),
+  steg 3 av serielänken: webb-GUI:t på `http://127.0.0.1:8080/` med en enhet på en serieport, bara Python + pyserial
+  (PlatformIO:s Python). HTTP för GUI-filerna (direkt från `APIFrontendFiles/`), en WebSocket `/ws` vars meddelanden
+  går 1:1 i ramar, svaren routas till fliken som frågade (flera flikar). Startar det inramade läget själv, pingar,
+  ansluter igen efter en omstart eller urkoppling, lägger till `chunk=4096` på `fs/put`, visar firmwarens
+  debugtext. Tillägg: de lokala källorna i `APIFrontendFiles/ext/` (listade i `/ext/index.json`, som `ext-loader.js`
+  nu lägger till enhetens mappar; en enhet svarar 404), annars enhetens filer.
+  - Testat på Teensy 4.1 (COM21): kommandon från två WebSocket-klienter samtidigt (2 x 20, inget svar hos fel
+    klient), 100 KB put 49 KB/s / get 105 KB/s, GUI:t i headless Edge (filkontrollerna, alla tilläggsflikar laddade
+    från repot), `system/reset` (bryggan och sidan anslöt igen av sig själva), `X` vid avslut (textrader igen).
+    Inte testat: en ESP32-UART med `--baud`.
+  - `--device-ext`: bara tilläggen som är installerade på enheten. Fliken Extensions visar för varje tillägg var det
+    hittades (`repo`, `device`, `device (off)`) och vilken kopia som används (`DalhalExt.sources()` i
+    `ext-loader.js`), även de som bara finns i repot (utan enhetsknappar). Testat på Teensyn med tre testmappar
+    (på båda, avstängd på enheten, bara på enheten) i båda lägena; borttagna efteråt.
+  - En andra brygga på samma HTTP-port: Python sätter SO_REUSEADDR, vilket på Windows lät den lyssna bredvid den
+    första utan fel. Avstängt; bryggan avslutar innan den öppnar serieporten.
+  - Bryggan och `tools/serial_framed_test.py` öppnar porten med DTR och RTS av: pyserial slår på dem, och på
+    ESP32/ESP8266-kort med USB-UART-krets styr de EN/IO0, så varje öppning (även återanslutningen) startade om
+    kortet. Själva framed-läget startar aldrig om något (att lämna det slår bara av en flagga och lämnar på ESP-IDF
+    tillbaka UART-drivrutinen). Teensy kontrollerad igen; esp32dev (användaren): startar inte längre om när
+    bryggan kopplas ifrån.
+- Formatering och rå säkerhetskopia av LittleFS som kommandon: `fs/format/confirm=<mac-suffix>`, `fs/rawinfo`,
+  `fs/raw/offset=&len=` (`DALHAL_FsCommands.cpp`, [API.md](API.md#fs-files)). Förut bara HTTP `/fs?op=format|raw`
+  på ESP-IDF, alltså inte via seriebryggan, och Arduino-ESP32 och Teensy hade ingetdera. Formatering: ESP32 (båda
+  backends), Teensy 4, ESP8266, monteras igen efteråt, även när filsystemet inte gick att montera; inte i pc_sim.
+  Rå: ESP32 (`esp_partition_read`) och Teensy 4 (den minnesmappade toppen av programflashen, som
+  `LittleFS_Program`). System Info använder kommandona (knapparna på alla plattformar nu, kopian först som förut).
+  Teensy: `LittleFS.format()` fungerar även när monteringen misslyckats. Bryggan väntar 30 s utan ram (förut 15)
+  innan den räknar enheten som borta: en formatering kan blockera loopen i flera sekunder.
+  - Testat på Teensy 4.1 via bryggan: `fs/rawinfo`, hela 2 MB-avbildningen med `fs/raw` (16 s, 128 KB/s, LittleFS-
+    superblocket finns i den), efter slutet, `fs/format` med fel bekräftelse (403) och `fs=sd` (400). Själva
+    formateringen: inte testad än (den raderar enhetens filer). Inte byggt: ESP32, ESP8266.
+- GUI:ts långa jobb går att avbryta: `busyDialog` (flyttad från `files.js` till `modal.js`, gemensam) fick en
+  valfri avbryt-knapp; jobbet kontrollerar den mellan sina steg. Rå kopia: avbryt (inget sparas). Formatering:
+  kopian startar fortfarande först, knappen heter "skip the backup, format now" (MAC-siffrorna är beslutet), själva
+  formateringen går inte att stoppa. Zip-nedladdning (Files, Extensions): avbryts direkt. Uppackning (Files),
+  tilläggsinstallation och uppladdning av flera filer: avbryt frågar först, filen som skrivs blir klar, resten
+  hoppas över, resultatet säger vad som blev ofullständigt.
+  - Testat i pc_sim (headless Edge): avbryt-knappen med och utan fråga, `buildZip` som stannar efter aktuell fil,
+    utan avbrott som förut. Inte testat: dialogerna för rå kopia / formatering / uppackning / installation på en
+    enhet (Teensyn användes).
 - Varje mål är nu ett eget PlatformIO-projekt i `targets/`, även de som förut byggdes från roten: `targets/pc`
   (pc_sim, pc_sim_debug), `targets/teensy` (teensy41), `targets/esp8266` (esp01_1m, esp01_1m_minimal, esp07,
   esp12e), bredvid esp-idf, recovery och teensy-recovery (`src_dir = ../../src`, `lib_dir = ../../lib`). Rotens
@@ -120,6 +162,29 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   från `targets/pc/.pio/libdeps/pc_sim` (förut: en gammal env i rotprojektet). Kontrollerat: pc_sim, pc_sim_debug,
   CMake, teensy41 (samma storlekar som förut, QNEthernet-patcharna i den nya bibliotekskopian), en uppladdning till
   Teensyn över nätet via rot-env:en. ESP8266 inte byggt.
+- FX_RP2040: färgernas byte-ordning per sträng (LED-typen), cfg `"colorOrder"`: ett namn för alla strängar
+  (`"RGB"`) eller en lista från sträng 0 (`"GRB,RBG,RBG"`), GRB RGB RBG GBR BRG BGR. Två PT9823 visade fire-effekten
+  i blått: de tar inte GRB. Ordningen hör till kopplingen, inte till effekten, så RP2040 lägger den där bitplanen
+  byggs (`fx_bitplanes16`, ett tabellindex per sträng, inget extra pass) och alla effekter stannar i r, g, b.
+  `SETTINGS` tar ordningarna efter `skip` (6 + k byte, k ≤ 16, svaret ekar dem); DALHAL skickar dem bara när någon
+  inte är GRB, så äldre RP2040-firmware fungerar som förut. Statusen har `colorOrder` (begärd) och
+  `applied.colorOrder`. `hal/write/string/<uid>#order/<colorOrder>` sätter den direkt (tills cfg laddas om).
+  FX-fliken har "LED order" under enheten: en väljare för alla strängar och en per sträng, skickas direkt, "keep in
+  cfg" sparar den som `colorOrder`; den varnar när RP2040 bekräftar en annan ordning (firmware utan ordningar). Nya
+  exempel: colortest (vitt → rött → grönt → blått → vitt …, så en fel ordning syns direkt) och rgbtest (r, g, b som
+  params). Testat: RP2040-hosttestet (blandade ordningar mot en referens, ren röd RBG/GRB), RP2040-bygget, pc_sim
+  (lista, ett namn, ogiltigt namn, 17 namn; statusen och ekot från den simulerade RP2040), FX-fliken i headless Edge
+  (en sträng, alla strängar, keep in cfg), båda exemplen i JS-VM:en, teensy41 byggt. Inte testat på LED:arna än.
+- FX_RP2040: bit-timingen, cfg `"timing": "ws2812" | "apa106"`. Med rätt ordning (RGB) visade PT9823 fortfarande
+  fire och spiral fel och flimrande: RP2040-VM:en ger samma bitar som previewn (`tools/fxtest`, alla 7 exempel
+  bitexakta), men APA106 / PT9823 vill ha en 1-bit hög i 1,36 µs och fick WS2812:s 0,75 µs. RP2040 har nu två
+  PIO-program (`ws28xx_16ch`, `ws28xx_16ch_apa106` på 10 MHz: 0,4 / 1,4 µs), båda laddade vid start, och byter vid
+  latchen när utgången står still; en timing för alla 16 strängar (en state machine). `SETTINGS` flags bit 2 (äldre
+  RP2040-firmware svarar 0, statusen varnar då). `#timing/<namn>` sätter den direkt; FX-fliken har den bredvid
+  LED-ordningen ("LED type"), "keep in cfg" sparar båda. Fliken läser statusen 0,4 s efter en ändring, så ingen
+  varning syns innan RP2040 svarat. Testat: RP2040 byggd (28 av 32 PIO-instruktioner), pc_sim (cfg apa106 med
+  versaler, ekot, ogiltigt namn fälls av cfg-kontrollen), FX-fliken i headless Edge, teensy41 byggt. Inte testat på
+  LED:arna än.
 
 ### Rättat
 

@@ -37,7 +37,11 @@
                                             with the last 6 hex digits of the MAC (as the HTTP route)
     fs/mkdir/fs=&path=                      a folder
     fs/rename/fs=&from=&to=                 rename/move within one filesystem
-  Every answer but the data of fs/get, fs/list and fs/mounts is {"status":200,"info":".."} or
+    fs/format/confirm=A1B2C3                formats LittleFS (the last 6 hex digits of the MAC), mounted again after it
+    fs/rawinfo                              {"status":200,"size":N,"name":"littlefs_a1b2c3.bin"}: the raw image
+    fs/raw/offset=0&len=8192                a part of the LittleFS partition as it is on flash (binary block), the
+                                            backup before a format; ESP32 and Teensy 4, 501 elsewhere
+  Every answer but the data of fs/get, fs/raw, fs/rawinfo, fs/list and fs/mounts is {"status":200,"info":".."} or
   {"status":4xx/5xx,"error":".."}, the status of the HTTP route. One upload at a time, a new fs/put drops the old.
   Parts instead of a whole file in one command: a command never blocks the loop long (also on a slow serial link),
   and the RAM is one part.
@@ -62,6 +66,9 @@ namespace DALHAL {
         HALOperationResult Exec_Delete(ZeroCopyString& zcStr, CommandCallback cb);
         HALOperationResult Exec_Mkdir(ZeroCopyString& zcStr, CommandCallback cb);
         HALOperationResult Exec_Rename(ZeroCopyString& zcStr, CommandCallback cb);
+        HALOperationResult Exec_Format(ZeroCopyString& zcStr, CommandCallback cb);
+        HALOperationResult Exec_RawInfo(ZeroCopyString& zcStr, CommandCallback cb);
+        HALOperationResult Exec_Raw(ZeroCopyString& zcStr, CommandCallback cb);
         /** a binary message from a client (CommandExecutor::ProcessPending): data[0] says what it is */
         void OnBinary(const uint8_t* data, size_t len, CommandCallback cb);
     }
