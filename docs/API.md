@@ -67,11 +67,14 @@ ones) never mix with the answers of other commands:
 The text lines of the serial port have no request ids and no binary messages. The framed mode carries the
 WebSocket protocol over the serial port instead, message for message, so a bridge or Web Serial gives the GUI the
 same channel as the network: request ids, asynchronous answers, binary blocks, `fs/...` (uploads too), pushed log
-messages. Teensy 4.x (and other Arduino core targets except the ESP8266); ESP-IDF not yet (its console changes line
-endings, it needs a binary path first). Also in the failsafe mode.
+messages. Teensy 4.x and ESP-IDF (the UART console, or the USB-Serial/JTAG of the C3/C6: the port the command came
+in on), not the ESP8266. Also in the failsafe mode.
 
-1. Send the text line `system/serial/framed`. The answer line is `{"framed":1,"max":4200}` (`max` = the largest
-   frame payload the device takes); from then on everything is frames, both ways.
+1. Send the text line `system/serial/framed` or `system/serial/framed/<baud>`. The answer line is
+   `{"framed":1,"max":4200,"baud":921600}` (`max` = the largest frame payload the device takes, `baud` = the asked
+   speed or 0); from then on everything is frames, both ways. A UART (ESP32 with a USB-UART chip) switches to that
+   speed after the answer line and back to its normal speed when the mode ends: switch the host port too. USB ports
+   (Teensy, the USB-Serial/JTAG) ignore it. 115200 baud is about 11 KB/s, 921600 about 90 KB/s.
 2. A frame: `END SLIP(type payload crc_hi crc_lo) END`, `END` = `0xC0`, SLIP escapes `0xC0` as `0xDB 0xDC` and
    `0xDB` as `0xDB 0xDD`. The CRC is CRC-16/CCITT-FALSE (poly `0x1021`, init `0xFFFF`) over type + payload.
 
@@ -87,6 +90,8 @@ endings, it needs a binary path first). Also in the failsafe mode.
 - Without a valid frame for 60 s the device goes back to text lines by itself (the host pings, e.g. every 20 s).
 - Uploads: `fs/put/...&chunk=4096` keeps each binary message inside `max`. Teensy 4.1 over USB: 300 KB put 52
   KB/s, get 115 KB/s.
+- ESP-IDF: while the mode is on, the console port runs with its driver (8 KB receive and send buffers), and
+  printf / `ESP_LOG` of all tasks go through it with whole writes, so they never land inside a frame.
 
 ### Pushed messages (WebSocket)
 
@@ -149,7 +154,7 @@ Commands that work on a device take a path:
 | `system/restart`, `system/reset` | restart |
 | `system/update` | restart into the recovery updater for a firmware update (ESP32) |
 | `system/HeartbeatLed` | heartbeat LED timing |
-| `system/serial/framed` | only as a text line on the serial port: switch it to the [framed mode](#framed-serial-mode) |
+| `system/serial/framed[/<baud>]` | only as a text line on the serial port: switch it to the [framed mode](#framed-serial-mode) (a UART at `<baud>` while it is on) |
 
 ### `fs`: files
 

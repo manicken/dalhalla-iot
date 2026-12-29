@@ -102,6 +102,14 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
     med 2 KB-delar; 300 KB med 4 KB-delar: put 52 KB/s, get 115 KB/s, lika), avsluta, textrader igen,
     tidsgränsen på 60 s. Inte testat: failsafe-läget. 4 KB mottagningsbuffert (RAM1, 176 KB kvar).
   - `DALHAL_SerialAPI.h` saknade `#pragma once` (inkluderas två gånger för första gången nu).
+- Det inramade serieläget på ESP-IDF: `ConsoleSerial` (`ports/esp-idf/Arduino`) fick en binär väg på porten kommandot
+  kom in på (UART-konsolen, eller USB-Serial/JTAG på C3/C6): dess drivrutin med 8 KB-buffertar medan läget är på
+  (`uart_vfs_dev_use_driver` / `usb_serial_jtag_vfs_use_driver`, så printf och `ESP_LOG` från alla tasks går genom
+  den med hela skrivningar), inga radslutsbyten; varje ram skrivs på en gång. Förut bytte ESP-IDF:s konsol `\n` mot
+  `\r\n` på utgående och CR mot LF på inkommande, och utan drivrutinen tog UART:en bara emot i sin FIFO på 128 byte.
+  `system/serial/framed/<baud>` byter en UART till den hastigheten medan läget är på (921600: cirka 90 KB/s i stället
+  för 11). ESP-IDF:s failsafe-loop läser också serieporten nu. Testat på Teensyn igen (även med baud: besvarat,
+  ignorerat av USB). ESP-IDF inte byggt (användaren bygger det).
 - Varje mål är nu ett eget PlatformIO-projekt i `targets/`, även de som förut byggdes från roten: `targets/pc`
   (pc_sim, pc_sim_debug), `targets/teensy` (teensy41), `targets/esp8266` (esp01_1m, esp01_1m_minimal, esp07,
   esp12e), bredvid esp-idf, recovery och teensy-recovery (`src_dir = ../../src`, `lib_dir = ../../lib`). Rotens

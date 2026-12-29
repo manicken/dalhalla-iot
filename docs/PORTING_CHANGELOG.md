@@ -100,6 +100,14 @@ This file lists what has been done, one chapter per day, newest first.
     (20 KB with 2 KB parts; 300 KB with 4 KB parts: put 52 KB/s, get 115 KB/s, equal), exit, text lines again, the
     60 s timeout. Not tested: the failsafe mode. 4 KB receive buffer (RAM1, 176 KB stay free).
   - `DALHAL_SerialAPI.h` had no `#pragma once` (included twice for the first time now).
+- The framed serial mode on ESP-IDF: `ConsoleSerial` (`ports/esp-idf/Arduino`) got a binary path on the port the
+  command came in on (the UART console, or the USB-Serial/JTAG of the C3/C6): its driver with 8 KB buffers while the
+  mode is on (`uart_vfs_dev_use_driver` / `usb_serial_jtag_vfs_use_driver`, so printf and `ESP_LOG` of all tasks go
+  through it with whole writes), no line ending changes; every frame is written at once. Before, the console of
+  ESP-IDF changed `\n` to `\r\n` on output and CR to LF on input, and without the driver only the 128 byte FIFO of
+  the UART received. `system/serial/framed/<baud>` switches a UART to that speed while the mode is on (921600: about
+  90 KB/s instead of 11). The ESP-IDF failsafe loop reads the serial port too now. Tested on the Teensy again
+  (also with a baud: answered, ignored by USB). ESP-IDF not built (the user builds it).
 - Every target is its own PlatformIO project in `targets/` now, also the ones built from the root before:
   `targets/pc` (pc_sim, pc_sim_debug), `targets/teensy` (teensy41), `targets/esp8266` (esp01_1m, esp01_1m_minimal,
   esp07, esp12e), next to esp-idf, recovery and teensy-recovery (`src_dir = ../../src`, `lib_dir = ../../lib`). The

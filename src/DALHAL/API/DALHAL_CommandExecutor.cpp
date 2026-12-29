@@ -406,7 +406,7 @@ namespace DALHAL {
     };
 #endif
     static constexpr CommandNode SystemSerialItems[] = {
-        DALHAL_CMD_EXEC_ENTRY("framed", Exec_System_Serial_Framed, "the framed mode of the serial port (only as a text line on it): the WebSocket protocol in SLIP frames, for a bridge or Web Serial (docs/API.md)"),
+        DALHAL_CMD_EXEC_ENTRY("framed", Exec_System_Serial_Framed, "system/serial/framed[/<baud>]: the framed mode of the serial port (only as a text line on it): the WebSocket protocol in SLIP frames, for a bridge or Web Serial (docs/API.md); baud = the UART speed while it is on"),
     };
     static constexpr CommandNode SystemItems[] = {
         
@@ -828,16 +828,26 @@ namespace DALHAL {
         return HALOperationResult::Success;
     }
     HALOperationResult Exec_System_Serial_Framed(ZeroCopyString& zcStr, CommandCallback cb) {
-        (void)zcStr;
-        char msg[96];
+        char msg[112];
 #if DALHAL_SERIAL_FRAMED
-        if (!SerialAPI::InTextCommand()) {
+        // system/serial/framed/<baud>: the UART speed of the framed mode (after the answer line), else it stays
+        uint32_t baud = 0;
+        bool baudOk = true;
+        for (const char* p = zcStr.start; p != nullptr && p < zcStr.end; p++) {
+            if (*p < '0' || *p > '9') { baudOk = false; break; }
+            baud = baud * 10 + (uint32_t)(*p - '0');
+            if (baud > 10000000) { baudOk = false; break; }
+        }
+        if (!baudOk || (baud != 0 && baud < 9600)) {
+            snprintf(msg, sizeof(msg), "{\"error\":\"system/serial/framed/<baud>: baud 9600..10000000\"}");
+        } else if (!SerialAPI::InTextCommand()) {
             snprintf(msg, sizeof(msg), "{\"error\":\"only as a text line on the serial port\"}");
         } else {
-            SerialFramed::RequestStart(); // after this answer line (SerialAPI)
-            snprintf(msg, sizeof(msg), "{\"framed\":1,\"max\":%u}", (unsigned)DALHAL_SERIAL_FRAMED_MAX);
+            SerialFramed::RequestStart(baud); // after this answer line (SerialAPI)
+            snprintf(msg, sizeof(msg), "{\"framed\":1,\"max\":%u,\"baud\":%u}", (unsigned)DALHAL_SERIAL_FRAMED_MAX, (unsigned)baud);
         }
 #else
+        (void)zcStr;
         snprintf(msg, sizeof(msg), "{\"error\":\"no framed serial mode on this platform\"}");
 #endif
         ZeroCopyString zc(msg);

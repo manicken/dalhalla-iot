@@ -34,6 +34,7 @@
 #include <HttpServer.h>
 #include <DALHAL/Drivers/HearbeatLed.h>
 #include <DALHAL/API/DALHAL_CommandExecutor.h>
+#include <DALHAL/API/DALHAL_SerialAPI.h>
 #include <DALHAL/API/WebSocket/DALHAL_WebSocketAPI_Backend.h>
 #include <DALHAL/Core/Types/DALHAL_ZeroCopyString.h>
 #include <System/Network/Network.h>
@@ -46,9 +47,10 @@
 namespace App {
     namespace Backend {
 
-        /** failsafe: only the command queue, no devices or scripts */
+        /** failsafe: only the command queue (and the serial port), no devices or scripts */
         static void execPendingCommands() {
-            DALHAL::CommandExecutor::ProcessPending(); // the queued WebSocket commands, with request ids
+            DALHAL::SerialAPI::loop();                 // commands over the serial port: text lines or the framed mode
+            DALHAL::CommandExecutor::ProcessPending(); // the queued commands (WebSocket, framed serial), with request ids
         }
 
         /**

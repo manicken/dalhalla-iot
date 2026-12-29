@@ -83,8 +83,23 @@ public:
     size_t write(uint8_t b) override;
     size_t write(const uint8_t* buffer, size_t size) override;
     using Print::write;
+
+    // The framed serial mode (src/DALHAL/API/DALHAL_SerialFramed.h): a binary path on the port the last received
+    // byte came from (the UART console, or the USB-Serial/JTAG of the C3/C6), with the driver and buffers while it
+    // is on and without the line ending changes of the console. Console prints (printf, ESP_LOG of other tasks) go
+    // through the same driver then, whole writes, so they never land inside a frame.
+    /** baud: the UART speed while it is on (0 = keep; no effect on the USB-Serial/JTAG) */
+    bool binaryBegin(uint32_t baud);
+    /** back to the console as before (speed of CONFIG_ESP_CONSOLE_UART_BAUDRATE, no driver) */
+    void binaryEnd();
+    /** non blocking: what has arrived, at most max bytes */
+    int binaryRead(uint8_t* buf, size_t max);
+    /** one frame, in one write (UART) or few large ones (USB-Serial/JTAG) */
+    bool binaryWrite(const uint8_t* data, size_t len);
 private:
     int peeked = -1;
+    uint8_t lastSource = 0;  // where the last byte came from: 0 = the UART console, 1 = the USB-Serial/JTAG
+    int8_t binarySource = -1; // the port of the framed mode, -1 = off
 };
 
 extern ConsoleSerial Serial;

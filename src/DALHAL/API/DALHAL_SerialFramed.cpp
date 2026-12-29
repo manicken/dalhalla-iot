@@ -27,6 +27,7 @@
 
 #include <Arduino.h> // Serial
 #include <stdio.h>
+#include <stdlib.h> // malloc
 #include <string>
 
 #include <DALHAL/API/DALHAL_CommandExecutor.h> // g_pending
@@ -37,8 +38,30 @@ namespace SerialFramed {
 
     static constexpr uint8_t SLIP_END = 0xC0, SLIP_ESC = 0xDB, SLIP_ESC_END = 0xDC, SLIP_ESC_ESC = 0xDD;
 
+    // ---- the port: Serial of the Arduino core (Teensy: USB, binary safe as it is), or the binary path of ESP-IDF ----
+#if defined(DALHAL_BACKEND_ESPIDF)
+    static bool PortBegin(uint32_t baud) { return Serial.binaryBegin(baud); }
+    static void PortEnd() { Serial.binaryEnd(); }
+    static int PortRead(uint8_t* buf, size_t max) { return Serial.binaryRead(buf, max); }
+    static void PortWrite(const uint8_t* data, size_t len) { Serial.binaryWrite(data, len); }
+#else
+    static bool PortBegin(uint32_t baud) { (void)baud; return true; } // USB (Teensy): the speed does not matter
+    static void PortEnd() {}
+    static int PortRead(uint8_t* buf, size_t max) {
+        size_t n = 0;
+        while (n < max && Serial.available() > 0) {
+            const int c = Serial.read();
+            if (c < 0) break;
+            buf[n++] = (uint8_t)c;
+        }
+        return (int)n;
+    }
+    static void PortWrite(const uint8_t* data, size_t len) { Serial.write(data, len); }
+#endif
+
     static bool s_active = false;
     static bool s_startRequest = false;
+    static uint32_t s_startBaud = 0;
     static uint8_t s_rx[DALHAL_SERIAL_FRAMED_MAX + 3]; // type + payload + crc16
     static uint32_t s_rxLen = 0;
     static bool s_rxEsc = false;
@@ -54,14 +77,25 @@ namespace SerialFramed {
         return crc;
     }
 
-    /** SLIP encoded bytes to the serial port, through a small buffer (few write calls) */
+    /** SLIP encoded bytes: the whole frame in one buffer, written at once (ESP32: other tasks print to the same port,
+        one write is never split by them); without memory in pieces of a small buffer */
     struct FrameWriter {
-        uint8_t buf[64];
+        uint8_t small[64];
+        uint8_t* buf = small;
+        size_t cap = sizeof(small);
         size_t n = 0;
-        void Flush() { if (n) Serial.write(buf, n); n = 0; }
-        void Raw(uint8_t b) { if (n + 1 > sizeof(buf)) Flush(); buf[n++] = b; }
+        explicit FrameWriter(size_t payloadLen) {
+            const size_t worst = 2 * (payloadLen + 3) + 2; // everything escaped + two END
+            if (worst > cap) {
+                uint8_t* p = static_cast<uint8_t*>(malloc(worst));
+                if (p != nullptr) { buf = p; cap = worst; }
+            }
+        }
+        ~FrameWriter() { if (buf != small) free(buf); }
+        void Flush() { if (n) PortWrite(buf, n); n = 0; }
+        void Raw(uint8_t b) { if (n + 1 > cap) Flush(); buf[n++] = b; }
         void Put(uint8_t b) {
-            if (n + 2 > sizeof(buf)) Flush();
+            if (n + 2 > cap) Flush();
             if (b == SLIP_END) { buf[n++] = SLIP_ESC; buf[n++] = SLIP_ESC_END; }
             else if (b == SLIP_ESC) { buf[n++] = SLIP_ESC; buf[n++] = SLIP_ESC_ESC; }
             else buf[n++] = b;
@@ -71,7 +105,7 @@ namespace SerialFramed {
     static void SendFrame(uint8_t type, const uint8_t* payload, size_t len) {
         uint16_t crc = Crc16(0xFFFF, &type, 1);
         crc = Crc16(crc, payload, len);
-        FrameWriter w;
+        FrameWriter w(len);
         w.Raw(SLIP_END); // ends anything printed before (the host drops it as a frame with a wrong CRC)
         w.Put(type);
         for (size_t i = 0; i < len; i++) w.Put(payload[i]);
@@ -79,6 +113,12 @@ namespace SerialFramed {
         w.Put((uint8_t)(crc & 0xFF));
         w.Raw(SLIP_END);
         w.Flush();
+    }
+
+    /** back to text lines (after 'X' or the idle time) */
+    static void Stop() {
+        s_active = false;
+        PortEnd();
     }
 
     /** the CommandCallback of the queued messages: the answers go back as frames, as over the WebSocket */
@@ -109,14 +149,14 @@ namespace SerialFramed {
                 break;
             }
             case 'P': SendFrame('P', payload, len); break;
-            case 'X': SendFrame('X', nullptr, 0); s_active = false; break;
+            case 'X': SendFrame('X', nullptr, 0); Stop(); break;
             default: break; // unknown type: ignored (a newer host)
         }
     }
 
     bool Active() { return s_active; }
 
-    void RequestStart() { s_startRequest = true; }
+    void RequestStart(uint32_t baud) { s_startRequest = true; s_startBaud = baud; }
 
     bool TakeStartRequest() {
         const bool r = s_startRequest;
@@ -125,6 +165,10 @@ namespace SerialFramed {
     }
 
     void Start() {
+        if (!PortBegin(s_startBaud)) {
+            printf("SerialAPI: the framed mode could not start (no memory for the driver?), text lines stay\r\n");
+            return;
+        }
         s_rxLen = 0;
         s_rxEsc = false;
         s_rxOverflow = false;
@@ -132,34 +176,42 @@ namespace SerialFramed {
         s_active = true;
     }
 
+    /** one received byte (SLIP decoding) */
+    static void OnByte(uint8_t b) {
+        if (b == SLIP_END) {
+            if (!s_rxOverflow) OnFrame();
+            s_rxLen = 0;
+            s_rxEsc = false;
+            s_rxOverflow = false;
+            return;
+        }
+        if (s_rxEsc) {
+            s_rxEsc = false;
+            if (b == SLIP_ESC_END) b = SLIP_END;
+            else if (b == SLIP_ESC_ESC) b = SLIP_ESC;
+        } else if (b == SLIP_ESC) {
+            s_rxEsc = true;
+            return;
+        }
+        if (s_rxLen < sizeof(s_rx)) s_rx[s_rxLen++] = b;
+        else s_rxOverflow = true; // too long: dropped at its END
+    }
+
     void Poll() {
         if (!s_active) return;
         // at most this many bytes per call, the main loop goes on; the host waits for the ack of each fs/put part
-        for (uint32_t budget = 2 * (DALHAL_SERIAL_FRAMED_MAX + 8); budget > 0 && Serial.available() > 0; budget--) {
-            const int c = Serial.read();
-            if (c < 0) break;
-            uint8_t b = (uint8_t)c;
-            if (b == SLIP_END) {
-                if (!s_rxOverflow) OnFrame();
-                s_rxLen = 0;
-                s_rxEsc = false;
-                s_rxOverflow = false;
-                if (!s_active) return; // 'X': the rest are text lines again
-                continue;
+        uint8_t in[256];
+        for (uint32_t budget = 2 * (DALHAL_SERIAL_FRAMED_MAX + 8); budget > 0; ) {
+            const int got = PortRead(in, sizeof(in));
+            if (got <= 0) break;
+            budget = ((uint32_t)got >= budget) ? 0 : budget - (uint32_t)got;
+            for (int i = 0; i < got; i++) {
+                OnByte(in[i]);
+                if (!s_active) return; // 'X': text lines again (the host waits for the 'X' before it sends any)
             }
-            if (s_rxEsc) {
-                s_rxEsc = false;
-                if (b == SLIP_ESC_END) b = SLIP_END;
-                else if (b == SLIP_ESC_ESC) b = SLIP_ESC;
-            } else if (b == SLIP_ESC) {
-                s_rxEsc = true;
-                continue;
-            }
-            if (s_rxLen < sizeof(s_rx)) s_rx[s_rxLen++] = b;
-            else s_rxOverflow = true; // too long: dropped at its END
         }
         if ((uint32_t)(millis() - s_lastFrameMs) > DALHAL_SERIAL_FRAMED_IDLE_MS) {
-            s_active = false;
+            Stop();
             printf("SerialAPI: no frame for %u s, the framed mode is off (text lines again)\r\n",
                    (unsigned)(DALHAL_SERIAL_FRAMED_IDLE_MS / 1000));
         }

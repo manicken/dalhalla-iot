@@ -36,6 +36,7 @@
 #include <LittleFS.h>
 #include <Support/mimetable.h>
 #include <DALHAL/API/DALHAL_CommandExecutor.h>
+#include <DALHAL/API/DALHAL_SerialFramed.h> // the pushed messages also go to the framed serial mode
 #include <DALHAL/API/WebSocket/FrontendFiles/DALHAL_VirtualFile.h>
 #include <DALHAL/API/WebSocket/FrontendFiles/DALHAL_FileList.h>
 #include <System/Platform/Platform.h>
@@ -200,6 +201,7 @@ namespace DALHAL {
     }
 
     bool WebSocketAPI::Broadcast(const char* msg, size_t len, CmdCbType type) {
+        SerialFramed::Broadcast(msg, len, type); // a client over the serial port (no-op when it is not on)
         if (server == nullptr || msg == nullptr) return false;
         size_t count = CONFIG_LWIP_MAX_SOCKETS;
         int fds[CONFIG_LWIP_MAX_SOCKETS];
