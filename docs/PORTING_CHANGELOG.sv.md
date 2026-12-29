@@ -207,6 +207,9 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   anslutning, enhetslista, en fil på 10000 byte put/get bitexakt, de tre tilläggen laddade från enheten, FX-fliken
   (CSS/skript som blob, ett exempel via `ctx.fetch`), Extensions-fliken, firmwaretext i loggen, 921600, disconnect
   (`X`) och välj igen, 0 trasiga ramar; teensy41 byggt (36 inbäddade filer). Inte testat mot en riktig port än.
+- WiFi-knappen (uppe till höger) är gråad med en förklaring på enheter utan WiFi (Teensy, eller en build
+  utan `DALHAL_HAS_WIFI`): GUI:t letar efter kommandogruppen `wifi` i hjälpträdet det får vid anslutning, ett
+  klick visar förklaringen i stället för WiFi-dialogen. Testat: pc_sim (utan WiFi) i headless Edge.
 
 ### Rättat
 

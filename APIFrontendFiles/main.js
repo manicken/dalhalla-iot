@@ -249,6 +249,7 @@ function attachHandlers(wsUrl) {
               let parsedJson = JSON.parse(text);
               if (jsonData.tag == 'help') {
                 helpTree = JSON.parse(text); // create copy
+                updateWifiButton();
 
                 renderAutoButtons(helpTree, el('btn-container'), wsSend);
               } else {
@@ -294,6 +295,25 @@ function attachHandlers(wsUrl) {
   };
 
   ws.onerror = () => ws.close();
+}
+
+// ── the WiFi button: only for a device with WiFi (its help has the wifi commands: firmware with DALHAL_HAS_WIFI) ──
+const WIFI_TITLE = 'WiFi settings: scan, choose a network, send and restart';
+const NO_WIFI_TITLE = 'This device has no WiFi (e.g. Teensy, or a build without it): its network is Ethernet';
+function deviceHasWifi() {
+  const root = helpTree && helpTree.root;
+  return !root || !Array.isArray(root.children) || root.children.some((c) => c.name === 'wifi'); // unknown (no help yet): allowed
+}
+function updateWifiButton() {
+  const b = el('wifi-btn');
+  if (!b) return;
+  const has = deviceHasWifi();
+  b.classList.toggle('tb-disabled', !has);
+  b.title = has ? WIFI_TITLE : NO_WIFI_TITLE;
+}
+function openWifi() {
+  if (!deviceHasWifi()) { notify(NO_WIFI_TITLE, 'info'); return; }
+  WifiModal.open();
 }
 
 function wsSend(cmd) {

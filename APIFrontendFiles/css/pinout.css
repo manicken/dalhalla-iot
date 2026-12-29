@@ -60,3 +60,5 @@
 .po-funclegend label.po-leg input { margin: 0; }
 .po-funclegend .po-leg.po-off span { opacity: 0.4; } /* a hidden kind */
 .po-funclegend .po-fbtn { padding: 0 6px; font-size: 11px; }
+.tb-win-btn.tb-disabled { opacity: 0.45; cursor: not-allowed; }
+.tb-win-btn.tb-disabled:hover { background: inherit; }

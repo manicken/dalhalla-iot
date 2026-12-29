@@ -206,6 +206,9 @@ This file lists what has been done, one chapter per day, newest first.
   10000 byte file put/get bit exact, the three extensions loaded from the device, FX tab (CSS/scripts as blobs, an
   example via `ctx.fetch`), Extensions tab, firmware text in the log, 921600, disconnect (`X`) and choose again,
   0 bad frames; teensy41 built (36 embedded files). Not tested with a real port yet.
+- The WiFi button (top right) is greyed out with an explanation on devices without WiFi (Teensy, or a build
+  without `DALHAL_HAS_WIFI`): the GUI looks for the `wifi` command group in the help tree it gets on connect, a
+  click shows the explanation instead of the WiFi dialog. Tested: pc_sim (no WiFi) in headless Edge.
 
 ### Fixed
 
