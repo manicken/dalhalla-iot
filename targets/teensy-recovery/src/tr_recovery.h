@@ -27,7 +27,7 @@
 
 #include <stdint.h>
 
-#define TR_VERSION "1.2"
+#define TR_VERSION "1.3"
 
 namespace Recovery {
 

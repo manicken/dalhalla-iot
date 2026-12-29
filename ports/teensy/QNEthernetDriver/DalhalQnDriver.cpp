@@ -32,6 +32,7 @@
 
 #include "qnethernet/lwip_driver.h"
 #include "lwip/netif.h"
+#include <Arduino.h> // millis, delay
 
 #if defined(ARDUINO_TEENSY41)
 #define DALHAL_QN_HAS_NATIVE 1
@@ -66,15 +67,48 @@ namespace DalhalQnDriver {
 
     const char* Active() { return active == 0 ? "built-in" : active == 1 ? "W5500" : ""; }
 
+#if DALHAL_QN_HAS_NATIVE
+    // how long the cable decides: an autonegotiation takes ~1.5-3 s after the PHYs came out of reset
+#ifndef DALHAL_QN_LINK_WAIT_MS
+#define DALHAL_QN_LINK_WAIT_MS 4000
+#endif
+    static const char* why = "";
+    const char* Why() { return why; }
+
+    /** a W5500 is configured and both chips answer: the cable decides, the first one with a link (the W5500 when
+        both have one); no link on either within DALHAL_QN_LINK_WAIT_MS: the W5500 (the configured one) */
+    static int8_t ByLink() {
+        namespace nat = qindesign::network::dalhal_drv_t41;
+        namespace w5 = qindesign::network::dalhal_drv_w5500;
+        const uint32_t t0 = millis();
+        do {
+            if (w5::dalhal_link_up()) { why = "W5500 has the link"; return 1; }
+            if (nat::dalhal_link_up()) { why = "the W5500 has no link, the built-in has"; return 0; }
+            delay(50);
+        } while (millis() - t0 < DALHAL_QN_LINK_WAIT_MS);
+        why = "no link on either, the configured W5500";
+        return 1;
+    }
+#else
+    const char* Why() { return ""; }
+#endif
+
     /** the choice, once (the begin path) */
     static void Resolve() {
         if (active >= 0) return;
 #if DALHAL_QN_HAS_NATIVE
+        namespace nat = qindesign::network::dalhal_drv_t41;
+        namespace w5 = qindesign::network::dalhal_drv_w5500;
         if (wanted == Kind::W5500) {
-            // the cfg wants the W5500; when it does not answer (wiring) and the PHY does: the built-in one, so a
-            // wrong W5500 item does not take the board off the network (EthNativeLink logs it)
-            if (qindesign::network::dalhal_drv_w5500::has_hardware()) active = 1;
-            else active = qindesign::network::dalhal_drv_t41::has_hardware() ? 0 : 1;
+            // the cfg wants the W5500, the built-in one is there too: the cable decides. A W5500 that does not
+            // answer (wiring): the built-in one, so a wrong W5500 item does not take the board off the network
+            const bool w5hw = w5::has_hardware();
+            const bool nathw = nat::has_hardware();
+            if (w5hw && nathw) active = ByLink();
+            else if (w5hw) { active = 1; why = "only the W5500 answers"; }
+            else if (nathw) { active = 0; why = "the W5500 does not answer"; }
+            else active = 1;
+            if (active == 1) nat::dalhal_power_down();
         }
         else if (wanted == Kind::Native) active = 0;
         else active = qindesign::network::dalhal_drv_t41::has_hardware() ? 0 : 1; // probes the PHY over MDIO

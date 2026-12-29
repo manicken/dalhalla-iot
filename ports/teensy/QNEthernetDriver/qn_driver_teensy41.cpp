@@ -67,4 +67,28 @@
 #include "qnethernet/drivers/driver_teensy41.cpp"
 #undef driver
 
+namespace qindesign {
+namespace network {
+namespace dalhal_drv_t41 {
+
+/** the link of the PHY (BMSR, read twice: the link bit holds a loss until it is read), false without the PHY */
+bool dalhal_link_up() {
+    if (s_initState != InitStates::kPHYInitialized && s_initState != InitStates::kInitialized) return false;
+    (void)mdio_read(phy_regs::kBMSR);
+    return (mdio_read(phy_regs::kBMSR) & phy_vals::kBMSR_LINK_STATUS) != 0;
+}
+
+/** powers the PHY down again after a has_hardware() probe, when the W5500 is the chosen one (as deinit() does
+    with QNETHERNET_INTERNAL_END_STOPS_ALL) */
+void dalhal_power_down() {
+    if (s_initState != InitStates::kPHYInitialized) return;
+    GPIO7::group->DR_CLEAR = (1u << 15) | (1u << 14); // power off + reset
+    disable_enet_clocks();
+    s_initState = InitStates::kHasHardware;
+}
+
+}  // namespace dalhal_drv_t41
+}  // namespace network
+}  // namespace qindesign
+
 #endif

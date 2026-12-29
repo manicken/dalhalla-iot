@@ -105,7 +105,8 @@ namespace Recovery {
         if (isW5500 && (c.sck < 0 ? 13 : c.sck) == LED_BUILTIN) ledFree = false;
         Serial.printf("[recovery] Ethernet: %s%s (%s)\r\n", started ? "" : "ERROR: none answers, tried ",
                       c.kind == TB_NET_W5500 ? "W5500 of the app" : "automatic", fromApp ? "setting of the app" : "no setting of the app");
-        if (started) Serial.printf("[recovery] Ethernet hardware: %s\r\n", DalhalQnDriver::Active());
+        if (started) Serial.printf("[recovery] Ethernet hardware: %s%s%s\r\n", DalhalQnDriver::Active(),
+                                   DalhalQnDriver::Why()[0] ? ", " : "", DalhalQnDriver::Why());
     }
 
     static void restart() {

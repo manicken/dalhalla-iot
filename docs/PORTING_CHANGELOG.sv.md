@@ -39,6 +39,20 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ---
 
+## 2026-12-29
+
+### Tillagt
+
+- Teensy 4.1 med en `W5500`-post: kabeln avgör vid boot (`ports/teensy/QNEthernetDriver/DalhalQnDriver.cpp`).
+  När båda kretsarna svarar läses båda PHY:arna var 50:e ms (W5500 PHYCFGR, inbyggda BMSR via MDIO), den första med
+  länk vinner, W5500 när båda eller ingen har länk inom 4 s (`DALHAL_QN_LINK_WAIT_MS`). Den inbyggda PHY:n stängs av
+  igen när W5500 väljs. Samma i DALHAL, failsafe-läget och recovery-updatern (1.3); loggen säger varför
+  (`Ethernet: started (built-in: the W5500 has no link, the built-in has)`). Förut användes inbyggt Ethernet bara
+  när W5500 inte svarade alls.
+  - Testat på HW: kabel i W5500 -> W5500; kabel i inbyggt -> inbyggt i DALHAL och updatern (uppdatering över
+    inbyggt Ethernet: 1,6 s, inga tappade segment). Ingen kabel alls: inte testat.
+  - Utdragen SCK (användarens test): nätet går ner, firmwaren fortsätter köra (de begränsade väntorna).
+
 ## 2026-12-28
 
 ### Tillagt

@@ -75,10 +75,14 @@ namespace EthNativeLink {
         // "qnethernet-lwip" for every board)
         Ethernet.setHostname(Network::Hostname());
         started = Ethernet.begin(); // DHCP, returns at once
-        if (started && useW5500 && strcmp(DalhalQnDriver::Active(), "W5500") != 0)
+        const bool onW5500 = strcmp(DalhalQnDriver::Active(), "W5500") == 0;
+        const char* why = DalhalQnDriver::Why(); // Teensy 4.1 with a W5500 item: the cable decided at boot
+        if (started && useW5500 && !onW5500 && strstr(why, "does not answer") != nullptr)
             printf("Ethernet: ERROR: the W5500 (CS %d) does not answer, started the %s Ethernet instead, DHCP\r\n",
                    w5500.cs, DalhalQnDriver::Active());
-        else if (started && useW5500) printf("Ethernet: started (W5500, %s), DHCP\r\n", w5500.irq >= 0 ? "INT" : "polled");
+        else if (started && useW5500 && !onW5500) printf("Ethernet: started (%s: %s), DHCP\r\n", DalhalQnDriver::Active(), why);
+        else if (started && useW5500) printf("Ethernet: started (W5500, %s%s%s), DHCP\r\n", w5500.irq >= 0 ? "INT" : "polled",
+                                             why[0] ? ", " : "", why);
         else if (started) printf("Ethernet: started (%s), DHCP\r\n", DalhalQnDriver::Active());
         else if (useW5500) printf("Ethernet: ERROR: the W5500 (CS %d) does not answer (errno %d)\r\n", w5500.cs, errno);
         else printf("Ethernet: ERROR: no Ethernet hardware answers (built-in PHY, W5500 on CS 10) (errno %d)\r\n", errno);

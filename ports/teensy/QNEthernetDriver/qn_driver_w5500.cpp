@@ -50,4 +50,22 @@
 #include "qnethernet/drivers/driver_w5500.cpp"
 #undef driver
 
+namespace qindesign {
+namespace network {
+namespace dalhal_drv_w5500 {
+
+/** the link of the W5500 PHY (PHYCFGR LNK), false when the chip did not answer */
+bool dalhal_link_up() {
+    if (s_initState == EnetInitStates::kStart || s_initState == EnetInitStates::kNoHardware) return false;
+    SPITransaction spiTransaction;
+    return (*kPHYCFGR & 0x01) != 0;
+}
+
+/** nothing: a W5500 that is not used only idles (its PHY keeps the link LEDs) */
+void dalhal_power_down() {}
+
+}  // namespace dalhal_drv_w5500
+}  // namespace network
+}  // namespace qindesign
+
 #endif

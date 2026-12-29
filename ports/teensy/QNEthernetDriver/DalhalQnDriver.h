@@ -36,12 +36,14 @@ namespace DalhalQnDriver {
 
     enum class Kind : uint8_t { Auto, Native, W5500 };
 
-    /** before Ethernet.begin(); later calls do nothing. W5500 on a Teensy 4.1: the built-in one when the W5500
-        does not answer and the PHY does */
+    /** before Ethernet.begin(); later calls do nothing. W5500 on a Teensy 4.1: the cable decides at boot (the one
+        with a link, the W5500 when both or none have one), the built-in one when the W5500 does not answer */
     void Select(Kind kind);
     /** the INT pin of the W5500 (-1: polled, the default), before Ethernet.begin(); the patched QNEthernet driver
         uses it only for "received" (tools/pio_teensy.py) */
     void SetW5500Irq(int pin);
     /** "built-in" or "W5500" once chosen (Ethernet.begin), "" before */
     const char* Active();
+    /** why the hardware was chosen when a W5500 is configured on a Teensy 4.1 (the cable decides at boot), else "" */
+    const char* Why();
 }

@@ -48,4 +48,8 @@ bool set_incoming_mac_address_allowed(const uint8_t mac[ETH_HWADDR_LEN], bool al
 void notify_manual_link_state(bool flag);
 void restart_auto_negotiation();
 void reset_phy();
+// DALHAL additions (in qn_driver_<name>.cpp): the link of the PHY after has_hardware(), and powering it down
+// again when the other driver is chosen
+bool dalhal_link_up();
+void dalhal_power_down();
 }

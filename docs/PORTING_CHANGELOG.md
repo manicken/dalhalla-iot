@@ -39,6 +39,20 @@ This file lists what has been done, one chapter per day, newest first.
 
 ---
 
+## 2026-12-29
+
+### Added
+
+- Teensy 4.1 with a `W5500` item: the cable decides at boot (`ports/teensy/QNEthernetDriver/DalhalQnDriver.cpp`).
+  When both chips answer, both PHYs are read every 50 ms (W5500 PHYCFGR, built-in BMSR over MDIO), the first with
+  a link wins, the W5500 when both or neither have one within 4 s (`DALHAL_QN_LINK_WAIT_MS`). The built-in PHY is
+  powered down again when the W5500 is chosen. Same in DALHAL, failsafe mode and the recovery updater (1.3); the
+  log says why (`Ethernet: started (built-in: the W5500 has no link, the built-in has)`). Before, the built-in
+  Ethernet was used only when the W5500 did not answer at all.
+  - Tested on HW: cable on the W5500 -> W5500; cable on the built-in -> built-in in DALHAL and the updater (an
+    update over the built-in Ethernet: 1.6 s, no segment dropped). No cable at all: not tested.
+  - A pulled SCK (the user's test): the network goes down, the firmware keeps running (the bounded waits).
+
 ## 2026-12-28
 
 ### Added
