@@ -51,6 +51,9 @@ This file lists what has been done, one chapter per day, newest first.
   Ethernet was used only when the W5500 did not answer at all.
   - Tested on HW: cable on the W5500 -> W5500; cable on the built-in -> built-in in DALHAL and the updater (an
     update over the built-in Ethernet: 1.6 s, no segment dropped). No cable at all: not tested.
+  - Only at boot, on purpose: the cable out/in on the same port works any time (back in 3-5 s: autonegotiation,
+    DHCP again), a cable moved to the other port is used from the next restart. No automatic restart (DALHAL
+    controls things) and no switch while running (QNEthernet is not made for it); maybe with the own W5500 driver.
   - A pulled SCK (the user's test): the network goes down, the firmware keeps running (the bounded waits).
 
 ## 2026-12-28

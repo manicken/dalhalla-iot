@@ -64,7 +64,7 @@ updater is automatic, as DALHAL without the item: the built-in Ethernet when its
 
 With a W5500 record on a 4.1 the cable decides, as in DALHAL: the one that gets a link first (the W5500 when both
 or neither have one within 4 s); a W5500 that does not answer: the built-in Ethernet. `[recovery] Ethernet
-hardware:` in the log says why.
+hardware:` in the log says why. Only at boot: a cable moved to the other port is used from the next restart.
 
 The updater always polls the W5500, also when DALHAL uses its INT pin. With INT the updater lost the first TCP
 window of an upload and the sender gave up (the cause is not found yet; DALHAL's own receive with INT works).

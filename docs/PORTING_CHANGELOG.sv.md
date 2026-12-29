@@ -51,6 +51,10 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   när W5500 inte svarade alls.
   - Testat på HW: kabel i W5500 -> W5500; kabel i inbyggt -> inbyggt i DALHAL och updatern (uppdatering över
     inbyggt Ethernet: 1,6 s, inga tappade segment). Ingen kabel alls: inte testat.
+  - Bara vid boot, med flit: kabeln ut/in i samma uttag fungerar när som helst (tillbaka på 3-5 s: autonegotiation,
+    DHCP igen), en kabel som flyttas till det andra uttaget används från nästa omstart. Ingen automatisk omstart
+    (DALHAL styr saker) och inget byte medan den kör (QNEthernet är inte byggt för det); kanske med den egna
+    W5500-drivern.
   - Utdragen SCK (användarens test): nätet går ner, firmwaren fortsätter köra (de begränsade väntorna).
 
 ## 2026-12-28

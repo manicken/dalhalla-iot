@@ -76,7 +76,11 @@ namespace DalhalQnDriver {
     const char* Why() { return why; }
 
     /** a W5500 is configured and both chips answer: the cable decides, the first one with a link (the W5500 when
-        both have one); no link on either within DALHAL_QN_LINK_WAIT_MS: the W5500 (the configured one) */
+        both have one); no link on either within DALHAL_QN_LINK_WAIT_MS: the W5500 (the configured one).
+        Only at boot, on purpose: the cable out/in on the same port works any time, but a cable moved to the other
+        port is used from the next restart. A switch while running would need Ethernet.end() + the other driver +
+        Ethernet.begin() (QNEthernet and this dispatcher are not made for that, all TCP connections drop), and a
+        restart to switch is not wanted (DALHAL controls things). A moved cable is a service action, restart then */
     static int8_t ByLink() {
         namespace nat = qindesign::network::dalhal_drv_t41;
         namespace w5 = qindesign::network::dalhal_drv_w5500;
