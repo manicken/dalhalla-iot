@@ -33,6 +33,7 @@
 #endif
 
 #include <DALHAL/API/DALHAL_CommandExecutor.h>
+#include <DALHAL/API/DALHAL_SerialFramed.h> // the pushed messages also go to the framed serial mode
 #include <map>
 #include <string>
 
@@ -283,6 +284,8 @@ namespace DALHAL {
 
 
     bool WebSocketAPI::Broadcast(const char* msg, size_t len, CmdCbType type) {
+        SerialFramed::Broadcast(msg, len, type); // a client over the serial port (no-op when it is not on)
+        if (asyncWebSocket == nullptr) return false;
         if (asyncWebSocket->availableForWriteAll()) {
             if (type == CmdCbType::Control) {
                 asyncWebSocket->textAll(msg, len);
@@ -313,15 +316,11 @@ namespace DALHAL {
         return Broadcast(zcStr, type);
     }
     bool WebSocketAPI::Broadcast(const char* source, const char* msg, CmdCbType type) {
-        if (asyncWebSocket->availableForWriteAll()) {
-            std::string msgStr;
-            msgStr.reserve(strlen(source) + strlen(msg) + 2);
-            msgStr.append(source);
-            msgStr.append(msg);
-            return Broadcast(msgStr.c_str(), msgStr.length(), type);
-        } else {
-            return false;
-        }
+        std::string msgStr; // also without a WebSocket client: the framed serial mode may be on
+        msgStr.reserve(strlen(source) + strlen(msg) + 2);
+        msgStr.append(source);
+        msgStr.append(msg);
+        return Broadcast(msgStr.c_str(), msgStr.length(), type);
     }
 
 }

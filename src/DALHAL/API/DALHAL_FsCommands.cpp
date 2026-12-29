@@ -280,6 +280,13 @@ namespace DALHAL {
             std::string sizeStr;
             if (!Param(zcStr, "size", sizeStr) || sizeStr.empty()) { Reply(cb, 400, "missing size parameter"); return HALOperationResult::Success; }
             const uint32_t size = (uint32_t)strtoul(sizeStr.c_str(), nullptr, 10);
+            // chunk=: the client asks for smaller parts (a slow or small buffered link, e.g. the framed serial mode)
+            uint32_t chunk = FS_CMD_CHUNK;
+            std::string chunkStr;
+            if (Param(zcStr, "chunk", chunkStr) && !chunkStr.empty()) {
+                const uint32_t c = (uint32_t)strtoul(chunkStr.c_str(), nullptr, 10);
+                if (c > 0 && c < chunk) chunk = c;
+            }
             if (size == 0) { // an empty file, at once
                 const bool ok = WOpen(fs, path);
                 WClose();
@@ -294,7 +301,7 @@ namespace DALHAL {
             sbs.write_json_object_begin();
             sbs.write_jsonNumber(F("status"), (uint32_t)200);
             sbs.write_json_value_separator(); sbs.write_jsonString(F("info"), "ready");
-            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("chunk"), (uint32_t)FS_CMD_CHUNK);
+            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("chunk"), chunk);
             sbs.write_json_object_end();
             return HALOperationResult::Success;
         }

@@ -1,3 +1,9 @@
+# The second build of pc_sim, next to the PlatformIO envs pc_sim / pc_sim_debug (platformio.ini here): its own
+# exe (build/test.exe) in its own build folder, so a test build never stops or overwrites the program.exe of a
+# running simulator and never runs into a PlatformIO build of the IDE at the same time. Also builds pc_sim without
+# PlatformIO (Linux, CI). Same sources; ArduinoJson from .pio/libdeps/pc_sim (pio run -e pc_sim once).
+#   cmake -S targets/pc -B targets/pc/build -G "MinGW Makefiles"   (once)
+#   cmake --build targets/pc/build -j 8                             (exe: targets/pc/build/test.exe, FS: targets/pc/fs)
 cmake_minimum_required(VERSION 3.20)
 project(DalhalPC LANGUAGES C CXX)
 

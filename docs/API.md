@@ -12,6 +12,7 @@ for every command; the GUI console turns it into buttons and autocomplete.
 |---|---|---|---|
 | WebSocket | `ws://<device-ip>/ws` (port 80) | one text message per command | text messages (control) and binary messages (data), with request ids, see below |
 | Serial | USB-UART, or USB-Serial/JTAG on ESP32-C3/C6, 115200 baud | one line per command | lines, each ending with `\r\n` |
+| Serial, framed | the same port after `system/serial/framed` | the WebSocket messages in SLIP frames | the same as the WebSocket, see [Framed serial mode](#framed-serial-mode) |
 
 The serial port also carries the log output; a client finds the answers by their frames.
 
@@ -60,6 +61,32 @@ ones) never mix with the answers of other commands:
 - The serial port has no ids: its commands run one at a time and cannot answer asynchronously.
 - A binary message from the client is queued like a command and gets its own `cmd`/`done`. Only `fs/put` uses
   them (see [`fs`](#fs-files)); its first byte is the kind (`1` = data of the open upload).
+
+### Framed serial mode
+
+The text lines of the serial port have no request ids and no binary messages. The framed mode carries the
+WebSocket protocol over the serial port instead, message for message, so a bridge or Web Serial gives the GUI the
+same channel as the network: request ids, asynchronous answers, binary blocks, `fs/...` (uploads too), pushed log
+messages. Teensy 4.x (and other Arduino core targets except the ESP8266); ESP-IDF not yet (its console changes line
+endings, it needs a binary path first). Also in the failsafe mode.
+
+1. Send the text line `system/serial/framed`. The answer line is `{"framed":1,"max":4200}` (`max` = the largest
+   frame payload the device takes); from then on everything is frames, both ways.
+2. A frame: `END SLIP(type payload crc_hi crc_lo) END`, `END` = `0xC0`, SLIP escapes `0xC0` as `0xDB 0xDC` and
+   `0xDB` as `0xDB 0xDD`. The CRC is CRC-16/CCITT-FALSE (poly `0x1021`, init `0xFFFF`) over type + payload.
+
+| Type | To the device | From the device |
+|---|---|---|
+| `T` | a text message (a command) | a text message (`cmd`, `done`, JSON answers, log messages) |
+| `B` | a binary message (`[1][data]` of `fs/put`) | a binary message (`[id][data]` of a block) |
+| `P` | ping; the payload is sent back in a `P` | |
+| `X` | leave the framed mode | `X`, then text lines again |
+
+- Text the firmware prints between frames (debug output) comes as bytes between two `END`: a frame with a wrong
+  CRC; a host can show it as plain text. Every frame starts with an `END`, so such text never breaks a frame.
+- Without a valid frame for 60 s the device goes back to text lines by itself (the host pings, e.g. every 20 s).
+- Uploads: `fs/put/...&chunk=4096` keeps each binary message inside `max`. Teensy 4.1 over USB: 300 KB put 52
+  KB/s, get 115 KB/s.
 
 ### Pushed messages (WebSocket)
 
@@ -122,6 +149,7 @@ Commands that work on a device take a path:
 | `system/restart`, `system/reset` | restart |
 | `system/update` | restart into the recovery updater for a firmware update (ESP32) |
 | `system/HeartbeatLed` | heartbeat LED timing |
+| `system/serial/framed` | only as a text line on the serial port: switch it to the [framed mode](#framed-serial-mode) |
 
 ### `fs`: files
 
@@ -134,14 +162,14 @@ after the op, values `%XX` encoded; `fs` is `littlefs` (default) or `sd`.
 | `fs/mounts/` | the mounted filesystems (JSON) |
 | `fs/list/fs=&path=` | the entries of a folder (JSON) |
 | `fs/get/fs=&path=&offset=&len=` | a binary block (`dataType` `binary`) of at most 8192 bytes from `offset`; the GUI reads big files in parts |
-| `fs/put/fs=&path=&size=N` | start an upload: answers `{"status":200,"info":"ready","chunk":8192}`, then send binary messages `[1][data]` (at most `chunk` bytes of data each); each is acked with `{"status":200,"got":N}`, the last one writes the file (via `.tmp`, renamed when complete) and answers `{"status":200,"info":"..."}`. One upload at a time; a new `fs/put` aborts an open one |
+| `fs/put/fs=&path=&size=N[&chunk=M]` | start an upload (`chunk` = smaller parts, e.g. over the framed serial mode): answers `{"status":200,"info":"ready","chunk":8192}`, then send binary messages `[1][data]` (at most `chunk` bytes of data each); each is acked with `{"status":200,"got":N}`, the last one writes the file (via `.tmp`, renamed when complete) and answers `{"status":200,"info":"..."}`. One upload at a time; a new `fs/put` aborts an open one |
 | `fs/delete/fs=&path=[&recursive=1&confirm=<mac suffix>]` | delete a file or empty folder; a folder with its content needs `recursive=1` and `confirm` = the last 6 hex digits of the MAC (`system/info`), else 403 |
 | `fs/mkdir/fs=&path=` | create a folder (409 when it exists) |
 | `fs/rename/fs=&from=&to=` | rename or move |
 
 Answers that are not JSON lists are `{"status":N,"info":"..."}` or `{"status":N,"error":"..."}` with the same
-status codes as HTTP (tag `fs`). The serial port can send these commands too, but `fs/put` needs binary messages,
-so uploads work only over the WebSocket for now.
+status codes as HTTP (tag `fs`). The text lines of the serial port can send these commands too, but `fs/put` needs binary messages: over the
+serial port it works in the [framed mode](#framed-serial-mode).
 
 ### `wifi`
 

@@ -25,6 +25,7 @@
 
 #include <DALHAL/Core/Types/DALHAL_ZeroCopyString.h>
 #include <DALHAL/API/DALHAL_CommandExecutor.h>
+#include <DALHAL/API/DALHAL_SerialFramed.h>
 #include <System/Platform/Platform.h>
 
 #include <Arduino.h> // Serial (Arduino core subset)
@@ -40,6 +41,9 @@ namespace DALHAL {
 
     static std::string lineBuffer;
     static bool lineOverflow = false;
+    static bool inTextCommand = false;
+
+    /*static*/ bool SerialAPI::InTextCommand() { return inTextCommand; }
 
     static bool SendResponse(const ZeroCopyString& zcMsg, CmdCbType type) {
         (void)type; // ignore type for now until we implemented a real protocol over serial, maybe similar to the WebSocket one
@@ -56,11 +60,14 @@ namespace DALHAL {
         ZeroCopyString zcStrCmd(lineBuffer.c_str());
         zcStrCmd.Trim();
         if (zcStrCmd.NotEmpty()) {
+            inTextCommand = true;
             CommandExecutor::execute(zcStrCmd, SendResponse);
+            inTextCommand = false;
         }
     }
 
     /*static*/ void SerialAPI::loop() {
+        if (SerialFramed::Active()) { SerialFramed::Poll(); return; }
         // non blocking: takes what has arrived, executes when a full line is received
         while (Serial.available()) {
             int c = Serial.read();
@@ -74,6 +81,10 @@ namespace DALHAL {
                 }
                 lineBuffer.clear();
                 lineOverflow = false;
+                if (SerialFramed::TakeStartRequest()) { // system/serial/framed: its answer line is out, frames from now on
+                    SerialFramed::Start();
+                    return;
+                }
                 continue;
             }
             if (lineBuffer.size() < DALHAL_SERIAL_API_MAX_LINE_LENGTH) {
@@ -87,6 +98,7 @@ namespace DALHAL {
 #else
 
     /*static*/ void SerialAPI::loop() {}
+    /*static*/ bool SerialAPI::InTextCommand() { return false; }
 
 #endif
 

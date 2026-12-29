@@ -41,6 +41,7 @@
 
 #include <DALHAL/API/DALHAL_API.h>
 #include <DALHAL/API/DALHAL_CommandExecutor.h>
+#include <DALHAL/API/DALHAL_SerialAPI.h>
 
 namespace System {
 
@@ -56,7 +57,8 @@ namespace System {
     }
 
     void failsafeLoop_API_exec_cmd() {
-         DALHAL::CommandExecutor::ProcessPending(); // the queued WebSocket commands, with request ids
+         DALHAL::SerialAPI::loop();                 // commands over the serial port: text lines or the framed mode
+         DALHAL::CommandExecutor::ProcessPending(); // the queued commands (WebSocket, framed serial), with request ids
     }
 
     void failsafeLoop()

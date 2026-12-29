@@ -87,6 +87,19 @@ This file lists what has been done, one chapter per day, newest first.
   (makefile, `test_mqtt.*.old`, copies of cfg.json, an old `src/` copy, a `.o`, the checked in `CMakeFiles/`) are
   out of the repo, also `html/` and `attic/` (kept outside the repo in `dalhalla-iot-attic/`). Checked: CMake
   build, started from the repo root, the fs test over the WebSocket (0 fails). `pio run -e pc_sim` not built.
+- Framed serial mode (`src/DALHAL/API/DALHAL_SerialFramed.cpp`, [API.md](API.md#framed-serial-mode)), step 2 of the
+  serial link: after the text line `system/serial/framed` the serial port carries the WebSocket protocol, one SLIP
+  frame per message (`T` text, `B` binary, `P` ping, `X` exit; CRC-16/CCITT; an `END` in front of every frame, so
+  printed debug text between frames breaks nothing). The messages go through the same command queue as the
+  WebSocket ones (request ids, asynchronous answers, `fs/...` with uploads), the pushed messages
+  (`WebSocketAPI::Broadcast`) go to the serial client too. Back to text lines with `X` or after 60 s without a frame.
+  Also in the failsafe loop (which had no serial commands at all before). `fs/put` takes `&chunk=M` (smaller parts
+  for a link with a small buffer). Teensy 4.x and the other Arduino core targets except the ESP8266; ESP-IDF needs
+  a binary path first (its console changes line endings, without the UART driver it has a 128 byte FIFO only).
+  - Tested on the Teensy 4.1 over USB: start, ping, `system/info` (with ids), `fs/put` + `fs/get` + `fs/delete`
+    (20 KB with 2 KB parts; 300 KB with 4 KB parts: put 52 KB/s, get 115 KB/s, equal), exit, text lines again, the
+    60 s timeout. Not tested: the failsafe mode. 4 KB receive buffer (RAM1, 176 KB stay free).
+  - `DALHAL_SerialAPI.h` had no `#pragma once` (included twice for the first time now).
 - Every target is its own PlatformIO project in `targets/` now, also the ones built from the root before:
   `targets/pc` (pc_sim, pc_sim_debug), `targets/teensy` (teensy41), `targets/esp8266` (esp01_1m, esp01_1m_minimal,
   esp07, esp12e), next to esp-idf, recovery and teensy-recovery (`src_dir = ../../src`, `lib_dir = ../../lib`). The

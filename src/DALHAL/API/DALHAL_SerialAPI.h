@@ -21,10 +21,15 @@
   along with this program. If not, see <https://www.gnu.org/licenses/>.
 */
 
+#pragma once
+
 namespace DALHAL {
 
     class SerialAPI {
     public:
+        /** the serial port: text lines (one command per line), or the framed mode (DALHAL_SerialFramed.h) */
         static void loop();
+        /** true while a command of a text line runs (system/serial/framed is only taken from there) */
+        static bool InTextCommand();
     };
 }

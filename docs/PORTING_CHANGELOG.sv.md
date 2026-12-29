@@ -89,6 +89,19 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   Gamla filer (makefile, `test_mqtt.*.old`, kopior av cfg.json, en gammal `src/`-kopia, en `.o`, den incheckade
   `CMakeFiles/`) är ute ur repot, likaså `html/` och `attic/` (sparade utanför repot i `dalhalla-iot-attic/`).
   Kontrollerat: CMake-bygget, start från repo-roten, fs-testet över WebSocket (0 fel). `pio run -e pc_sim` inte byggt.
+- Inramat serieläge (`src/DALHAL/API/DALHAL_SerialFramed.cpp`, [API.md](API.md#framed-serial-mode)), steg 2 av
+  serielänken: efter textraden `system/serial/framed` bär serieporten WebSocket-protokollet, en SLIP-ram per
+  meddelande (`T` text, `B` binärt, `P` ping, `X` avsluta; CRC-16/CCITT; en `END` före varje ram, så utskriven
+  debugtext mellan ramarna förstör inget). Meddelandena går genom samma kommandokö som WebSocket-meddelandena
+  (request-id:n, asynkrona svar, `fs/...` med uppladdning), de pushade meddelandena (`WebSocketAPI::Broadcast`) går
+  också till serieklienten. Tillbaka till textrader med `X` eller efter 60 s utan ram. Även i failsafe-loopen (som
+  inte hade några seriekommandon alls förut). `fs/put` tar `&chunk=M` (mindre delar för en länk med liten buffert).
+  Teensy 4.x och de andra Arduino-kärnmålen utom ESP8266; ESP-IDF behöver en binär väg först (dess konsol byter
+  radslut, utan UART-drivrutinen finns bara en FIFO på 128 byte).
+  - Testat på Teensy 4.1 över USB: start, ping, `system/info` (med id:n), `fs/put` + `fs/get` + `fs/delete` (20 KB
+    med 2 KB-delar; 300 KB med 4 KB-delar: put 52 KB/s, get 115 KB/s, lika), avsluta, textrader igen,
+    tidsgränsen på 60 s. Inte testat: failsafe-läget. 4 KB mottagningsbuffert (RAM1, 176 KB kvar).
+  - `DALHAL_SerialAPI.h` saknade `#pragma once` (inkluderas två gånger för första gången nu).
 - Varje mål är nu ett eget PlatformIO-projekt i `targets/`, även de som förut byggdes från roten: `targets/pc`
   (pc_sim, pc_sim_debug), `targets/teensy` (teensy41), `targets/esp8266` (esp01_1m, esp01_1m_minimal, esp07,
   esp12e), bredvid esp-idf, recovery och teensy-recovery (`src_dir = ../../src`, `lib_dir = ../../lib`). Rotens

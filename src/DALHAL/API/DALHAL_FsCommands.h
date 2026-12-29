@@ -30,7 +30,7 @@
     fs/mounts                               [{"fs":"littlefs","total":..,"used":..}, ...]
     fs/list/fs=littlefs&path=%2Fhal         the folder as JSON (FS_Json::List)
     fs/get/fs=&path=&offset=0&len=8192      a part of a file (binary block, tag "fs"); shorter than len: the end
-    fs/put/fs=&path=&size=N                 starts an upload to <path>.tmp, the data follows as binary messages
+    fs/put/fs=&path=&size=N[&chunk=M]       starts an upload to <path>.tmp, the data follows as binary messages
                                             [FS_BIN_PUT][data] (at most "chunk" bytes each), every one answered;
                                             the answer to the last one renames <path>.tmp to <path>
     fs/delete/fs=&path=[&recursive=1&confirm=A1B2C3]   a file or an empty folder; a folder with its content only

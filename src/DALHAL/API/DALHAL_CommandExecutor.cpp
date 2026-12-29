@@ -59,6 +59,8 @@
 
 #include <DALHAL/API/DALHAL_BlockStreamer.h>
 #include <DALHAL/API/DALHAL_FsCommands.h> // fs/...
+#include <DALHAL/API/DALHAL_SerialAPI.h>    // system/serial/framed
+#include <DALHAL/API/DALHAL_SerialFramed.h>
 #include <DALHAL/API/DALHAL_StringBuilderStreamer.h>
 
 #if defined(DALHAL_HAS_WIFI) && defined(ESP8266)
@@ -288,6 +290,7 @@ namespace DALHAL {
     HALOperationResult Exec_System_Reset_Restart(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_System_HeartbeatLed(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_System_Build_Ver_Print(ZeroCopyString& zcStr, CommandCallback cb);
+    HALOperationResult Exec_System_Serial_Framed(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_WiFi_Scan(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_WiFi_Set_b64(ZeroCopyString& zcStr, CommandCallback cb);
     HALOperationResult Exec_WiFi_Set_Json(ZeroCopyString& zcStr, CommandCallback cb);
@@ -402,6 +405,9 @@ namespace DALHAL {
         DALHAL_CMD_EXEC_ENTRY_WFLAG("format", Exec_System_Sd_Format, CommandNode::Flags::DANGER, "system/sd/format/<id>: format the SD card, everything on it is lost; <id> is the id of system/sd/info (only the card that was seen is formatted). ESP-IDF and Teensy"),
     };
 #endif
+    static constexpr CommandNode SystemSerialItems[] = {
+        DALHAL_CMD_EXEC_ENTRY("framed", Exec_System_Serial_Framed, "the framed mode of the serial port (only as a text line on it): the WebSocket protocol in SLIP frames, for a bridge or Web Serial (docs/API.md)"),
+    };
     static constexpr CommandNode SystemItems[] = {
         
         DALHAL_CMD_EXEC_ENTRY("info", Exec_System_Info, "System info"),
@@ -413,6 +419,7 @@ namespace DALHAL {
 #endif
         DALHAL_CMD_EXEC_ENTRY("HeartbeatLed", Exec_System_HeartbeatLed, "HeartBeatLed set timings"),
         DALHAL_CMD_EXEC_ENTRY("ver", Exec_System_Build_Ver_Print, "Print current build version"),
+        DALHAL_CMD_GROUP_ENTRY("serial", SystemSerialItems, "the serial port API"),
 #if defined(DALHAL_SD_CARD)
         DALHAL_CMD_GROUP_ENTRY("sd", SystemSdItems, "the SD card (/sd): info, mount, unmount, format"),
 #endif
@@ -437,7 +444,7 @@ namespace DALHAL {
         DALHAL_CMD_EXEC_ENTRY("mounts", FsCommands::Exec_Mounts, "the mounted filesystems with total/used bytes"),
         DALHAL_CMD_EXEC_ENTRY("list", FsCommands::Exec_List, "fs/list/fs=littlefs&path=%2Fdir: the folder as JSON (the parameters %XX encoded, as /fs?op=list)"),
         DALHAL_CMD_EXEC_ENTRY("get", FsCommands::Exec_Get, "fs/get/fs=&path=&offset=0&len=8192: a part of a file (binary block)"),
-        DALHAL_CMD_EXEC_ENTRY("put", FsCommands::Exec_Put, "fs/put/fs=&path=&size=N: starts an upload, the data follows as binary messages [1][data] of at most 8192 bytes"),
+        DALHAL_CMD_EXEC_ENTRY("put", FsCommands::Exec_Put, "fs/put/fs=&path=&size=N[&chunk=M]: starts an upload, the data follows as binary messages [1][data] of at most 8192 (or M) bytes"),
         DALHAL_CMD_EXEC_ENTRY_WFLAG("delete", FsCommands::Exec_Delete, CommandNode::Flags::DANGER, "fs/delete/fs=&path=: a file or an empty folder (&recursive=1&confirm=<last 6 hex digits of the MAC>: a folder with its content)"),
         DALHAL_CMD_EXEC_ENTRY("mkdir", FsCommands::Exec_Mkdir, "fs/mkdir/fs=&path=: a folder"),
         DALHAL_CMD_EXEC_ENTRY("rename", FsCommands::Exec_Rename, "fs/rename/fs=&from=&to=: rename/move within one filesystem"),
@@ -818,6 +825,23 @@ namespace DALHAL {
         BlockStreamer bs(cb, "ver", BlockStreamer::DataType::Json);
         StringBuilderStreamer& sbs = bs.writer();
         sbs.write(F("{\"build_version\":\"" BUILD_VER_STR "\"}"));
+        return HALOperationResult::Success;
+    }
+    HALOperationResult Exec_System_Serial_Framed(ZeroCopyString& zcStr, CommandCallback cb) {
+        (void)zcStr;
+        char msg[96];
+#if DALHAL_SERIAL_FRAMED
+        if (!SerialAPI::InTextCommand()) {
+            snprintf(msg, sizeof(msg), "{\"error\":\"only as a text line on the serial port\"}");
+        } else {
+            SerialFramed::RequestStart(); // after this answer line (SerialAPI)
+            snprintf(msg, sizeof(msg), "{\"framed\":1,\"max\":%u}", (unsigned)DALHAL_SERIAL_FRAMED_MAX);
+        }
+#else
+        snprintf(msg, sizeof(msg), "{\"error\":\"no framed serial mode on this platform\"}");
+#endif
+        ZeroCopyString zc(msg);
+        cb(zc, CmdCbType::Control);
         return HALOperationResult::Success;
     }
 #if defined(DALHAL_HAS_WIFI) // Arduino WiFi API (arduino core or ports/esp-idf/WiFi)
