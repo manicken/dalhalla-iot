@@ -67,7 +67,7 @@ function wsDeliver(match, settle) {
 // (DALHAL_FsCommands.h): one channel for everything (the serial link later), and the HTTP route can be turned off.
 // Everything that is not /fs goes to fetch. ?fshttp in the address: the files over HTTP as before (a test / fallback).
 const FS_CHUNK = 8192;
-function fsOverWs() { return !new URLSearchParams(location.search).has('fshttp'); }
+function fsOverWs() { return SerialLink.wanted || !new URLSearchParams(location.search).has('fshttp'); }
 
 /** the bytes of a fetch body: string, Blob, ArrayBuffer, a typed array */
 async function bodyBytes(body) {
@@ -165,12 +165,48 @@ function setWsStatus(connected, text) {
   el('ws-status').textContent = text;
 }
 
+let reconnectTimer = null;
 function connect() {
+  clearTimeout(reconnectTimer);
+  if (SerialLink.wanted) { connectSerial(); return; }
   ws = new WebSocket(`ws://${location_host}/ws`);
+  attachHandlers(`ws://${location_host}/ws`);
+}
+
+// ── Web Serial (serial-link.js): the page from disk or ?serial; SerialSocket behaves like the WebSocket ──
+async function connectSerial() {
+  if (!SerialLink.supported) { setWsStatus(false, 'Web Serial needs Chrome or Edge'); return; }
+  if (SerialLink.stopped) { setWsStatus(false, 'Disconnected (serial port freed) — choose the port to connect again'); return; }
+  let s = null;
+  try { s = await SerialLink.connect(); } catch (e) { setWsStatus(false, `Web Serial: ${e.message}`); }
+  if (!s) { setWsStatus(false, 'Choose the serial port of the device (🔌)'); return; } // the button: a click is needed once
+  ws = s;
+  ws.onDeviceText = (t) => logText(`device: ${t}\n`);
+  setWsStatus(false, `Connecting to ${ws.url} …`);
+  attachHandlers(null);
+}
+function setupSerialBar() {
+  if (!SerialLink.wanted) return;
+  el('serial-bar').hidden = false;
+  const baud = el('serial-baud');
+  baud.value = String(SerialLink.baud);
+  const restart = () => { if (ws && ws.readyState <= 1) ws.close(); else connect(); }; // onclose connects again
+  baud.addEventListener('change', () => { SerialLink.baud = baud.value; restart(); });
+  el('serial-choose').addEventListener('click', async () => {
+    try { await SerialLink.choose(); } catch (e) { return; } // the chooser was closed
+    restart();
+  });
+  el('serial-stop').addEventListener('click', () => {
+    SerialLink.stop();
+    if (ws && ws.readyState <= 1) ws.close(); else connect();
+  });
+}
+
+function attachHandlers(wsUrl) {
   ws.binaryType = 'arraybuffer';
 
   ws.onopen = () => {
-    setWsStatus(true, `Connected to ws://${location_host}/ws`);
+    setWsStatus(true, `Connected to ${wsUrl || ws.url}`);
     logText('Connected\n');
     wsSend('help');
     wsRunHooks('connect');
@@ -249,10 +285,12 @@ function connect() {
   ws.onclose = () => {
     for (const w of wsWaiters.splice(0)) { clearTimeout(w.timer); w.reject(new Error('WebSocket closed')); }
     sendFifo.length = 0; reqById.clear(); chunksById.clear();
-    setWsStatus(false, `Disconnected — reconnecting in ${RECONNECT_MS/1000}s…`);
+    const why = ws.error ? ` (${ws.error})` : '';
     wsRunHooks('disconnect');
-    logText('Disconnected, reconnecting…\n');
-    setTimeout(connect, RECONNECT_MS);
+    if (SerialLink.wanted && SerialLink.stopped) { connect(); logText('Disconnected, the serial port is free\n'); return; }
+    setWsStatus(false, `Disconnected${why} — reconnecting in ${RECONNECT_MS/1000}s…`);
+    logText(`Disconnected${why}, reconnecting…\n`);
+    reconnectTimer = setTimeout(connect, RECONNECT_MS);
   };
 
   ws.onerror = () => ws.close();
@@ -307,7 +345,9 @@ function renderAutoButtons(tree, container, wsSend) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-
+  setupSerialBar();
   connect();
 });
+// the device back to text lines when the page goes away (best effort; it leaves the framed mode by itself after 60 s)
+window.addEventListener('pagehide', () => { if (SerialLink.wanted && ws && ws.readyState === 1) ws.close(); });
 

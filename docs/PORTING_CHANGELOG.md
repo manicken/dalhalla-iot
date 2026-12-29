@@ -192,6 +192,20 @@ This file lists what has been done, one chapter per day, newest first.
   are there); the status and the FX tab show them, `#statsreset` resets them. More margin too: the TX FIFO joined
   to 8 words (~22 µs) and the DMA first on the bus. Tested: RP2040 built, pc_sim (the simulated RP2040 sends them),
   teensy41 built. Not tested on the RP2040 yet.
+- Web Serial: the whole API over a serial port straight from the browser, no bridge (step 4 of the serial plan).
+  Open `APIFrontendFiles/index.html` from disk in Chrome/Edge (or `?serial` on localhost, e.g. pc_sim). New
+  `serial-link.js`: framed mode handshake (`X`, `system/serial/framed[/baud]`, ping), SLIP + CRC-16 as the firmware,
+  a `SerialSocket` with the WebSocket interface (so main.js and all tabs are unchanged: T frame = text message, B =
+  binary), ping 3 s / gone after 30 s / reconnect every 2 s, `&chunk=4096` for `fs/put`, DTR/RTS off (RTS first,
+  ESP boards do not restart). Status bar: `🔌 serial port…` (asked once, then the same port by its USB ids),
+  the framed speed (230400 … 921600 for a UART) and `⏏ disconnect` (`X`, the port is free). Firmware text between
+  frames goes to the log. Extensions: only the device's, read over `fs/get` as `blob:` URLs (a page from disk can not
+  fetch); new `ctx.fetch(file)` for files of an extension (the FX tab examples use it). Tested: the JS frames against
+  the bridge's Python (300 random frames incl. C0/DB bytes, bit exact both ways), the GUI from `file://` in headless
+  Edge with a mock `navigator.serial` whose "device" speaks the framed protocol to pc_sim: connect, device list, a
+  10000 byte file put/get bit exact, the three extensions loaded from the device, FX tab (CSS/scripts as blobs, an
+  example via `ctx.fetch`), Extensions tab, firmware text in the log, 921600, disconnect (`X`) and choose again,
+  0 bad frames; teensy41 built (36 embedded files). Not tested with a real port yet.
 
 ### Fixed
 

@@ -73,6 +73,7 @@ may change between firmware versions.
 | `onConnect(fn)`, `onDisconnect(fn)` | the WebSocket; `onConnect` is called at once when already connected |
 | `devices(type)` | Promise of the running devices (`hal/config/list`), all or of one type |
 | `loadCss(file)`, `loadScript(file)` | files of the extension (`loadScript` returns a Promise) |
+| `fetch(file, opts)` | (API 3) Promise of a `Response` with a file of the extension (GET). Use it instead of `fetch(base + file)`: over Web Serial the page can not fetch, the file is read from the device |
 | `notify(msg, type)` | a pop-up message: info, success, warning, error |
 | `config.read()` | (API 2) Promise of the saved `/hal/cfg.json` (the array of root items) |
 | `config.apply(cfg)` | (API 2) Promise of `{ ok, log }`: written to `cfg.new.json`, checked and loaded by the firmware (`hal/config/reload`), saved to `cfg.json` only when that worked, else the running config stays; `log` = the new firmware log lines. An open Config tab without unsaved changes loads it again |
@@ -106,6 +107,13 @@ extensions straight from their sources in `APIFrontendFiles/ext/<name>/`: develo
 edit and F5, no zip and no install. A repo folder is used before an installed one with the same name (also one that
 is off on the device); extensions only on the device are loaded from it. `--device-ext` uses only the ones on the
 device. The Extensions tab shows for each one where it was found and which copy runs.
+
+## Over Web Serial
+
+The GUI opened from disk talks to the serial port itself ([API.md](API.md#web-serial-no-bridge)). It loads only the
+extensions installed on the device: `main.js`, `ctx.loadScript`, `ctx.loadCss` and `ctx.fetch` read the files from
+`/api/ext/<name>/` over `fs/get` (scripts and CSS as `blob:` URLs). A plain `fetch(ctx.base + file)` does not work
+there, and neither does a CSS `url()` to another file of the extension.
 
 ## Extensions in the repo
 

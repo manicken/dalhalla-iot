@@ -193,6 +193,20 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   och FX-fliken visar dem, `#statsreset` nollställer. Mer marginal också: TX-FIFO:n ihopslagen till 8 ord (~22 µs)
   och DMA:n först på bussen. Testat: RP2040 byggd, pc_sim (den simulerade RP2040 skickar dem), teensy41 byggt. Inte
   testat på RP2040 än.
+- Web Serial: hela API:t över en serieport direkt från webbläsaren, ingen brygga (steg 4 i serieplanen). Öppna
+  `APIFrontendFiles/index.html` från disk i Chrome/Edge (eller `?serial` på localhost, t.ex. pc_sim). Ny
+  `serial-link.js`: handskakning till framed mode (`X`, `system/serial/framed[/baud]`, ping), SLIP + CRC-16 som
+  firmwaren, en `SerialSocket` med WebSocketens gränssnitt (så main.js och alla flikar är oförändrade: T-ram =
+  textmeddelande, B = binärt), ping 3 s / borta efter 30 s / återanslutning varannan sekund, `&chunk=4096` för
+  `fs/put`, DTR/RTS av (RTS först, ESP-kort startar inte om). Statusraden: `🔌 serial port…` (frågas en gång, sedan
+  samma port via USB-id:n), framed-hastigheten (230400 … 921600 för en UART) och `⏏ disconnect` (`X`, porten blir
+  fri). Firmwaretext mellan ramar hamnar i loggen. Tillägg: bara enhetens, lästa via `fs/get` som `blob:`-URL:er (en
+  sida från disk kan inte fetcha); ny `ctx.fetch(file)` för ett tilläggs filer (FX-flikens exempel använder den).
+  Testat: JS-ramarna mot bryggans Python (300 slumpade ramar inkl. C0/DB-byte, bitexakt åt båda hållen), GUI:t från
+  `file://` i headless Edge med en mock av `navigator.serial` vars "enhet" talar framed-protokollet mot pc_sim:
+  anslutning, enhetslista, en fil på 10000 byte put/get bitexakt, de tre tilläggen laddade från enheten, FX-fliken
+  (CSS/skript som blob, ett exempel via `ctx.fetch`), Extensions-fliken, firmwaretext i loggen, 921600, disconnect
+  (`X`) och välj igen, 0 trasiga ramar; teensy41 byggt (36 inbäddade filer). Inte testat mot en riktig port än.
 
 ### Rättat
 

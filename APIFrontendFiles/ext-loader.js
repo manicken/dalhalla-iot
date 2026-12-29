@@ -28,6 +28,9 @@
 //                                       onTag/onLog/onConnect/onDisconnect return a function that removes the listener
 //   devices(type)                       Promise of the running devices [{uid, type, ...}], of one type or all
 //   loadCss(file), loadScript(file)     files of the extension (loadScript: Promise)
+//   fetch(file, opts) (API 3)           Promise of a Response with a file of the extension (GET; use it instead of
+//                                       fetch(base + file): over Web Serial the page can not fetch, it is read from
+//                                       the device then)
 //   notify(msg, type)                   a pop-up message (info | success | warning | error)
 //   config (API 2)                      the device config /hal/cfg.json:
 //     read()                            Promise of the saved cfg (the array of root items)
@@ -56,7 +59,8 @@ const DalhalExt = (() => {
   // where the extensions come from (the Extensions tab shows it):
   //   bridge  null = the page is served by the device itself; else the mode of the serial bridge
   //           (tools/dalhal_serial_bridge.py): 'repo' = its repo sources (APIFrontendFiles/ext/) are used before the
-  //           files of the device, 'device' = only the device (started with --device-ext)
+  //           files of the device, 'device' = only the device (started with --device-ext); 'serial' = Web Serial
+  //           (serial-link.js, the page from disk): only the device, its files read over fs
   //   repo    the folders of APIFrontendFiles/ext/ the bridge serves (empty in the 'device' mode and on a device)
   //   used    folder -> 'repo' | 'device': where the loaded main.js came from
   const sources = { bridge: null, repo: [], used: {} };
@@ -70,6 +74,7 @@ const DalhalExt = (() => {
         .filter((it) => it.dir && !/^[_.]/.test(it.name))
         .forEach((it) => { const n = it.name.split('/').pop(); names.add(n); sources.used[n] = 'device'; });
     }
+    if (SerialLink.wanted) { sources.bridge = 'serial'; return [...names].sort(); } // a page from disk can not fetch
     // the serial bridge answers /ext/index.json: { source: 'repo' | 'device', folders: [...] }. In the 'repo'
     // mode it serves /ext/<folder>/ from the repo when the folder is there, so the repo wins. A device answers 404.
     try {
@@ -165,6 +170,18 @@ const DalhalExt = (() => {
     };
   })();
 
+  // ── Web Serial: the files of an extension from the device (/api/ext/<folder>/), as blob URLs for script / css ──
+  const devPath = (folder, file) => `/api/ext/${folder}/${file}`;
+  const MIME = { js: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', html: 'text/html' };
+  async function blobUrl(folder, file) {
+    const bytes = await fsApi.readBytes(devPath(folder, file));
+    return URL.createObjectURL(new Blob([bytes], { type: MIME[file.split('.').pop().toLowerCase()] || 'application/octet-stream' }));
+  }
+  function extFetch(folder, file, opts) {
+    if (!SerialLink.wanted) return fetch(`ext/${folder}/${file}`, Object.assign({ cache: 'no-store' }, opts));
+    return devFetch(`/fs?fs=littlefs&path=${encodeURIComponent(devPath(folder, file))}`, { cache: 'no-store' });
+  }
+
   function makeCtx(folder, def) {
     const base = `ext/${folder}/`;
     return {
@@ -190,8 +207,12 @@ const DalhalExt = (() => {
       },
       onDisconnect: (fn) => listen(wsHooks.disconnect, fn),
       devices,
-      loadCss: (file) => document.head.append(newEl('link', { rel: 'stylesheet', href: base + file })),
-      loadScript: (file) => loadScript(base + file),
+      loadCss: (file) => {
+        if (!SerialLink.wanted) { document.head.append(newEl('link', { rel: 'stylesheet', href: base + file })); return; }
+        blobUrl(folder, file).then((href) => document.head.append(newEl('link', { rel: 'stylesheet', href })), (e) => report(def.id, e));
+      },
+      loadScript: async (file) => loadScript(SerialLink.wanted ? await blobUrl(folder, file) : base + file),
+      fetch: (file, opts) => extFetch(folder, file, opts),
       notify: (msg, type = 'info') => notify(`${def.title || def.id}: ${msg}`, type),
       config,
       fs: fsApi,
@@ -239,9 +260,14 @@ const DalhalExt = (() => {
     if (typeof def.init === 'function') await def.init(makeCtx(x.folder, def));
   }
 
-  function loadMain(folder) {
+  async function loadMain(folder) {
+    let src = `ext/${folder}/main.js`;
+    if (SerialLink.wanted) {
+      try { src = await blobUrl(folder, 'main.js'); }
+      catch (e) { failed.push({ folder, error: 'main.js could not be read from the device' }); report(folder, e); return; }
+    }
     return new Promise((resolve) => {
-      const s = newEl('script', { src: `ext/${folder}/main.js`, 'data-ext-folder': folder });
+      const s = newEl('script', { src, 'data-ext-folder': folder });
       s.onload = resolve;
       s.onerror = () => { failed.push({ folder, error: 'main.js could not be loaded' }); report(folder, new Error('main.js could not be loaded')); resolve(); };
       document.head.append(s);
@@ -250,6 +276,7 @@ const DalhalExt = (() => {
 
   async function loadAll() {
     if (disabled()) return;
+    if (SerialLink.wanted) await connected(); // Web Serial: the port may have to be chosen first (a click)
     let names;
     try { names = await folders(); } catch (e) { console.warn('extensions: no list', e); return; }
     for (const folder of names) await loadMain(folder); // in order: the tabs come in folder order

@@ -123,6 +123,28 @@ both in the Python of PlatformIO. Close a serial monitor on the port first.
   format of LittleFS in System Info (`fs/raw`, `fs/format`).
 - Teensy 4.1 over USB through the bridge: 100 KB put 49 KB/s, get 105 KB/s; two tabs at once.
 
+#### Web Serial (no bridge)
+
+The GUI talks to the serial port itself (Chrome or Edge: Web Serial). Open `APIFrontendFiles/index.html` of the repo
+straight from disk (`file:///.../APIFrontendFiles/index.html`), or add `?serial` to a GUI URL on `localhost` (e.g.
+pc_sim, `http://127.0.0.1:82/?serial`). Web Serial needs a secure page: from disk or `localhost` it works, the GUI on
+`http://<device address>/` can not use it.
+
+- The status bar has `🔌 serial port…` (the browser asks for the port once; the next time the same port, by its USB
+  ids, is used without asking), the speed of the framed mode (`speed unchanged`, 230400, 460800, 921600: for a UART,
+  USB ports ignore it) and `⏏ disconnect` (sends `X`, the device is in text lines again and the port is free, e.g.
+  for flashing).
+- `serial-link.js` does what the bridge does for its tabs: the framed mode (`X` first, then `system/serial/framed`),
+  a ping every 3 s, no frame for 30 s = gone (then it connects again every 2 s), `&chunk=4096` for `fs/put`, DTR
+  and RTS off (an ESP32/ESP8266 board with a USB-UART chip does not restart). Its `SerialSocket` has the interface of
+  the WebSocket, so the rest of the GUI is the same. Text the firmware prints between frames goes to the log
+  (`device: ...`).
+- One page is one client: close the bridge or a serial monitor on the port first (a port opens only once).
+- Extensions: only the ones installed on the device (a page from disk can not fetch files): `main.js` and the files
+  loaded with `ctx.loadScript` / `ctx.loadCss` / `ctx.fetch` are read from `/api/ext/<name>/` over `fs/get`. The
+  Extensions tab says "Over Web Serial".
+- The recovery updater is reached over the network only.
+
 ### Pushed messages (WebSocket)
 
 The device sends log messages to all WebSocket clients as they happen:

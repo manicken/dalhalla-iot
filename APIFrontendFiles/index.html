@@ -45,6 +45,17 @@
 <div id="status-bar">
   <span id="ws-indicator" class="disconnected"></span>
   <span id="ws-status">Disconnected</span>
+  <!-- Web Serial (serial-link.js): only shown when the page is opened from disk or with ?serial -->
+  <span id="serial-bar" hidden>
+    <button id="serial-choose" class="serial-btn" title="choose the serial port of the device (the browser asks)">🔌 serial port…</button>
+    <select id="serial-baud" title="the speed of the framed mode: a UART (ESP32 with a USB-UART chip) is faster at 921600; USB ports (Teensy, ESP32-C3/C6 USB-Serial/JTAG) ignore it">
+      <option value="0">speed unchanged</option>
+      <option value="230400">230400</option>
+      <option value="460800">460800</option>
+      <option value="921600">921600</option>
+    </select>
+    <button id="serial-stop" class="serial-btn" title="the device back to text lines, the port is freed (e.g. for flashing)">⏏ disconnect</button>
+  </span>
 </div>
 
 <!-- ── Tab: Console ── -->
@@ -262,6 +273,7 @@
 <script src="cfgSchema.js"></script>
 <script src="codeEditor.js"></script>
 <script src="scriptTools.js"></script>
+<script src="serial-link.js"></script>
 <script src="main.js"></script>
 <script src="log-helpers.js"></script>
 <script src="autocomplete.js"></script>

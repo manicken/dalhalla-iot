@@ -85,7 +85,8 @@
     bridgeNote.textContent = src.bridge === 'repo'
       ? 'Over the serial bridge: the extensions of the repo (APIFrontendFiles/ext/) are used before the ones '
         + 'installed on the device. The buttons act on the device copy.'
-      : src.bridge === 'device' ? 'Over the serial bridge, only the extensions installed on the device (--device-ext).' : '';
+      : src.bridge === 'device' ? 'Over the serial bridge, only the extensions installed on the device (--device-ext).'
+      : src.bridge === 'serial' ? 'Over Web Serial (the page from disk): the extensions installed on the device, read over the serial port.' : '';
     bridgeNote.hidden = !src.bridge;
 
     // one row per name: the device folder (<name>, or _<name> when off) and / or the repo folder

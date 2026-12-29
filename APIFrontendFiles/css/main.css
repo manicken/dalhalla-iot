@@ -124,6 +124,9 @@ button.cmd-btn.danger { color: var(--c-red); border-color: var(--c-red); }
 }
 #ws-indicator.connected { background: #2ecc71; }
 #ws-indicator.disconnected { background: #e74c3c; }
+#serial-bar { display: inline-flex; gap: 6px; align-items: center; }
+#serial-bar[hidden] { display: none; }
+#serial-bar .serial-btn, #serial-bar select { font-size: 11px; padding: 0 6px; }
 
 /* ── Main area: terminal + log side by side ── */
 #main {

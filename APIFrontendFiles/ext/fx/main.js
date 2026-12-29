@@ -88,7 +88,9 @@ pixel {
 			async function openExample(name) {
 				if (dirty() && !confirm('Discard the unsaved changes?')) return;
 				try {
-					const text = await api('GET', `${ctx.base}examples/${name}.fxs`);
+					// ctx.fetch: also over Web Serial (read from the device); older GUIs: fetch
+					const text = ctx.fetch ? await (async () => { const r = await ctx.fetch(`examples/${name}.fxs`); if (!r.ok) throw new Error(`${r.status} ${await r.text()}`); return r.text(); })()
+						: await api('GET', `${ctx.base}examples/${name}.fxs`);
 					fileName = ''; savedText = ''; setText(text); setTitle();
 					els.file.value = '';
 					ctx.notify(`example ${name}: save it to keep it in ${DIR}`, 'info');

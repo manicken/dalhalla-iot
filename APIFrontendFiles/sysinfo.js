@@ -159,7 +159,8 @@
       const url = `http://${location.host}/`;
       wsRequest('system/update', 'update', 3000).catch(() => {}); // no answer when it restarts at once
       const note = el('si-note');
-      note.replaceChildren('restarting into the updater, in a few seconds: ', newEl('a', { href: url, target: '_blank', text: url }),
+      if (SerialLink.wanted) note.replaceChildren('restarting into the updater: it is reached over the network only, at http://<the address of the device>/ (this page comes back by itself when DALHAL runs again)');
+      else note.replaceChildren('restarting into the updater, in a few seconds: ', newEl('a', { href: url, target: '_blank', text: url }),
         ' (this page comes back by itself when DALHAL runs again)');
       note.hidden = false;
     });
