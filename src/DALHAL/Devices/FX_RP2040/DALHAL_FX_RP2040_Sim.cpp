@@ -272,6 +272,7 @@ namespace DALHAL {
                 w.u16(prog ? frameUsAvg : 1800); w.u16(prog ? frameUsMax : 2100); w.u8(fps); w.u8(0); w.u8(settingsSet);
                 w.u16(0); for (int i = 0; i < 4; i++) w.u8(lastErr[i]);
                 w.u32((millis() - bootMs) / 1000);
+                w.u32(0); w.u32((millis() - bootMs) / 3); // pioStalls, framesOut (~3.3 ms per frame on the RP2040)
                 answer(ans, seq, w);
                 return;
             case L::STATS_RESET:

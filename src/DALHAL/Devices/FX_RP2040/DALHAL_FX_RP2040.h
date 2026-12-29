@@ -247,6 +247,8 @@ namespace DALHAL {
         uint16_t frameUsAvg = 0, frameUsMax = 0, rpCrcErrors = 0;
         uint8_t lastErr[4] = {};
         uint32_t uptimeS = 0;
+        uint32_t pioStalls = 0, framesOut = 0; // the output of the RP2040: frames where the PIO ran dry mid-frame, frames sent
+        bool haveOutStats = false;     // false: an older RP2040 firmware without them
         uint8_t appliedBrightness = 0, appliedMaxBrightness = 0, appliedFps = 0, appliedFlags = 0;
         uint16_t appliedSkip = 0;
         uint8_t appliedOrder[16] = {}; // the byte orders as the RP2040 applied them

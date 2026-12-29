@@ -423,6 +423,8 @@ pixel {
 				if (fx.state && fx.state !== 'loaded' && fx.state !== 'none') parts.push(newEl('div', { text: `transfer: ${fx.state}` + (fx.size ? ` ${fx.sent || 0}/${fx.size}` : '') }));
 				if (fx.error) parts.push(newEl('div', { cls: 'fx-warn', text: fx.error }));
 				parts.push(newEl('div', { cls: 'fx-note', text: `${st.channels || '?'} × ${st.ledsPerChannel || '?'} LEDs${st.skip ? ` (${st.skip} skipped, the effect gets ${st.leds})` : ''}${st.reverse ? ', reversed' : ''}, ${st.realFps || 0} fps, ${st.frameUsAvg || 0} µs per frame` }));
+				// the output of the RP2040: frames where the PIO ran out of data mid-frame (LEDs may latch there: a glitch)
+				if (st.pioStalls !== undefined) parts.push(newEl('div', { cls: st.pioStalls ? 'fx-warn' : 'fx-note', text: `output: ${st.pioStalls} PIO stalls in ${st.framesOut} frames${st.pioStalls ? ' (the output stopped mid-frame: glitches from the RP2040)' : ''}` }));
 				if (st.opHash && st.opHash !== hex(FXVM.opHash())) {
 					parts.push(newEl('div', { cls: 'fx-warn', text: `the op table of the RP2040 (${st.opHash}) is not the one of this compiler (${hex(FXVM.opHash())}): update the extension or the RP2040 firmware` }));
 					if (opsDiff.key !== devUid + st.opHash) readOpsDiff(devUid, st.opHash);

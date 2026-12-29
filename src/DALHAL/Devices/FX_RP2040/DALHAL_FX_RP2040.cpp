@@ -531,6 +531,10 @@ namespace DALHAL {
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("realFps"), (uint32_t)self.realFps);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("uptimeS"), self.uptimeS);
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("rpCrcErrors"), (uint32_t)self.rpCrcErrors);
+        if (self.haveOutStats) { // the PIO ran out of data mid-frame (a glitch on the LEDs), of the frames sent out
+            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("pioStalls"), self.pioStalls);
+            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("framesOut"), self.framesOut);
+        }
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("rpLastError"), (uint32_t)self.lastErr[0]);
         // this side of the link
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("requests"), self.requests);
@@ -967,6 +971,8 @@ namespace DALHAL {
                 rpCrcErrors = (uint16_t)r.u16();
                 for (int i = 0; i < 4; i++) lastErr[i] = (uint8_t)r.u8();
                 uptimeS = r.u32();
+                haveOutStats = r.pos + 8 <= r.len; // newer RP2040 firmware: the output stats
+                if (haveOutStats) { pioStalls = r.u32(); framesOut = r.u32(); }
                 if (haveBootId && id != bootId) {
                     rebootsSeen++;
                     GlobalLogger.Warn(F("FX_RP2040 - the RP2040 rebooted, reset reason: "), resetReasonName(resetReason));

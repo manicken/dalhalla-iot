@@ -185,6 +185,14 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   varning syns innan RP2040 svarat. Testat: RP2040 byggd (28 av 32 PIO-instruktioner), pc_sim (cfg apa106 med
   versaler, ekot, ogiltigt namn fälls av cfg-kontrollen), FX-fliken i headless Edge, teensy41 byggt. Inte testat på
   LED:arna än.
+- FX_RP2040: RP2040:s utgång kan kontrolleras för glitchar från firmwaren. Rainbow med rotate 37 / speed 59
+  glitchar ibland på de riktiga slingorna: PIO:n som får slut på data mitt i en frame (LED:arna latchar där) eller
+  hårdvaran (överhörning / ground bounce i 74AHCT245, 16 flanker samtidigt). RP2040 räknar frames där
+  state machinen stannade innan DMA:n var klar (`FDEBUG.TXSTALL`, nollställd när DMA:n fyllt FIFO:n) och skickar
+  `pioStalls` / `framesOut` sist i `STATUS` (äldre DALHAL ignorerar dem, DALHAL läser dem när de finns); statusen
+  och FX-fliken visar dem, `#statsreset` nollställer. Mer marginal också: TX-FIFO:n ihopslagen till 8 ord (~22 µs)
+  och DMA:n först på bussen. Testat: RP2040 byggd, pc_sim (den simulerade RP2040 skickar dem), teensy41 byggt. Inte
+  testat på RP2040 än.
 
 ### Rättat
 

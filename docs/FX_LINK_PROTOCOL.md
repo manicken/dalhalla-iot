@@ -137,6 +137,8 @@ A 4 KB FXB takes about 30 ms at 2 Mbaud, the answers included.
 | crcErrors | u16 | frames dropped for a bad CRC |
 | lastError | u8, u8, u16 | the last `NAK` code, section and record |
 | uptimeS | u32 | |
+| pioStalls | u32 | (newer firmware, the ESP32 reads it when it is there) frames where the PIO ran out of data before the DMA was done (`FDEBUG.TXSTALL`): the output stopped mid-frame, the LEDs may latch there (a glitch). Since the boot / `STATS_RESET` |
+| framesOut | u32 | (newer firmware) frames sent out, repeats of the same buffer too |
 
 ### 5.4 NAK codes
 

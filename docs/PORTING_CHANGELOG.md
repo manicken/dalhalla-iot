@@ -184,6 +184,14 @@ This file lists what has been done, one chapter per day, newest first.
   change, so no warning shows before the RP2040 has answered. Tested: RP2040 built (28 of 32 PIO instructions),
   pc_sim (cfg apa106 in capitals, the echo, invalid name rejected by the cfg check), FX tab in headless Edge,
   teensy41 built. Not tested on the LEDs yet.
+- FX_RP2040: the output of the RP2040 can be checked for glitches from the firmware. Rainbow with rotate 37 /
+  speed 59 sometimes glitches on the real strands: the PIO running out of data mid-frame (the LEDs latch there) or
+  the hardware (crosstalk / ground bounce in the 74AHCT245, 16 edges at once). The RP2040 counts frames where the
+  state machine stalled before the DMA was done (`FDEBUG.TXSTALL`, cleared once the DMA has filled the FIFO) and
+  sends `pioStalls` / `framesOut` at the end of `STATUS` (older DALHAL ignores them, DALHAL reads them when they
+  are there); the status and the FX tab show them, `#statsreset` resets them. More margin too: the TX FIFO joined
+  to 8 words (~22 µs) and the DMA first on the bus. Tested: RP2040 built, pc_sim (the simulated RP2040 sends them),
+  teensy41 built. Not tested on the RP2040 yet.
 
 ### Fixed
 
