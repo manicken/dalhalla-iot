@@ -2,7 +2,7 @@
 """
 Builds the zips of the repo:
 
-  extensions/<name>/...      -> extensions/<name>.zip       entries <name>/...  the folder as it is (the one source),
+  APIFrontendFiles/ext/<name>/... -> extensions/<name>.zip  entries <name>/...  the folder as it is (the one source),
                                 installed with the Extensions tab of the GUI (docs/EXTENSIONS.md)
   fxExamples/*.fxb           -> fxExamples/fx-examples.zip  entries fx/<file>.fxb  the full path on the file system,
                                 unpacked in the root of LittleFS with the Files tab (docs/FX_RP2040.md)
@@ -61,9 +61,11 @@ def walk(folder):
 
 
 def main():
-    ext = os.path.join(ROOT, "extensions")
-    for name in sorted(os.listdir(ext)):
-        folder = os.path.join(ext, name)
+    src = os.path.join(ROOT, "APIFrontendFiles", "ext")  # the sources, served by pc_sim (live) and the bridge
+    ext = os.path.join(ROOT, "extensions")                # the zips to install (download links stay the same)
+    os.makedirs(ext, exist_ok=True)
+    for name in sorted(os.listdir(src)):
+        folder = os.path.join(src, name)
         if os.path.isdir(folder):
             pack(os.path.join(ext, name + ".zip"), walk(folder), name)
 

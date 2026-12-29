@@ -3,7 +3,7 @@
 **Status:** the loader, the ops and the runtime are built (`fxvm.c`, plain C) and run in the RP2040 firmware and
 in the pc_sim model of the RP2040 (`src/DALHAL/FX`, the same files). They run on the RP2040 hardware (rainbow ≈ 3 ms,
 sparkle ≈ 7 ms per frame for 1600 LEDs at 125 MHz). The compiler and the verifier VM of the web UI are built
-(`extensions/fx`: `fxc.js`, `fxvm.js`, bit exact against `fxvm.c`, tested with `tools/fxtest`); the language is in
+(`APIFrontendFiles/ext/fx`: `fxc.js`, `fxvm.js`, bit exact against `fxvm.c`, tested with `tools/fxtest`); the language is in
 [FX_EFFECTS.md](FX_EFFECTS.md). The op table query is built for the FX_RP2040 (`#ops`, section 3). Not built yet:
 the WS2812 device.
 "FXB" is a working name.
@@ -363,7 +363,7 @@ steps per pixel. Measured on the RP2040 at 125 MHz: about 0.35 µs per step per 
 
 ## 8. Source language
 
-Built: the FX tab (`extensions/fx/fxc.js`) compiles `.fxs` text to FXB. The language, the GUI and the speed of the
+Built: the FX tab (`APIFrontendFiles/ext/fx/fxc.js`) compiles `.fxs` text to FXB. The language, the GUI and the speed of the
 examples are in [FX_EFFECTS.md](FX_EFFECTS.md). In short:
 
 ```

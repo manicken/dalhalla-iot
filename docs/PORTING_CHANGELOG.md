@@ -70,6 +70,14 @@ This file lists what has been done, one chapter per day, newest first.
   - Tested: pc_sim (16 command checks, 14 GUI checks in headless Chrome, all tabs, 0 HTTP `/fs` requests) and the
     Teensy 4.1 (300 KB: put 3.0 s, get 1.85 s; the same GUI checks). Not tested: the ESP32/ESP-IDF builds,
     `"fs_http": false`, `DALHAL_FS_HTTP=0`.
+- The GUI files moved from `src/DALHAL/API/WebSocket/FrontendFiles/www/` to `APIFrontendFiles/` in the repo root
+  (easy to find), the extension sources from `extensions/<name>/` to `APIFrontendFiles/ext/<name>/`. The zips to
+  install stay in `extensions/<name>.zip` (`tools/pack_fs_zips.py`, the links do not change). The generated
+  `DALHAL_FrontendFiles.h` stays in `src/` (it is C++ source). `tools/gen_frontend.py` skips `ext/`, so the
+  extensions are never built in (the failsafe page stays clean), and the ESP-IDF cmake glob ignores it too.
+  pc_sim (live) serves the whole folder, also `/ext/<name>/...` straight from disk; the bridge of the serial link
+  can do the same. Checked: the generated header has the same content as before, pc_sim serves `/`, `/main.js`,
+  `/ext/fx/main.js`; `fx.zip` and `script.zip` packed again (they still had the API 2 code).
 - Teensy `system/info` has `mac` (the Ethernet MAC from the fuses): the recursive delete of the Files tab and the
   SD format confirm need its last 6 digits and could not work on Teensy before.
 

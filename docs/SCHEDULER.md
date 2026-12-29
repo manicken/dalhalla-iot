@@ -283,7 +283,7 @@ DST day (02:30 in spring) becomes the normalized one (03:30). TimeLib is not use
 
 ## GUI
 
-The extension `extensions/scheduler` (docs/EXTENSIONS.md) is a simple editor: a list of the schedules with an on/off
+The extension `APIFrontendFiles/ext/scheduler` (docs/EXTENSIONS.md) is a simple editor: a list of the schedules with an on/off
 switch and the next time, and an edit sheet (time picker, the days as round buttons, monthly, yearly, once, timer,
 the device and value). It works on the phone too. Changes are applied as a whole cfg, the same way as the Config tab
 (checked and loaded by the firmware, saved only when that works). A cfg without a `SCHEDULER` gets one (uid

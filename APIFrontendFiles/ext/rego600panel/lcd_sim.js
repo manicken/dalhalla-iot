@@ -1,4 +1,4 @@
-// (copy of extensions/rego600/lcd_sim.js, kept on window so both extensions can be loaded together)
+// (copy of APIFrontendFiles/ext/rego600/lcd_sim.js, kept on window so both extensions can be loaded together)
 // CharLCDSim: an HD44780 style character LCD drawn on a canvas, from the author's 80c552-sim project
 // (rego600_reverseEngineer/80c552-sim/components/lcd_sim/lcd_sim.js). Changes for the DALHAL extension: the canvas is
 // made with plain DOM (no dom_helpers), no hex() helper, readDDRAM uses this.columns, the dev dump functions

@@ -17,8 +17,8 @@ The GUI (`ext-loader.js`) lists `/api/ext` when it starts and loads every `main.
   other extensions keep working.
 - `DalhalExt.list()` in the browser console shows what was found and its state.
 
-The sources live in the repo under `extensions/<name>/` (not built into the firmware), with `extensions/<name>.zip`
-next to each. To install one, open the **Extensions** tab and drop the zip on it (or *choose zip…*), then *install*
+The sources live in the repo under `APIFrontendFiles/ext/<name>/`, next to the GUI files but not built into the
+firmware (`tools/gen_frontend.py` skips `ext/`); `tools/pack_fs_zips.py` packs each into `extensions/<name>.zip`. To install one, open the **Extensions** tab and drop the zip on it (or *choose zip…*), then *install*
 and reload the page. The tab accepts three layouts:
 
 | Zip content | Installed as |
@@ -101,18 +101,20 @@ open `http://127.0.0.1:82/`. pc_sim answers the `fs/...` commands (the Config an
 
 ## Extensions in the repo
 
-- `extensions/fx`: write LED effects for an `FX_RP2040` (the FX language, [FX_EFFECTS.md](FX_EFFECTS.md)): editor
+In `APIFrontendFiles/`, each with its zip in `extensions/`:
+
+- `ext/fx`: write LED effects for an `FX_RP2040` (the FX language, [FX_EFFECTS.md](FX_EFFECTS.md)): editor
   with live compile, a preview of the tree in the browser, param sliders, send to the device, keep in cfg. Needs
   extension API 3 (`ctx.fs`).
-- `extensions/rego600`: the front panel of the REGO600 heat pump controller (buttons, encoder, LCD with
+- `ext/rego600`: the front panel of the REGO600 heat pump controller (buttons, encoder, LCD with
   CharLCDSim from the 80c552-sim project, no external library). Needs a `REGO600` device.
-- `extensions/rego600panel`: the screen, LEDs and buttons of the REGO600 front panel through a `REGO600_PANEL`
+- `ext/rego600panel`: the screen, LEDs and buttons of the REGO600 front panel through a `REGO600_PANEL`
   device (the man in the middle, [REGO600_PANEL.md](REGO600_PANEL.md)). Cells not written since it started are
   dotted. Has its own copy of CharLCDSim, so it can be installed together with `rego600`.
-- `extensions/scheduler`: the schedules of the `SCHEDULER` devices as a list with on/off switches and an edit sheet,
+- `ext/scheduler`: the schedules of the `SCHEDULER` devices as a list with on/off switches and an edit sheet,
   made for the phone as well (docs/SCHEDULER.md, GUI). Needs extension API 2. A cfg without a `SCHEDULER` gets one
   with the first schedule.
-- `extensions/script`: runtime JavaScript against the API, e.g. to test a `UART_BRIDGE` without an external
+- `ext/script`: runtime JavaScript against the API, e.g. to test a `UART_BRIDGE` without an external
   program. Scripts are kept in `/api/ext/script/scripts/` (select, new, save, save as). A script is the body of
   an async function and gets `api` (cmd, send, request, read, write, devices, onTag, onLog, `ws(path)` for an
   own WebSocket such as `/uart/<uid>`, fs read/write/list), `log`, `hex`, `text`, `bytes`, `sleep` and the

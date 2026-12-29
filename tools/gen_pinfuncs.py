@@ -1,7 +1,7 @@
-"""Generates www/pinfuncs.js from the ESP-IDF soc headers (io_mux_reg.h + adc/dac/touch/rtc_io channel headers)
+"""Generates APIFrontendFiles/pinfuncs.js from the ESP-IDF soc headers (io_mux_reg.h + adc/dac/touch/rtc_io channel headers)
 plus a few analog functions the headers do not list (from the Espressif datasheets).
 
-usage: python tools/gen_pinfuncs.py <framework-espidf>/components/soc src/DALHAL/API/WebSocket/FrontendFiles/www/pinfuncs.js <idf version>
+usage: python tools/gen_pinfuncs.py <framework-espidf>/components/soc APIFrontendFiles/pinfuncs.js <idf version>
 New chip: add its name to the loop at the end (+ EXTRA for its analog pins) and the key to pinFunctions() matches
 the chip name of hal/meta/gpio "variant" ("ESP32-S3" -> esp32s3).
 The Teensy 4.0 / 4.1 tables come from tools/gen_pinfuncs_teensy.py (the Teensyduino sources in the PlatformIO

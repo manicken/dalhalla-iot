@@ -1,4 +1,4 @@
-// (copy of extensions/rego600/lcd_sim_chargen.js, kept on window so both extensions can be loaded together)
+// (copy of APIFrontendFiles/ext/rego600/lcd_sim_chargen.js, kept on window so both extensions can be loaded together)
 window.lcd_sim_chargen = window.lcd_sim_chargen || {
   0x20:[0x00,0x00,0x00,0x00,0x00,0x00,0x00], // if not defined it just print a blank anyway
   0x21:[0x04,0x04,0x04,0x04,0x00,0x00,0x04],

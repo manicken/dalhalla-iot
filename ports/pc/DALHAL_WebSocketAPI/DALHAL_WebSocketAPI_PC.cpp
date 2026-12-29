@@ -219,9 +219,9 @@ namespace DALHAL {
             a directory on disk = live mode (edit + F5, no rebuild), empty = only the embedded files as on the device */
         static std::string wwwDir;
 
-        /** "live": FrontendFiles/www found from DALHAL_PC_WWW_DIR (absolute, set by pc_simulation/CMakeLists.txt), else
+        /** "live": APIFrontendFiles/ found from DALHAL_PC_WWW_DIR (absolute, set by pc_simulation/CMakeLists.txt), else
             by walking up from the working directory and from the directory of the exe (.pio/build/pc_sim/program.exe,
-            pc_simulation/test.exe) until a directory has src/DALHAL/API/WebSocket/FrontendFiles/www;
+            pc_simulation/test.exe) until a directory has APIFrontendFiles/;
             "embedded": "", anything else: that directory */
         static std::string ResolveWwwDir(const std::string& source) {
             namespace fs = std::filesystem;
@@ -239,7 +239,7 @@ namespace DALHAL {
             DWORD n = GetModuleFileNameA(nullptr, exe, MAX_PATH);
             if (n > 0 && n < MAX_PATH) starts.push_back(fs::path(exe).parent_path());
         #endif
-            const fs::path rel = fs::path("src") / "DALHAL" / "API" / "WebSocket" / "FrontendFiles" / "www";
+            const fs::path rel = fs::path("APIFrontendFiles");
             for (fs::path d : starts) {
                 for (int up = 0; up < 8 && !d.empty(); up++) {
                     if (ok(d / rel)) return (d / rel).lexically_normal().generic_string();
@@ -264,7 +264,7 @@ namespace DALHAL {
             return "application/octet-stream";
         }
 
-        /** serves the same virtual frontend files as the device (FrontendFiles/www, gzip where possible) */
+        /** serves the same virtual frontend files as the device (APIFrontendFiles/, gzip where possible) */
         void sendVirtualFile(SOCKET clientSocket, const char* request, const std::string& body) {
             // request line: "GET /path?query HTTP/1.1"
             std::string path;

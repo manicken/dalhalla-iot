@@ -1,5 +1,5 @@
-// Compares the JS FX VM (extensions/fx/fxvm.js) with the firmware VM (fxrun, src/DALHAL/FX/fxvm.c) frame by frame,
-// and compiles the .fxs files with extensions/fx/fxc.js first.
+// Compares the JS FX VM (APIFrontendFiles/ext/fx/fxvm.js) with the firmware VM (fxrun, src/DALHAL/FX/fxvm.c) frame by frame,
+// and compiles the .fxs files with APIFrontendFiles/ext/fx/fxc.js first.
 //
 //   node fxtest.js <fxrun executable> <file.fxs | file.fxb> ... [--n 100 --nc 16 --frames 60 --dt 20]
 //
@@ -10,8 +10,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execFileSync } = require('child_process');
-const FXVM = require('../../extensions/fx/fxvm.js');
-const FXC = require('../../extensions/fx/fxc.js');
+const FXVM = require('../../APIFrontendFiles/ext/fx/fxvm.js');
+const FXC = require('../../APIFrontendFiles/ext/fx/fxc.js');
 
 const args = process.argv.slice(2);
 const opt = { n: 100, nc: 16, frames: 60, dt: 20 };

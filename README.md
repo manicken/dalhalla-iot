@@ -103,13 +103,14 @@ the update button in the *System Info* tab, which restarts into the recovery upd
 
 | Path | Content |
 |---|---|
-| `src/DALHAL/` | the framework: core, devices, drivers, script engine, API, web frontend (`API/WebSocket/FrontendFiles/www`) |
+| `src/DALHAL/` | the framework: core, devices, drivers, script engine, API (the GUI files are in `APIFrontendFiles/`) |
 | `src/System/` | network (Wi-Fi, W5500), HTTP server, OTA, recovery link, platform layer |
 | `src/App/` | the application: boot order, network events |
 | `ports/esp-idf/` | Arduino-like API on plain ESP-IDF (the ESP32 backend) |
 | `targets/esp-idf/`, `targets/recovery/` | ESP-IDF projects for DALHAL and the recovery updater |
 | `pc_simulation/` | PC build, example `hal/cfg.json` and scripts |
-| `extensions/` | GUI extensions (REGO600, script, …) |
+| `APIFrontendFiles/` | the web GUI (built into the firmware by `tools/gen_frontend.py`), `ext/<name>/` the sources of the GUI extensions (REGO600, script, …; not built in) |
+| `extensions/` | the extension zips to install (`tools/pack_fs_zips.py`) |
 | `InitialCfgGui/` | browser tool for Wi-Fi setup over serial |
 | `tools/` | build scripts (full images, ELF archive, target checks) |
 

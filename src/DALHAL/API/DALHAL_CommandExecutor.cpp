@@ -443,6 +443,11 @@ namespace DALHAL {
         DALHAL_CMD_EXEC_ENTRY("rename", FsCommands::Exec_Rename, "fs/rename/fs=&from=&to=: rename/move within one filesystem"),
     };
 
+    static constexpr CommandNode LogItems[] = {
+        DALHAL_CMD_EXEC_ENTRY_WFLAG("print", Exec_PrintLog, CommandNode::Flags::AUTOGEN_BUTTON, "print log"),
+        DALHAL_CMD_EXEC_ENTRY_WFLAG("clear", Exec_ClearLog, (CommandNode::Flags::AUTOGEN_BUTTON | CommandNode::Flags::DANGER), "clear log"),
+    };
+
     static constexpr CommandNode RootItems[] = {
         DALHAL_CMD_GROUP_ENTRY("hal", HalItems, "HAL subsystem"),
         DALHAL_CMD_GROUP_ENTRY("api", ApiItems, "API specific commands"),
@@ -451,8 +456,7 @@ namespace DALHAL {
 #if defined(DALHAL_HAS_WIFI) // Arduino WiFi API (arduino core or ports/esp-idf/WiFi)
         DALHAL_CMD_GROUP_ENTRY("wifi", WiFiItems, "WiFi management"),
 #endif
-        DALHAL_CMD_EXEC_ENTRY_WFLAG("printLog", Exec_PrintLog, CommandNode::Flags::AUTOGEN_BUTTON, "print log"),
-        DALHAL_CMD_EXEC_ENTRY_WFLAG("clearLog", Exec_ClearLog, (CommandNode::Flags::AUTOGEN_BUTTON | CommandNode::Flags::DANGER), "clear log"),
+        DALHAL_CMD_GROUP_ENTRY("log", LogItems, "dalhal logger"),
         DALHAL_CMD_EXEC_AND_GROUP_ENTRY("help", Exec_Help_Cmd_All, HelpItems, "Show help"),
     };
 

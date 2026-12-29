@@ -62,7 +62,7 @@
 #endif
         std::cout << "********************************************************************" << std::endl;
 
-        // options: --www=live (default, the GUI files from FrontendFiles/www on disk: edit + F5), --www=embedded
+        // options: --www=live (default, the GUI files from APIFrontendFiles/ on disk: edit + F5), --www=embedded
         // (the files built into the exe, as on the device), --www=<dir>; the first other argument = one shot test
         const char* oneShot = nullptr;
         for (int i = 1; i < argc; i++) {

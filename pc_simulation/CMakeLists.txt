@@ -106,16 +106,16 @@ find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(GEN_FRONTEND ${CMAKE_CURRENT_SOURCE_DIR}/../tools/gen_frontend.py)
 # run once at configure time so the header exists for the first build
 execute_process(COMMAND ${Python3_EXECUTABLE} ${GEN_FRONTEND})
-# and before every build, the script only rewrites the header when www/ content changed
+# and before every build, the script only rewrites the header when the APIFrontendFiles/ content changed
 add_custom_target(frontend_files COMMAND ${Python3_EXECUTABLE} ${GEN_FRONTEND})
 add_dependencies(${EXECUTABLE_NAME} frontend_files)
 
 
 target_include_directories(${EXECUTABLE_NAME} PRIVATE ${INCLUDE_DIRS})
 
-# GUI files: start argument --www=live (default: FrontendFiles/www from disk, edit + F5), --www=embedded (as on the
-# device) or --www=<dir>. The absolute path here lets test.exe find www/ from any working directory.
-target_compile_definitions(${EXECUTABLE_NAME} PRIVATE DALHAL_PC_WWW_DIR="${REPO_ROOT}/src/DALHAL/API/WebSocket/FrontendFiles/www")
+# GUI files: start argument --www=live (default: APIFrontendFiles/ from disk, edit + F5), --www=embedded (as on the
+# device) or --www=<dir>. The absolute path here lets test.exe find the GUI from any working directory.
+target_compile_definitions(${EXECUTABLE_NAME} PRIVATE DALHAL_PC_WWW_DIR="${REPO_ROOT}/APIFrontendFiles")
 
 # ---------------------------------------
 # Windows specific libs

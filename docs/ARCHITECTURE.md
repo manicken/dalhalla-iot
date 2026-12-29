@@ -262,7 +262,7 @@ the devices together with the services that use them, and removes the loaded scr
 
 ## Web GUI
 
-The frontend (`src/DALHAL/API/WebSocket/FrontendFiles/www`) is plain JavaScript without a framework or build step.
+The frontend (`APIFrontendFiles/` in the repo root, without its `ext/` folder) is plain JavaScript without a framework or build step.
 It is gzipped into the firmware and served on port 80; the device needs no files on LittleFS for it. Everything goes
 over the one WebSocket. Tabs: Console, Files, Config, System, Scripts, Import/Export, System Info, and extensions.
 GUI extensions are folders on LittleFS (`/api/ext/<name>/`) that add tabs (see [EXTENSIONS.md](EXTENSIONS.md)).

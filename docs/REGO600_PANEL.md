@@ -12,7 +12,7 @@ REGO600 (master) ──I2C── [ESP32 port 0: slave 0x08]   [ESP32 port 1: mas
 - Every write of the REGO600 goes into a copy of the screen and is forwarded to the panel as it is.
 - The device reads the panel every `pollms`. The answer to the reads of the REGO600 is built from the panel's
   buttons and wheel plus the virtual ones (from the GUI, scripts or HA), with the same latch rules as the PIC.
-- The screen, the LEDs and the buttons are reachable through the API. The extension `extensions/rego600panel`
+- The screen, the LEDs and the buttons are reachable through the API. The extension `APIFrontendFiles/ext/rego600panel`
   shows them as a panel in the GUI.
 
 Only ESP-IDF (classic ESP32, two I2C ports) and pc_sim. ESP32-C3 has one I2C port. The second port of the C6 is

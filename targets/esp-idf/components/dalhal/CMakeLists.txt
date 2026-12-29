@@ -99,12 +99,14 @@ set_source_files_properties(${ADAFRUIT_GFX_LIB_SRCS} PROPERTIES
     COMPILE_OPTIONS "-include;${REPO_ROOT}/src/DALHAL/Devices/Display/SSD1306/DALHAL_Adafruit_SSD1306.h"
     COMPILE_DEFINITIONS DALHAL_ADAFRUIT_LIB_SOURCE)
 
-# FrontendFiles/Generated from FrontendFiles/www (the same generator as the PlatformIO and PC builds),
-# only rewrites the header when www/ changed
+# FrontendFiles/Generated from APIFrontendFiles/ in the repo root (the same generator as the PlatformIO and PC
+# builds), only rewrites the header when a GUI file changed
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     idf_build_get_property(python PYTHON)
     execute_process(COMMAND ${python} "${REPO_ROOT}/tools/gen_frontend.py" WORKING_DIRECTORY "${REPO_ROOT}")
-    # re-run cmake (and so the generator) when a www/ file changes, a new file is seen by the next re-run
-    file(GLOB_RECURSE FRONTEND_WWW_FILES "${REPO_ROOT}/src/DALHAL/API/WebSocket/FrontendFiles/www/*")
+    # re-run cmake (and so the generator) when a GUI file changes, a new file is seen by the next re-run;
+    # not for APIFrontendFiles/ext/ (the extensions, not built in: an edit there needs no cmake run)
+    file(GLOB_RECURSE FRONTEND_WWW_FILES "${REPO_ROOT}/APIFrontendFiles/*")
+    list(FILTER FRONTEND_WWW_FILES EXCLUDE REGEX "/APIFrontendFiles/ext/")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${FRONTEND_WWW_FILES})
 endif()

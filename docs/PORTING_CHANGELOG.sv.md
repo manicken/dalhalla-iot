@@ -72,6 +72,14 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   - Testat: pc_sim (16 kommandokontroller, 14 GUI-kontroller i headless Chrome, alla flikar, 0 HTTP `/fs`-anrop) och
     Teensy 4.1 (300 KB: put 3,0 s, get 1,85 s; samma GUI-kontroller). Inte testat: ESP32/ESP-IDF-byggena,
     `"fs_http": false`, `DALHAL_FS_HTTP=0`.
+- GUI-filerna flyttade från `src/DALHAL/API/WebSocket/FrontendFiles/www/` till `APIFrontendFiles/` i repo-roten
+  (lätta att hitta), tilläggens källor från `extensions/<namn>/` till `APIFrontendFiles/ext/<namn>/`. Zip-filerna
+  att installera ligger kvar i `extensions/<namn>.zip` (`tools/pack_fs_zips.py`, länkarna ändras inte). Den
+  genererade `DALHAL_FrontendFiles.h` ligger kvar i `src/` (den är C++-källkod). `tools/gen_frontend.py` hoppar över
+  `ext/`, så tilläggen byggs aldrig in (failsafe-sidan förblir ren), och ESP-IDF:s cmake-glob struntar också i den.
+  pc_sim (live) serverar hela mappen, även `/ext/<namn>/...` direkt från disk; serielänkens brygga kan göra samma.
+  Kontrollerat: den genererade headern har samma innehåll som förut, pc_sim serverar `/`, `/main.js`,
+  `/ext/fx/main.js`; `fx.zip` och `script.zip` packade om (de hade fortfarande API 2-koden).
 - Teensy `system/info` har `mac` (Ethernet-MAC:en från säkringarna): den rekursiva raderingen i Files-fliken och
   bekräftelsen för SD-format behöver dess sista 6 siffror och kunde inte fungera på Teensy förut.
 

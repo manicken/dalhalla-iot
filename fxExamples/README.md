@@ -12,7 +12,7 @@ FXB programs for the FX VM ([docs/FX_VM_SPEC.md](../docs/FX_VM_SPEC.md)), used b
 **Install:** unpack `fx-examples.zip` in the root of LittleFS (Files tab, select `/`, `⇪ unzip`). Its entries are
 `fx/<file>.fxb`, so the folder `/fx` is made by the unzip.
 
-The sources of the effects are in `extensions/fx/examples/*.fxs`: the FX tab of the web UI compiles them
+The sources of the effects are in `APIFrontendFiles/ext/fx/examples/*.fxs`: the FX tab of the web UI compiles them
 ([FX_EFFECTS.md](../docs/FX_EFFECTS.md)), and `rainbow.fxs` / `sparkle.fxs` give exactly these files. `bad.fxb` is
 written by `test/mkfxb.c` in the RP2040 firmware repo. After a change, `python tools/pack_fs_zips.py` builds the zip
 again.
