@@ -108,9 +108,12 @@ the update button in the *System Info* tab, which restarts into the recovery upd
 | `src/App/` | the application: boot order, network events |
 | `ports/esp-idf/` | Arduino-like API on plain ESP-IDF (the ESP32 backend) |
 | `targets/esp-idf/`, `targets/recovery/` | ESP-IDF projects for DALHAL and the recovery updater |
-| `pc_simulation/` | PC build, example `hal/cfg.json` and scripts |
+| `targets/teensy/`, `targets/teensy-recovery/` | Teensy 4.1: DALHAL and the boot selector + recovery updater |
+| `targets/esp8266/` | ESP8266 (minimal builds) |
+| `targets/pc/` | PC build (pc_sim); `fs/` its LittleFS with an example `hal/cfg.json` and scripts |
+| `platformio.ini` (root) | one env per target that builds its project in `targets/` (all envs in one list in the IDE) |
 | `APIFrontendFiles/` | the web GUI (built into the firmware by `tools/gen_frontend.py`), `ext/<name>/` the sources of the GUI extensions (REGO600, script, …; not built in) |
-| `extensions/` | the extension zips to install (`tools/pack_fs_zips.py`) |
+| `APIextensions/` | the extension zips to install (`tools/pack_fs_zips.py`) |
 | `InitialCfgGui/` | browser tool for Wi-Fi setup over serial |
 | `tools/` | build scripts (full images, ELF archive, target checks) |
 

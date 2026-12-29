@@ -24,7 +24,10 @@ if os.name == "nt":
     # winsock + the Windows networking used by the PC ports
     env.Append(LIBS=["ws2_32", "winhttp", "iphlpapi", "bcrypt"])
 
+# the repo root: these targets are their own projects in targets/<name> (src/ etc. two levels up)
 project_dir = env.subst("$PROJECT_DIR")
+if not os.path.isdir(os.path.join(project_dir, "src", "DALHAL")):
+    project_dir = os.path.normpath(os.path.join(project_dir, "..", ".."))
 
 # BuildSources compiles with the env as it is now, before the library dependency finder
 # has added the library include paths, so the libraries used by the PC target are added here
@@ -41,7 +44,10 @@ def add_sources(name, folder, src_filter="+<*>"):
 
 add_sources("ports_common", "ports/common")
 add_sources("ports_pc", "ports/pc")
-add_sources("pc_simulation", "pc_simulation", "-<*> +<main_pc.cpp> +<commandLoop.cpp>")
+# the simulated LittleFS (hal/cfg.json, scripts/, api/) of main_pc.cpp: start argument --fs=<dir>, default this one
+fs_dir = os.path.join(project_dir, "targets", "pc", "fs").replace("\\", "/")
+env.Append(CPPDEFINES=[("DALHAL_PC_FS_DIR", env.StringifyMacro(fs_dir))])
+add_sources("targets_pc", "targets/pc", "-<*> +<main_pc.cpp> +<commandLoop.cpp>")
 
 # A running simulator locks its exe (Windows) and runs the old code: a build stops it first, every build (not only
 # when the exe is linked again), only the process whose path is the exe of this env (not other program.exe).

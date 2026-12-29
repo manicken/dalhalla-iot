@@ -18,7 +18,7 @@ The GUI (`ext-loader.js`) lists `/api/ext` when it starts and loads every `main.
 - `DalhalExt.list()` in the browser console shows what was found and its state.
 
 The sources live in the repo under `APIFrontendFiles/ext/<name>/`, next to the GUI files but not built into the
-firmware (`tools/gen_frontend.py` skips `ext/`); `tools/pack_fs_zips.py` packs each into `extensions/<name>.zip`. To install one, open the **Extensions** tab and drop the zip on it (or *choose zip…*), then *install*
+firmware (`tools/gen_frontend.py` skips `ext/`); `tools/pack_fs_zips.py` packs each into `APIextensions/<name>.zip`. To install one, open the **Extensions** tab and drop the zip on it (or *choose zip…*), then *install*
 and reload the page. The tab accepts three layouts:
 
 | Zip content | Installed as |
@@ -101,7 +101,7 @@ open `http://127.0.0.1:82/`. pc_sim answers the `fs/...` commands (the Config an
 
 ## Extensions in the repo
 
-In `APIFrontendFiles/`, each with its zip in `extensions/`:
+In `APIFrontendFiles/`, each with its zip in `APIextensions/`:
 
 - `ext/fx`: write LED effects for an `FX_RP2040` (the FX language, [FX_EFFECTS.md](FX_EFFECTS.md)): editor
   with live compile, a preview of the tree in the browser, param sliders, send to the device, keep in cfg. Needs

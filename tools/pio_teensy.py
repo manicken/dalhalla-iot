@@ -11,7 +11,10 @@ import os
 
 Import("env")  # noqa: F821  (provided by PlatformIO/SCons)
 
+# the repo root: these targets are their own projects in targets/<name> (src/ etc. two levels up)
 project_dir = env.subst("$PROJECT_DIR")
+if not os.path.isdir(os.path.join(project_dir, "src", "DALHAL")):
+    project_dir = os.path.normpath(os.path.join(project_dir, "..", ".."))
 ports = os.path.join(project_dir, "ports", "teensy")
 
 for sub in ("LittleFS", "Ticker", "HTTPClient", "ESPAsyncWebServer", "ArduinoOTA"):

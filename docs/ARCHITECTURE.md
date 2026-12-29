@@ -30,12 +30,13 @@ src/DALHAL         the framework
   API              CommandExecutor (command tree), BlockStreamer, SerialAPI, WebSocket API + web frontend
 src/System         network (WiFiLink, EthW5500Link), HTTP server, OTA, recovery updater link, platform layer
 ports/esp-idf      Arduino-like API (Serial, WiFi, LittleFS, ...) written on plain ESP-IDF
-targets/           ESP-IDF projects: esp-idf (DALHAL), recovery (the updater)
-pc_simulation      the same runtime on Windows/Linux
+targets/           one PlatformIO project per target: esp-idf (DALHAL), recovery (the updater), teensy,
+                   teensy-recovery, esp8266, pc (the same runtime on Windows/Linux); the root platformio.ini
+                   has one env per target that builds it there
 ```
 
 DALHAL's own code uses a small Arduino-like API. On ESP32 that API is provided by `ports/esp-idf`, a thin layer on
-ESP-IDF (no Arduino core). On the PC it is provided by `pc_simulation`. What a port must provide is listed in
+ESP-IDF (no Arduino core). On the PC it is provided by `ports/pc` (the target is `targets/pc`). What a port must provide is listed in
 [PLATFORM_CONTRACT.md](PLATFORM_CONTRACT.md).
 
 ## Flash layout and updates
@@ -290,6 +291,6 @@ DALHAL avoids `std::string`, `std::vector` and heap use in loops:
 
 ## PC simulation
 
-`pc_simulation` builds the same `src/DALHAL` for Windows (MinGW) or Linux, with simulated GPIO, a WebSocket server
-and the files of `pc_simulation/hal` and `pc_simulation/scripts`. The GUI works against it as against a device. It is
+`targets/pc` builds the same `src/DALHAL` for Windows (MinGW) or Linux, with simulated GPIO, a WebSocket server
+and `targets/pc/fs` as its LittleFS (`hal/`, `scripts/`; start argument `--fs=<dir>` for another one). The GUI works against it as against a device. It is
 used to debug the script engine and the config loader with gdb.

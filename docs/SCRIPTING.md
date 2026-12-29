@@ -139,4 +139,4 @@ Control from the command API:
 | `hal/scripts/stop`, `hal/scripts/start` | pause and resume |
 | `hal/scripts/unload` | remove all loaded scripts |
 
-More examples are in `pc_simulation/scripts`.
+More examples are in `targets/pc/fs/scripts`.

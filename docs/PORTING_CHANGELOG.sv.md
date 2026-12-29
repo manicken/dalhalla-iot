@@ -74,17 +74,40 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
     `"fs_http": false`, `DALHAL_FS_HTTP=0`.
 - GUI-filerna flyttade från `src/DALHAL/API/WebSocket/FrontendFiles/www/` till `APIFrontendFiles/` i repo-roten
   (lätta att hitta), tilläggens källor från `extensions/<namn>/` till `APIFrontendFiles/ext/<namn>/`. Zip-filerna
-  att installera ligger kvar i `extensions/<namn>.zip` (`tools/pack_fs_zips.py`, länkarna ändras inte). Den
+  att installera ligger i `APIextensions/<namn>.zip` (var `extensions/`; `tools/pack_fs_zips.py`, som också tar bort
+  en zip vars källmapp är borta, och `APIextensions/README.md` säger var källorna ligger). Den
   genererade `DALHAL_FrontendFiles.h` ligger kvar i `src/` (den är C++-källkod). `tools/gen_frontend.py` hoppar över
   `ext/`, så tilläggen byggs aldrig in (failsafe-sidan förblir ren), och ESP-IDF:s cmake-glob struntar också i den.
   pc_sim (live) serverar hela mappen, även `/ext/<namn>/...` direkt från disk; serielänkens brygga kan göra samma.
   Kontrollerat: den genererade headern har samma innehåll som förut, pc_sim serverar `/`, `/main.js`,
   `/ext/fx/main.js`; `fx.zip` och `script.zip` packade om (de hade fortfarande API 2-koden).
-- Teensy `system/info` har `mac` (Ethernet-MAC:en från säkringarna): den rekursiva raderingen i Files-fliken och
-  bekräftelsen för SD-format behöver dess sista 6 siffror och kunde inte fungera på Teensy förut.
+- PC-målet flyttade från `pc_simulation/` till `targets/pc/` (bredvid de andra målen): `CMakeLists.txt`,
+  `main_pc.cpp`, `commandLoop.*`; dess LittleFS är `targets/pc/fs/` (`hal/`, `scripts/`, `tests/` = indatafilerna till
+  testkommandona `expr`/`act`). Exe-filen byggs till `targets/pc/build/` och går själv till FS:et (nytt
+  startargument `--fs=<dir>`, standard `targets/pc/fs` via `DALHAL_PC_FS_DIR` från CMake och `tools/pio_native.py`),
+  så den startar varifrån som helst och simulatorns Files-flik visar inte längre bygget, exe-filen och gamla filer.
+  Gamla filer (makefile, `test_mqtt.*.old`, kopior av cfg.json, en gammal `src/`-kopia, en `.o`, den incheckade
+  `CMakeFiles/`) är ute ur repot, likaså `html/` och `attic/` (sparade utanför repot i `dalhalla-iot-attic/`).
+  Kontrollerat: CMake-bygget, start från repo-roten, fs-testet över WebSocket (0 fel). `pio run -e pc_sim` inte byggt.
+- Varje mål är nu ett eget PlatformIO-projekt i `targets/`, även de som förut byggdes från roten: `targets/pc`
+  (pc_sim, pc_sim_debug), `targets/teensy` (teensy41), `targets/esp8266` (esp01_1m, esp01_1m_minimal, esp07,
+  esp12e), bredvid esp-idf, recovery och teensy-recovery (`src_dir = ../../src`, `lib_dir = ../../lib`). Rotens
+  `platformio.ini` har bara proxy-envar (`tools/pio_subproject.py`, som nu också skickar vidare `buildfs` /
+  `uploadfs`), så alla envar finns fortfarande i en lista i IDE:n och varje måls binärer ligger i
+  `targets/<projekt>/.pio/build/<env>/`. `pio debug` kan inte gå via en proxy-env: pc_sim debuggas med VS Code-
+  konfigurationen `pc_sim: gdb` (gdb från MSYS2, bygger pc_sim_debug först). CMake-bygget av pc_sim tar ArduinoJson
+  från `targets/pc/.pio/libdeps/pc_sim` (förut: en gammal env i rotprojektet). Kontrollerat: pc_sim, pc_sim_debug,
+  CMake, teensy41 (samma storlekar som förut, QNEthernet-patcharna i den nya bibliotekskopian), en uppladdning till
+  Teensyn över nätet via rot-env:en. ESP8266 inte byggt.
 
 ### Rättat
 
+- Uppladdningsvakten (`tools/dalhal_target_check.py`, före en OTA-uppladdning) förstod inte WebSocketens request-id:n:
+  id-byten i de binära ramarna togs som data, så svaret gick aldrig att tolka och varje kontroll slutade med "did not
+  answer system/info (timed out)", bara en varning, så en uppladdning till fel enhet stoppades inte. Id-byten tas
+  nu bort (0,1 s, en fel env vägras igen).
+- Teensy `system/info` har `mac` (Ethernet-MAC:en från säkringarna): den rekursiva raderingen i Files-fliken och
+  bekräftelsen för SD-format behöver dess sista 6 siffror och kunde inte fungera på Teensy förut.
 - Teensy-porten av webbservern (`ports/teensy/ESPAsyncWebServer`): en WebSocket stängdes efter en stund under en lång
   överföring ("ingen data på 90 s" fast data kom). `poll()` läste tiden innan `readWs()` satte `lastRx`, så
   `now - lastRx` slog runt till ett jättetal. Tiden läses nu efteråt.

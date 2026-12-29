@@ -7,7 +7,7 @@ in the **FX** tab of the web UI. The tab compiles it to FXB bytecode (`.fxb`,
 
 ## The FX tab
 
-The tab is an extension: `extensions/fx.zip`. Install it with the Extensions tab ([EXTENSIONS.md](EXTENSIONS.md)).
+The tab is an extension: `APIextensions/fx.zip`. Install it with the Extensions tab ([EXTENSIONS.md](EXTENSIONS.md)).
 
 - **Files:** the effects in `/fx/*.fxs` on the device. The examples (rainbow, sparkle, fire, spiral, twinkle) come
   with the extension. New starts from a template. Save writes both `/fx/<name>.fxs` and `/fx/<name>.fxb`.

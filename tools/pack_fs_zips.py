@@ -2,12 +2,13 @@
 """
 Builds the zips of the repo:
 
-  APIFrontendFiles/ext/<name>/... -> extensions/<name>.zip  entries <name>/...  the folder as it is (the one source),
+  APIFrontendFiles/ext/<name>/... -> APIextensions/<name>.zip  entries <name>/...  the folder as it is (the one source),
                                 installed with the Extensions tab of the GUI (docs/EXTENSIONS.md)
   fxExamples/*.fxb           -> fxExamples/fx-examples.zip  entries fx/<file>.fxb  the full path on the file system,
                                 unpacked in the root of LittleFS with the Files tab (docs/FX_RP2040.md)
 
 The zips are reproducible: sorted entries, a fixed time stamp, so a zip only changes in git when its files do.
+A zip in APIextensions/ without its source folder is removed; other files there (README.md) are never touched.
 
   python tools/pack_fs_zips.py
 """
@@ -62,12 +63,17 @@ def walk(folder):
 
 def main():
     src = os.path.join(ROOT, "APIFrontendFiles", "ext")  # the sources, served by pc_sim (live) and the bridge
-    ext = os.path.join(ROOT, "extensions")                # the zips to install (download links stay the same)
+    ext = os.path.join(ROOT, "APIextensions")             # the zips to install
     os.makedirs(ext, exist_ok=True)
     for name in sorted(os.listdir(src)):
         folder = os.path.join(src, name)
         if os.path.isdir(folder):
             pack(os.path.join(ext, name + ".zip"), walk(folder), name)
+    # a zip whose source folder is gone (removed or renamed extension); only *.zip, the rest (README.md) stays
+    for n in sorted(os.listdir(ext)):
+        if n.endswith(".zip") and not os.path.isdir(os.path.join(src, n[:-4])):
+            os.remove(os.path.join(ext, n))
+            print(f"APIextensions/{n}: removed (no APIFrontendFiles/ext/{n[:-4]}/)")
 
     fx = os.path.join(ROOT, "fxExamples")
     if os.path.isdir(fx):

@@ -72,17 +72,40 @@ This file lists what has been done, one chapter per day, newest first.
     `"fs_http": false`, `DALHAL_FS_HTTP=0`.
 - The GUI files moved from `src/DALHAL/API/WebSocket/FrontendFiles/www/` to `APIFrontendFiles/` in the repo root
   (easy to find), the extension sources from `extensions/<name>/` to `APIFrontendFiles/ext/<name>/`. The zips to
-  install stay in `extensions/<name>.zip` (`tools/pack_fs_zips.py`, the links do not change). The generated
+  install are in `APIextensions/<name>.zip` (was `extensions/`; `tools/pack_fs_zips.py`, which also removes a zip
+  whose source folder is gone, and `APIextensions/README.md` says where the sources are). The generated
   `DALHAL_FrontendFiles.h` stays in `src/` (it is C++ source). `tools/gen_frontend.py` skips `ext/`, so the
   extensions are never built in (the failsafe page stays clean), and the ESP-IDF cmake glob ignores it too.
   pc_sim (live) serves the whole folder, also `/ext/<name>/...` straight from disk; the bridge of the serial link
   can do the same. Checked: the generated header has the same content as before, pc_sim serves `/`, `/main.js`,
   `/ext/fx/main.js`; `fx.zip` and `script.zip` packed again (they still had the API 2 code).
-- Teensy `system/info` has `mac` (the Ethernet MAC from the fuses): the recursive delete of the Files tab and the
-  SD format confirm need its last 6 digits and could not work on Teensy before.
+- The PC target moved from `pc_simulation/` to `targets/pc/` (next to the other targets): `CMakeLists.txt`,
+  `main_pc.cpp`, `commandLoop.*`; its LittleFS is `targets/pc/fs/` (`hal/`, `scripts/`, `tests/` = the input files of
+  the `expr`/`act` test commands). The exe is built to `targets/pc/build/` and goes to the FS itself (new start
+  argument `--fs=<dir>`, default `targets/pc/fs` via `DALHAL_PC_FS_DIR` from CMake and `tools/pio_native.py`), so it
+  starts from anywhere and the Files tab of the sim no longer shows the build, the exe and old files. Old files
+  (makefile, `test_mqtt.*.old`, copies of cfg.json, an old `src/` copy, a `.o`, the checked in `CMakeFiles/`) are
+  out of the repo, also `html/` and `attic/` (kept outside the repo in `dalhalla-iot-attic/`). Checked: CMake
+  build, started from the repo root, the fs test over the WebSocket (0 fails). `pio run -e pc_sim` not built.
+- Every target is its own PlatformIO project in `targets/` now, also the ones built from the root before:
+  `targets/pc` (pc_sim, pc_sim_debug), `targets/teensy` (teensy41), `targets/esp8266` (esp01_1m, esp01_1m_minimal,
+  esp07, esp12e), next to esp-idf, recovery and teensy-recovery (`src_dir = ../../src`, `lib_dir = ../../lib`). The
+  root `platformio.ini` has only proxy envs (`tools/pio_subproject.py`, which now also passes on `buildfs` /
+  `uploadfs`), so all envs are still in one list in the IDE and the binaries of every target are in
+  `targets/<project>/.pio/build/<env>/`. `pio debug` can not go through a proxy env: pc_sim is debugged with the
+  VS Code launch configuration `pc_sim: gdb` (gdb of MSYS2, builds pc_sim_debug first). The CMake build of pc_sim
+  takes ArduinoJson from `targets/pc/.pio/libdeps/pc_sim` (before: an old env of the root project). Checked:
+  pc_sim, pc_sim_debug, CMake, teensy41 (the same sizes as before, the QNEthernet patches in the new library copy),
+  an upload to the Teensy over the network through the root env. ESP8266 not built.
 
 ### Fixed
 
+- The upload guard (`tools/dalhal_target_check.py`, before an OTA upload) did not understand the request ids of
+  the WebSocket: the id byte of the binary frames was taken as data, so the answer never parsed and every check
+  ended with "did not answer system/info (timed out)", a warning only, so an upload to the wrong device was not
+  stopped. The id byte is removed now (0.1 s, a wrong env is refused again).
+- Teensy `system/info` has `mac` (the Ethernet MAC from the fuses): the recursive delete of the Files tab and the
+  SD format confirm need its last 6 digits and could not work on Teensy before.
 - Teensy web server port (`ports/teensy/ESPAsyncWebServer`): a WebSocket was closed after a while during a long
   transfer ("no data for 90 s" while data came). `poll()` read the time before `readWs()` set `lastRx`, so
   `now - lastRx` wrapped round to a huge number. The time is now read after it.

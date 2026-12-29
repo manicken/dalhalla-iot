@@ -219,9 +219,9 @@ namespace DALHAL {
             a directory on disk = live mode (edit + F5, no rebuild), empty = only the embedded files as on the device */
         static std::string wwwDir;
 
-        /** "live": APIFrontendFiles/ found from DALHAL_PC_WWW_DIR (absolute, set by pc_simulation/CMakeLists.txt), else
-            by walking up from the working directory and from the directory of the exe (.pio/build/pc_sim/program.exe,
-            pc_simulation/test.exe) until a directory has APIFrontendFiles/;
+        /** "live": APIFrontendFiles/ found from DALHAL_PC_WWW_DIR (absolute, set by targets/pc/CMakeLists.txt), else
+            by walking up from the working directory and from the directory of the exe (targets/pc/.pio/build/pc_sim/program.exe,
+            targets/pc/build/test.exe) until a directory has APIFrontendFiles/;
             "embedded": "", anything else: that directory */
         static std::string ResolveWwwDir(const std::string& source) {
             namespace fs = std::filesystem;

@@ -1,7 +1,7 @@
-# Builds an env of another PlatformIO project of this repo (targets/esp-idf, targets/recovery) from an env of the
+# Builds an env of another PlatformIO project of this repo (every target is one in targets/) from an env of the
 # root platformio.ini, so they all show up in the env list of the IDE. The root env itself builds nothing: this
-# pre-script runs "pio run -d <custom_subproject> -e <custom_subproject_env>" (with -t upload / clean / size and
-# --upload-port when asked) and exits with its result.
+# pre-script runs "pio run -d <custom_subproject> -e <custom_subproject_env>" (with -t upload / clean / size /
+# buildfs / uploadfs and --upload-port when asked) and exits with its result.
 Import("env")
 
 import os
@@ -39,11 +39,12 @@ if set(["__idedata", "idedata"]) & set(COMMAND_LINE_TARGETS):
 if is_clean:
     cmd += ["-t", "fullclean" if full_clean else "clean"]
 for t in COMMAND_LINE_TARGETS:
-    if t in ("upload", "size"):
+    if t in ("upload", "size", "buildfs", "uploadfs"):  # buildfs/uploadfs: the filesystem image (ESP8266 LittleFS)
         cmd += ["-t", t]
 # UPLOAD_PORT: --upload-port (the port chosen in the VS Code status bar) or upload_port of the env
 upload_port = env.subst("$UPLOAD_PORT") or env.GetProjectOption("upload_port", "")
-if "upload" in COMMAND_LINE_TARGETS and not is_clean:
+uploading = bool(set(["upload", "uploadfs"]) & set(COMMAND_LINE_TARGETS))
+if uploading and not is_clean:
     if not upload_port:
         # without a port PlatformIO autodetects a serial port and flashes whatever board is plugged in there
         sys.stderr.write("subproject: no upload port for [env:%s] (choose one in the status bar or set upload_port,"

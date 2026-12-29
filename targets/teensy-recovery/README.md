@@ -134,8 +134,10 @@ To upload it:
 The DALHAL env `teensy41` links the app at 0x60090000 and also writes `firmware_full.hex`, which is `recovery.hex`
 from this project + the app:
 
-- **USB upload:** `pio run -e teensy41 -t upload` sends `firmware_full.hex`. Build this project first.
-- **Network upload:** `python tools/teensy_http_upload.py <ip> .pio/build/teensy41/firmware.hex` does the whole
+- **USB upload:** `pio run -e teensy41 -t upload --upload-port <any COM port>` (the root env; or
+  `pio run -d targets/teensy -t upload` without a port) sends `firmware_full.hex`. Build this project first.
+- **Network upload:** `python tools/teensy_http_upload.py <ip> targets/teensy/.pio/build/teensy41/firmware.hex`
+  (or `pio run -e teensy41 -t upload --upload-port <ip>`) does the whole
   update:
   1. DALHAL gets an empty `POST /update`, answers 503, and restarts into the updater.
   2. The file goes to the updater.

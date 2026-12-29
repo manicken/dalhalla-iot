@@ -35,7 +35,7 @@
 
 namespace DALHAL {
 
-// on PC stdin is read by the command loop thread in pc_simulation/commandLoop.cpp
+// on PC stdin is read by the command loop thread in targets/pc/commandLoop.cpp
 #if !defined(DALHAL_BACKEND_PC)
 
     static std::string lineBuffer;

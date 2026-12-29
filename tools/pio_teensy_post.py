@@ -11,7 +11,10 @@ import sys
 
 Import("env")  # noqa: F821
 
+# the repo root: these targets are their own projects in targets/<name> (src/ etc. two levels up)
 project_dir = env.subst("$PROJECT_DIR")
+if not os.path.isdir(os.path.join(project_dir, "src", "DALHAL")):
+    project_dir = os.path.normpath(os.path.join(project_dir, "..", ".."))
 recovery_dir = os.path.join(project_dir, "targets", "teensy-recovery")
 sys.dont_write_bytecode = True  # no __pycache__ in the repo
 sys.path.insert(0, os.path.join(recovery_dir, "tools"))

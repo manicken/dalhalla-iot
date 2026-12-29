@@ -176,5 +176,5 @@ The time zone (with summer time) and the NTP servers are set by the `NTP` item o
 
 ## Examples
 
-`pc_simulation/hal/cfg.json` is a larger example (1-Wire groups, I2C display, TX433, servo, Home Assistant). Its
+`targets/pc/fs/hal/cfg.json` is a larger example (1-Wire groups, I2C display, TX433, servo, Home Assistant). Its
 credentials are placeholders.

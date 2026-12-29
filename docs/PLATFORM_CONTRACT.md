@@ -14,7 +14,7 @@ What has been done so far, per day: [PORTING_CHANGELOG.md](PORTING_CHANGELOG.md)
 |---|---|---|---|
 | Arduino core | ESP32 (arduino-esp32), ESP8266, Teensy 4.x (Teensyduino), RP2040/RP2350 (arduino-pico), STM32 (STM32duino) | the core and its libraries | ESP32 2.x and ESP8266 in use, ESP32 3.x in progress |
 | ESP-IDF native | ESP32 family | `ports/common` + `ports/esp-idf`, built from `targets/esp-idf` | in progress: core, script engine and the basic devices build and link, see `targets/esp-idf/README.md` |
-| PC simulation | Windows (MinGW), Linux | `ports/common` + `ports/pc` (real) and `ports/pc/stubs` (fake hardware), built from `pc_simulation/CMakeLists.txt` | in use |
+| PC simulation | Windows (MinGW), Linux | `ports/common` + `ports/pc` (real) and `ports/pc/stubs` (fake hardware), built from `targets/pc/CMakeLists.txt` | in use |
 
 Layer E has to go behind DALHAL's own platform API for **every** backend.
 
@@ -29,8 +29,10 @@ Non Arduino backends get layer B (and the parts of C they support) from `ports/`
 | `ports/pc/stubs` | DHTesp, OneWire, DallasTemperature, WS2812FX, Adafruit GFX/SSD1306, `Wire` | fake hardware drivers, replaced by real drivers (layer D) on hardware backends |
 | `ports/<backend>` | e.g. `ports/esp-idf` | the backend specific part, its own `Arduino.h` includes `ArduinoCommon.h` |
 
-`pc_simulation/` is the PC target: `main_pc.cpp`, the command loop, the CMake build and the runtime data (`hal/`, `scripts/`).
-Files that nothing references any more are kept in `attic/` for review.
+`targets/pc/` is the PC target: `main_pc.cpp`, the command loop, the CMake build; `targets/pc/fs/` is its simulated
+LittleFS (`hal/`, `scripts/`, `tests/` = the input files of the `expr`/`act` test commands); the build goes to
+`targets/pc/build/`, outside the FS.
+Files that nothing references any more are removed from the repo (kept outside it, in `dalhalla-iot-attic/` next to the project, for review).
 
 ## A. Pure software, works everywhere
 

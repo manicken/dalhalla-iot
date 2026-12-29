@@ -122,5 +122,5 @@ as `/last_core.dump`. See [targets/recovery/README.md](../targets/recovery/READM
 
 ## Trying it on the PC
 
-`pio run -e pc_sim` builds DALHAL for Windows/Linux. Run it in a folder with `hal/cfg.json` and `scripts/` (e.g.
-`pc_simulation/`) and open `http://127.0.0.1:82/`. GPIO is simulated.
+`pio run -e pc_sim` builds DALHAL for Windows/Linux (`targets/pc`, also with CMake there). Its LittleFS is `targets/pc/fs`
+(`hal/cfg.json`, `scripts/`; `--fs=<dir>` for another folder); open `http://127.0.0.1:82/`. GPIO is simulated.

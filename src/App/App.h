@@ -28,7 +28,7 @@
  * only have a thin entry point around it:
  *   Arduino   src/main.cpp                   setup() { App::Setup(); }  loop() { App::Loop(); }
  *   ESP-IDF   targets/esp-idf/main/app_main  App::Setup(); while (true) { App::Loop(); vTaskDelay(1); }
- * (pc_sim still has its own loop in pc_simulation/main_pc.cpp, it has no OTA / web server port yet.)
+ * (pc_sim still has its own loop in targets/pc/main_pc.cpp, it has no OTA / web server port yet.)
  *
  * The few things that differ per backend are App::Backend (App_Arduino.cpp, App_ESPIDF.cpp).
  */

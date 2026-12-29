@@ -1,7 +1,7 @@
 // ── Extensions tab: install, turn on/off, download and remove GUI extensions (ext-loader.js, docs/EXTENSIONS.md) ──
 // An extension is a folder in LittleFS /api/ext/<name>/ with a main.js. A folder whose name starts with _ is off.
 // Install takes a .zip in any of these layouts (unpacked in the browser with zip.js, the files sent with PUT):
-//   <name>/main.js ...             the folder itself (as extensions/<name>.zip in the repo); several folders = several
+//   <name>/main.js ...             the folder itself (as APIextensions/<name>.zip in the repo); several folders = several
 //   main.js ...                    the files at the top: the name comes from the zip file name
 //   api/ext/<name>/main.js ...     the full path on the file system
 // An installed extension is replaced as a whole (its old files are removed first, also an _<name> that is off).

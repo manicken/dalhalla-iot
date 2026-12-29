@@ -87,12 +87,13 @@ def _ws_system_info(ip):
             return None
         _send_text(sock, "system/info")
         chunks = None  # a chunked answer: {"type":"start_chunked"} binary frames {"type":"end_chunked"}
+        with_id = False  # request ids (docs/API.md): text frames have "id", binary frames start with the id byte
         while True:
             opcode, data = _read_frame(sock)
             if opcode == 0x8:  # close
                 return None
             if opcode == 0x2 and chunks is not None:
-                chunks.append(data)
+                chunks.append(data[1:] if with_id else data)
                 continue
             if opcode != 0x1:
                 continue
@@ -102,6 +103,7 @@ def _ws_system_info(ip):
                 continue  # e.g. "normal mode"
             if isinstance(obj, dict) and obj.get("type") == "start_chunked":
                 chunks = []
+                with_id = "id" in obj
                 continue
             if isinstance(obj, dict) and obj.get("type") == "end_chunked":
                 try:

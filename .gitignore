@@ -6,11 +6,8 @@
 .vscode/launch.json
 .vscode/ipch
 src/secrets
-pc_simulation/test.exe
-pc_simulation/build
-pc_simulation/src
+targets/pc/build
 secrets
-html/node_modules
 src/DALHAL/API/WebSocket/FrontendFiles/Generated
 src/BUILD_INFO_Generated.h
 
