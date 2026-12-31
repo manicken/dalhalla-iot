@@ -70,9 +70,12 @@ The layout is defined in `ports/pico-sdk/PicoFlash/PicoFlashLayout.h`.
 
 | Area | Offset | Size |
 |---|---|---|
-| app | 0x000000 | at most 1 MB (`DALHAL_PICO_APP_MAX_BYTES`) |
-| reserved for the recovery updater (step 3) | 0x100000 | 256 KB |
-| LittleFS (littlefs v2.11, disk version 2.1, block 4096) | 0x140000 | 768 KB |
+| app (now) | 0x000000 | up to LittleFS, 1.75 MB |
+| LittleFS (littlefs v2.11, disk version 2.1, block 4096) | 0x1C0000 | 256 KB |
+
+When the recovery updater comes (step 3), it takes the first 256 KB (`DALHAL_PICO_RECOVERY_BYTES`). The app then
+moves up behind the updater and can be at most 1.5 MB (`DALHAL_PICO_APP_MAX_BYTES`). LittleFS stays where it is.
+The build does not check the app size yet.
 
 LittleFS is at the top of the flash, so a firmware update over UF2 keeps `/hal/cfg.json` and the other files.
 The first boot formats an empty area.

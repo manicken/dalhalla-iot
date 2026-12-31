@@ -53,6 +53,13 @@ This file lists what has been done, one chapter per day, newest first.
   - The tools come from the Raspberry Pi Pico VS Code extension (`~/.pico-sdk`). Other versions can be set with
     `custom_pico_cmake`, `custom_pico_ninja` and `custom_pico_picotool`.
 
+### Changed
+
+- Pico flash layout: LittleFS is now 256 KB instead of 768 KB, at offset 0x1C0000 at the top of the 2 MB. The app
+  gets 1.5 MB once the recovery updater (256 KB) is in front of it, and 1.75 MB until then. Config files and
+  scripts are small, so the room is given to the app instead (core1 tasks later). No Pico had been flashed yet, so
+  no filesystem was moved.
+
 ---
 
 ## 2026-12-30

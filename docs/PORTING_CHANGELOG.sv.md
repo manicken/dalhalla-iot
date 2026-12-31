@@ -53,6 +53,13 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
   - Verktygen kommer från Raspberry Pi Pico-extensionen för VS Code (`~/.pico-sdk`). Andra versioner kan sättas med
     `custom_pico_cmake`, `custom_pico_ninja` och `custom_pico_picotool`.
 
+### Ändrat
+
+- Picos flash-layout: LittleFS är nu 256 KB i stället för 768 KB, på offset 0x1C0000 överst av 2 MB. Appen får
+  1,5 MB när recovery-updatern (256 KB) ligger före den, och 1,75 MB tills dess. Konfigurationsfiler och skript är
+  små, så utrymmet går till appen i stället (core1-tasks senare). Ingen Pico hade flashats än, så inget filsystem
+  flyttades.
+
 ---
 
 ## 2026-12-30
