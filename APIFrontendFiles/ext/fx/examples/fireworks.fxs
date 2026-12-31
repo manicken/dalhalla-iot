@@ -1,0 +1,62 @@
+// Fireworks: a rocket goes up one random strand from the ground, bursts near the top, and the sparks rain down
+// over all strands, each strand with its own shade of the burst colour.
+// On the tree the strands hang from the top: i = 0 is the pole top, i = n - 1 the ground.
+// The sparks live in a state array that moves one LED down per frame (the pass runs from the ground up, so the LED
+// above still holds the last frame). The rocket head is put into the same array, so its trail falls as sparks too,
+// but while it goes up its strand fades with its own (faster) fade: trail.
+fx fireworks
+fps 25                            // the sparks fall at most one LED per frame: 25 fps ≈ 4 s from the top to the ground
+order reverse                     // i = n - 1 first: sp[led - 1] (the LED above) is still the last frame
+param pause   = 800 [0..10000]    // ms between a burst and the next rocket (plus up to the same again at random)
+param height  = 95  [10..100]     // where the rockets burst, % of the strand from the ground (100 = the pole top)
+param spread  = 15  [0..90]       // how much lower than height a rocket may burst, at random, %
+param climb   = 96  [16..512]     // the slowest climb of the rocket near the top, 1/256 LED per frame
+param density = 70  [0..255]      // chance of a new spark per strand and frame while it bursts, of 256
+param burst   = 8   [1..60]       // frames the burst throws sparks
+param fall    = 230 [0..255]      // how often a strand moves its sparks down a frame, of 256 (less = slower rain)
+param fade    = 248 [0..255]      // what is left of a spark per frame, of 256 (more = the rain reaches further down)
+param trail   = 150 [0..255]      // what is left of the rocket trail per frame, of 256 (less = shorter trail)
+param colors  = 48  [1..255]      // how far the shades of the strands spread around the burst colour (hue)
+state sp : u8[leds]               // the brightness of the spark at every LED
+
+frame {
+    // ph: 0 = waiting for the next rocket, 1 = the rocket goes up, 2 = it bursts
+    go = ph == 0 && t >= next
+    rc = go ? randrange(0, nc) : rc                  // the strand of the rocket
+    hb = max(1, height - randrange(0, spread + 1))   // the burst height of this rocket, % from the ground
+    top = go ? clamp((n - 1) - (n - 1) * hb / 100, 0, n - 2) : top   // as i (0 = the pole top)
+    rp = go ? (n - 1) * 256 : rp                     // the rocket, i * 256
+    hue = go ? random8() : hue
+    shot = go ? shot + 1 : shot                      // a new shade per strand for every rocket
+    ph = go ? 1 : ph
+
+    // up: fast from the ground, slower near the top
+    up = ph == 1
+    rp = up ? rp - ((rp - top * 256) >> 4) - climb : rp
+    pop = up && rp <= top * 256
+    ph = pop ? 2 : ph
+    bf = pop ? 0 : bf + 1                            // frames since the burst
+
+    // where new sparks start: the rocket head on its strand, or the burst height on every strand (the first
+    // 2 frames of the burst a flash on all of them); the two never happen at the same time
+    bst = ph == 2 && bf < burst
+    row = up ? rp >> 8 : (bst ? top : -1000)
+    dens = up || bf < 2 ? 256 : density
+    done = ph == 2 && bf >= burst
+    next = done ? t + pause + randrange(0, pause) : next
+    ph = done ? 0 : ph
+    base = hue - colors / 2
+    fall16 = fall * 256                              // compared with hash(), 0..65535
+    tc = up ? rc : -1                                // the rocket strand: the trail fade, the head
+}
+pixel {
+    hc = hash(c, shot)                               // random per strand and rocket
+    above = i > 0 ? sp[led - 1] : 0
+    v = hash(c, f) < fall16 ? above : sp[led]        // this strand moves its sparks down this frame, or not
+    tr = c == tc
+    v = scale8(v, tr ? trail : fade)                 // the rocket trail fades fast, the rain slowly
+    v = (i == row) & (tr | bst) & (random8() < dens) ? 255 : v   // a new spark (or the head) at full (& |: 0/1, cheaper than && ||)
+    sp[led] = v
+    v = v & (random8() | 0x3F)                       // glitter
+    r, g, b = hsv(base + hc % colors, 255 - qsub8(v, 192), v)   // white hot when new, then its colour
+}

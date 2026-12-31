@@ -9,7 +9,7 @@ in the **FX** tab of the web UI. The tab compiles it to FXB bytecode (`.fxb`,
 
 The tab is an extension: `APIextensions/fx.zip`. Install it with the Extensions tab ([EXTENSIONS.md](EXTENSIONS.md)).
 
-- **Files:** the effects in `/fx/*.fxs` on the device. The examples (rainbow, sparkle, fire, spiral, twinkle, and
+- **Files:** the effects in `/fx/*.fxs` on the device. The examples (rainbow, sparkle, fire, spiral, twinkle, fireworks, and
   colortest / rgbtest for the LED order) come with the extension. New starts from a template. Save writes both
   `/fx/<name>.fxs` and `/fx/<name>.fxb`.
 - **LED type:** below the device, the bit timing of all strands (WS2812, or APA106 / PT9823 for the 5/8 mm LEDs,
@@ -137,6 +137,7 @@ The cost is the number of steps in `pixel` × the number of LEDs. On the RP2040 
 | spiral | 15 | ≈ 8 ms |
 | sparkle | 15 | ≈ 7 ms (measured) |
 | fire | 36 | ≈ 20 ms: needs ≤ 30 fps (`fps 30` in the file) |
+| fireworks | 30 | ≈ 17 ms: `fps 25` in the file |
 
 The limit is half the frame period: 10 ms at 50 fps, 16 ms at 30 fps. Ways to make an effect cheaper: work in frame
 instead of pixel, use `hsv` / `sin8` (one step) instead of own formulas, use a `u8` state array instead of

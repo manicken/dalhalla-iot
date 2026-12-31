@@ -8,7 +8,7 @@
  */
 (() => {
 	const DIR = '/fx';
-	const EXAMPLES = ['rainbow', 'sparkle', 'fire', 'spiral', 'twinkle', 'colortest', 'rgbtest'];
+	const EXAMPLES = ['rainbow', 'sparkle', 'fire', 'spiral', 'twinkle', 'fireworks', 'colortest', 'rgbtest'];
 	const FPS = 50;   // the preview when neither the effect (fps) nor a device gives one
 	const TEMPLATE = (name) => `// ${name}: a new effect (the language: docs/FX_EFFECTS.md)
 fx ${name}

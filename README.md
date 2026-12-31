@@ -56,6 +56,8 @@ script is loaded, and then read or written through a pointer, without parsing te
 | ESP32-WROVER-IE | 8 MB + PSRAM | `esp32wroverIE_F8R8` |
 | Seeed XIAO ESP32-C3 | 4 MB | `seeed_xiao_esp32c3` |
 | Waveshare ESP32-C3-Zero | 4 MB | `waveshare_esp32c3_zero` |
+| ESP32-C3-WROOM-02U module (own board) | 4 MB | `esp32c3_wroom_02u` |
+
 | Waveshare ESP32-C6-Zero | 4 MB or 8 MB | `waveshare_esp32c6_zero_4mb` / `_8mb` |
 
 ESP32-C6-Zero boards are sold with either 4 MB or 8 MB flash. Read the marking on the chip: `FH4` = 4 MB,

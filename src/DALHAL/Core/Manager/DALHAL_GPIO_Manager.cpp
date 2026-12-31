@@ -166,8 +166,26 @@ namespace DALHAL {
             {10, (PinFunc::OUT | PinFunc::IN | DALHAL_GPIO_MATRIX | PinFunc::DED_SPI), "FSPICS0"},
             {20, (PinFunc::OUT | PinFunc::IN | PinFunc::SpecialAtBoot | PinFunc::UARTFLASH | DALHAL_GPIO_MATRIX | PinFunc::DED_UART), "U0RXD"}, // flash standard UART RxD
             {21, (PinFunc::OUT | PinFunc::IN | PinFunc::SpecialAtBoot | PinFunc::UARTFLASH | DALHAL_GPIO_MATRIX | PinFunc::DED_UART), "U0TXD"}, // flash standard UART TxD
+    #elif defined(esp32c3_wroom_02u)
+            // the bare module (WROOM-02 / 02U, 4 MB flash): all its GPIOs are on pads, GPIO11-17 are the flash
+            {0, (PinFunc::OUT | PinFunc::IN | PinFunc::AIN | DALHAL_GPIO_MATRIX)},
+            {1, (PinFunc::OUT | PinFunc::IN | PinFunc::AIN | DALHAL_GPIO_MATRIX)},
+            {2, (PinFunc::OUT | PinFunc::IN | PinFunc::LOW2BOOT | PinFunc::SpecialAtBoot | PinFunc::AIN | DALHAL_GPIO_MATRIX | PinFunc::DED_SPI), "FSPIQ"}, // strapping pin (must be high at boot)
+            {3, (PinFunc::OUT | PinFunc::IN | PinFunc::AIN | DALHAL_GPIO_MATRIX)},
+            {4, (PinFunc::OUT | PinFunc::IN | PinFunc::AIN | PinFunc::JTAG | DALHAL_GPIO_MATRIX | PinFunc::DED_SPI), "FSPIHD"},
+            {5, (PinFunc::OUT | PinFunc::IN | PinFunc::AIN | PinFunc::JTAG | DALHAL_GPIO_MATRIX | PinFunc::DED_SPI), "FSPIWP"},
+            {6, (PinFunc::OUT | PinFunc::IN | PinFunc::JTAG | DALHAL_GPIO_MATRIX | PinFunc::DED_SPI), "FSPICLK"},
+            {7, (PinFunc::OUT | PinFunc::IN | PinFunc::JTAG | DALHAL_GPIO_MATRIX | PinFunc::DED_SPI), "FSPID"},
+            {8, (PinFunc::OUT | PinFunc::IN | PinFunc::SpecialAtBoot | DALHAL_GPIO_MATRIX)}, // strapping pin (must be high for the serial download)
+            {9, (PinFunc::OUT | PinFunc::IN | PinFunc::HIGH2BOOT | PinFunc::SpecialAtBoot | DALHAL_GPIO_MATRIX)}, // strapping pin (BOOT)
+            {10, (PinFunc::OUT | PinFunc::IN | DALHAL_GPIO_MATRIX | PinFunc::DED_SPI), "FSPICS0"},
+            {18, (PinFunc::Reserved | PinFunc::SpecialAtBoot)}, // USB_D- (USB Serial/JTAG)
+            {19, (PinFunc::Reserved | PinFunc::SpecialAtBoot)}, // USB_D+ (USB Serial/JTAG)
+            {20, (PinFunc::OUT | PinFunc::IN | PinFunc::SpecialAtBoot | PinFunc::UARTFLASH | DALHAL_GPIO_MATRIX | PinFunc::DED_UART), "U0RXD"}, // flash standard UART RxD
+            {21, (PinFunc::OUT | PinFunc::IN | PinFunc::SpecialAtBoot | PinFunc::UARTFLASH | DALHAL_GPIO_MATRIX | PinFunc::DED_UART), "U0TXD"}, // flash standard UART TxD
     #elif defined(waveshare_esp32c6_zero)
             {0, (PinFunc::OUT | PinFunc::IN | PinFunc::AIN | DALHAL_GPIO_MATRIX)},
+
             {1, (PinFunc::OUT | PinFunc::IN | PinFunc::AIN | DALHAL_GPIO_MATRIX)},
             {2, (PinFunc::OUT | PinFunc::IN | PinFunc::LOW2BOOT | PinFunc::SpecialAtBoot | PinFunc::AIN | DALHAL_GPIO_MATRIX | PinFunc::DED_SPI), "FSPIQ"}, // strapping pin
             {3, (PinFunc::OUT | PinFunc::IN | PinFunc::AIN | DALHAL_GPIO_MATRIX)},

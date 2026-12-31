@@ -44,6 +44,26 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 
 ### Tillagt
 
+- Nytt kort: modulen ESP32-C3-WROOM-02U (4 MB flash, U.FL-antenn; WROOM-02 med kretskortsantenn är likadan) på
+  ett eget kort, kortdefine `esp32c3_wroom_02u`.
+  - Env:erna `esp32c3_wroom_02u` i `targets/esp-idf` och `targets/recovery`, och `idf_` / `recovery_` / `full_` i
+    roten.
+  - GPIO-lista med alla modulens pads: GPIO 0-10, UART0-pinnarna 20/21, och USB 18/19 reserverade för USB
+    Serial/JTAG.
+  - Modulen har ingen LED, så heartbeat är av tills `Heartbeat`-posten i `/sys/cfg.json` sätter en pin.
+  - Pinout i GUI:t med modulens pad-ordning och strapping-pinnarna noterade.
+  - Inte byggt än.
+- FX-exemplet `fireworks` (`APIFrontendFiles/ext/fx/examples/fireworks.fxs`, i `APIextensions/fx.zip`). En raket
+  går upp längs en slumpad sträng från marken och smäller nära stångtoppen. Gnistorna regnar sedan ned över alla
+  strängar, varje sträng med sin egen nyans av smällens färg, och glittrar när de faller.
+  - Raketspåret har en egen snabb uttoning (`trail`), skild från regnets (`fade`). Huvudet visas alltid med full
+    styrka.
+  - Smällhöjden är en parameter: `height` i % av strängen från marken (standard 95), och `spread` för hur mycket
+    lägre en raket får smälla på måfå (standard 15).
+  - Parametrarna styr pausen mellan raketerna, stigningen, gnisttätheten, smällens längd, fallhastigheten,
+    uttoningen, spårets uttoning och färgspridningen.
+  - 30 steg per LED, ungefär 17 ms på 1600 LED:ar, så filen sätter `fps 25`.
+  - fxtest: JS-VM:en och C-VM:en är bitidentiska över 400 frames. Inte kört i granen än.
 - PlatformIO-miljön `pico` i root-`platformio.ini`, en proxy för CMake-targetet `targets/pico`
   (`tools/pio_cmake_pico.py`).
   - Build kör CMake-configure och sedan ninja. Upload kör `picotool load -f -x` över USB och behöver ingen port.

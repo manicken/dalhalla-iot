@@ -15,6 +15,8 @@ pio run -d targets/esp-idf -e waveshare_esp32c6_zero_4mb  # ESP32-C6-Zero, chip 
 pio run -d targets/esp-idf -e waveshare_esp32c6_zero_8mb  # ESP32-C6-Zero, chip marking FH8... (8 MB)
 pio run -d targets/esp-idf -e seeed_xiao_esp32c3       # ESP32-C3
 pio run -d targets/esp-idf -e waveshare_esp32c3_zero   # ESP32-C3 (upload over OTA, 192.168.50.26)
+pio run -d targets/esp-idf -e esp32c3_wroom_02u        # ESP32-C3-WROOM-02U module, 4 MB (own board)
+
 ```
 
 The builds use `-Os` (`sdkconfig.defaults`). `sdkconfig.<env>` is generated from `sdkconfig.defaults` the first time

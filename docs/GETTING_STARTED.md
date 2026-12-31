@@ -7,7 +7,9 @@ From a new board to a running device with a sensor and a script.
 You need [PlatformIO](https://platformio.org/) (VS Code extension or CLI) and the board on a USB cable.
 
 1. Pick the env for your board in the root `platformio.ini`: `full_esp32dev`, `full_esp32wroverIE_F8R8`,
-   `full_seeed_xiao_esp32c3`, `full_waveshare_esp32c3_zero`, `full_waveshare_esp32c6_zero_4mb` or `_8mb`.
+   `full_seeed_xiao_esp32c3`, `full_waveshare_esp32c3_zero`, `full_esp32c3_wroom_02u`, `full_waveshare_esp32c6_zero_4mb`
+   or `_8mb`.
+
    For the ESP32-C6-Zero read the chip marking: `FH4` = 4 MB, `FH8` = 8 MB.
 2. Run *Upload* for that env (`pio run -e full_<board> -t upload`). It builds the recovery updater and DALHAL and
    writes the bootloader, the partition table and both apps. Wi-Fi settings already on the board are kept.

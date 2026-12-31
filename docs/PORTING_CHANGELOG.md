@@ -44,6 +44,26 @@ This file lists what has been done, one chapter per day, newest first.
 
 ### Added
 
+- New board: the ESP32-C3-WROOM-02U module (4 MB flash, U.FL antenna; the WROOM-02 with the PCB antenna is the
+  same) on an own board, board define `esp32c3_wroom_02u`.
+  - Envs `esp32c3_wroom_02u` in `targets/esp-idf` and `targets/recovery`, and `idf_` / `recovery_` / `full_` in the
+    root.
+  - GPIO list with all pads of the module: GPIO 0-10, the UART0 pins 20/21, and USB 18/19 kept for the USB
+    Serial/JTAG.
+  - The module has no LED, so the heartbeat is off until the `Heartbeat` item of `/sys/cfg.json` sets a pin.
+  - Pinout in the GUI with the pad order of the module and the strapping pins noted.
+  - Not built yet.
+- FX example `fireworks` (`APIFrontendFiles/ext/fx/examples/fireworks.fxs`, in `APIextensions/fx.zip`). A
+  rocket goes up a random strand from the ground and bursts near the pole top. The sparks then rain down over all
+  strands, each strand with its own shade of the burst colour, and glitter as they fall.
+  - The rocket trail has its own fast fade (`trail`), separate from the fade of the rain (`fade`). The head always
+    shows at full brightness.
+  - The burst height is a param: `height` in % of the strand from the ground (default 95), and `spread` for how
+    much lower a rocket may burst at random (default 15).
+  - The params set the pause between rockets, the climb, the spark density, the burst length, the fall speed, the
+    fade, the trail fade and the colour spread.
+  - 30 steps per LED, about 17 ms on 1600 LEDs, so the file sets `fps 25`.
+  - fxtest: the JS VM and the C VM are bit exact over 400 frames. Not run on the tree yet.
 - PlatformIO env `pico` in the root `platformio.ini`, a proxy for the CMake target `targets/pico`
   (`tools/pio_cmake_pico.py`).
   - Build runs CMake configure and then ninja. Upload runs `picotool load -f -x` over USB and needs no port.

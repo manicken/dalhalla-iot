@@ -55,7 +55,14 @@ namespace HeartbeatLed
     #define HEARTBEATLED_INACTIVESTATE HIGH
     #define HEARTBEATLED_DEFAULT_ON_INTERVAL 100
     #define HEARTBEATLED_DEFAULT_OFF_INTERVAL 4000
+#elif defined(esp32c3_wroom_02u)
+    #define HEARTBEATLED_PIN -1 // the bare module has no LED: set one with the "Heartbeat" item of /sys/cfg.json
+    #define HEARTBEATLED_ACTIVESTATE HIGH
+    #define HEARTBEATLED_INACTIVESTATE LOW
+    #define HEARTBEATLED_DEFAULT_ON_INTERVAL 100
+    #define HEARTBEATLED_DEFAULT_OFF_INTERVAL 4000
 #elif defined(waveshare_esp32c3_zero)
+
     #define HEARTBEATLED_PIN 2
     #define HEARTBEATLED_ACTIVESTATE LOW
     #define HEARTBEATLED_INACTIVESTATE HIGH
