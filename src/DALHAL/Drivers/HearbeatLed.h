@@ -67,7 +67,14 @@ namespace HeartbeatLed
     #define HEARTBEATLED_INACTIVESTATE LOW
     #define HEARTBEATLED_DEFAULT_ON_INTERVAL 100
     #define HEARTBEATLED_DEFAULT_OFF_INTERVAL 4000
+#elif defined(DALHAL_PICO_SDK)
+    #define HEARTBEATLED_PIN 25 // the board LED of the Raspberry Pi Pico (not Pico W: its LED is on the WiFi chip)
+    #define HEARTBEATLED_ACTIVESTATE HIGH
+    #define HEARTBEATLED_INACTIVESTATE LOW
+    #define HEARTBEATLED_DEFAULT_ON_INTERVAL 100
+    #define HEARTBEATLED_DEFAULT_OFF_INTERVAL 4000
 #elif defined(waveshare_esp32c6_zero)
+
     #define HEARTBEATLED_PIN 2
     #define HEARTBEATLED_ACTIVESTATE LOW
     #define HEARTBEATLED_INACTIVESTATE HIGH

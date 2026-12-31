@@ -84,7 +84,12 @@ namespace DALHAL {
         {"SD_SPI", &Sys_SD_SPI::RegistryDefine, 1, "SD"},
         {"W5500", &Sys_W5500::RegistryDefine, 1}, // instead of the built-in Ethernet (Network::EthNativeLink)
 #endif // DALHAL_PLATFORM_TEENSY4
-        Registry::TerminatorItem, // never empty (Arduino ESP32-C3 has none of the above), not counted
+#if defined(DALHAL_BACKEND_PICOSDK)
+        {"SPI", &Sys_SPI::RegistryDefine, 2}, // spi0, spi1
+        {"W5500", &Sys_W5500::RegistryDefine, 1}, // the Ethernet of the Pico (MACRAW + lwIP)
+#endif
+        Registry::TerminatorItem,
+ // never empty (Arduino ESP32-C3 has none of the above), not counted
     };
 
     constexpr Registry::DeviceRegistry SystemRegistry = {systemItems, sizeof(systemItems) / sizeof(systemItems[0]) - 1, "SYSTEM", "SYSTEM"};

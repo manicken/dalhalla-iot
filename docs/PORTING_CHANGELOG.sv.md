@@ -36,6 +36,62 @@ Den här filen listar vad som gjorts, ett kapitel per dag, senaste först.
 | ESP32 på ren ESP-IDF | `pio run -d targets/esp-idf` |
 | ESP32-C6 på ren ESP-IDF | `pio run -d targets/esp-idf -e waveshare_esp32c6_zero_4mb` (eller `_8mb`) |
 | ESP32-C3 på ren ESP-IDF | `pio run -d targets/esp-idf -e seeed_xiao_esp32c3` / `-e waveshare_esp32c3_zero` |
+| Raspberry Pi Pico (RP2040) på ren pico-sdk | CMake + Ninja i `targets/pico`, se `targets/pico/README.md` |
+
+---
+
+## 2026-12-31
+
+### Tillagt
+
+- PlatformIO-miljön `pico` i root-`platformio.ini`, en proxy för CMake-targetet `targets/pico`
+  (`tools/pio_cmake_pico.py`).
+  - Build kör CMake-configure och sedan ninja. Upload kör `picotool load -f -x` över USB och behöver ingen port.
+    Size, Clean och Full Clean fungerar också.
+  - IntelliSense: PlatformIOs `idedata` görs från `build/compile_commands.json`, så Pico-koden är levande när
+    miljön `pico` är vald.
+  - Verktygen kommer från Raspberry Pi Pico-extensionen för VS Code (`~/.pico-sdk`). Andra versioner kan sättas med
+    `custom_pico_cmake`, `custom_pico_ninja` och `custom_pico_picotool`.
+
+---
+
+## 2026-12-30
+
+### Tillagt
+
+- Nytt target: Raspberry Pi Pico 1 (RP2040) på ren pico-sdk 2.2.0 med CMake, i `targets/pico` (`README.md`
+  där). Steg 1 och 2 av Pico-porten är klara. Allt bygger och länkar utan varningar (appen ~770 KB av 1 MB,
+  statiskt RAM ~70 KB av 264 KB). Inget är testat på hårdvara än.
+  - Ny backend `DALHAL_BACKEND_PICOSDK` (`DALHAL_PICO_SDK=1`, plattform `DALHAL_PLATFORM_RP2040`). Nya
+    förmågor i `Platform.h`: `DALHAL_HAS_ASYNC_WEBSERVER` (Arduino eller pico-sdk), `DALHAL_HAS_WS2812FX` och
+    `DALHAL_HAS_ADAFRUIT_SSD1306` (inte pico-sdk). Webbservern, `FS_Http`, `App_Arduino.cpp` och WebSocket-API:t
+    använder nu `DALHAL_HAS_ASYNC_WEBSERVER` i stället för `DALHAL_BACKEND_ARDUINO`.
+  - `ports/pico-sdk/Arduino`: tid, GPIO, ADC (26-29), `random`, och `Serial` på rå USB-stdio (inga
+    CRLF-ändringar, så det inramade serie-API:t / Web Serial fungerar). `delay()`/`yield()` pollar nätverket och
+    matar watchdogen.
+  - `ports/pico-sdk/LittleFS`: littlefs v2.11 (kopierat till `ports/pico-sdk/littlefs`, samma version och
+    diskformat som ESP-IDF), direkt på flashen. 768 KB överst av 2 MB, så en firmwareuppdatering behåller filerna.
+    `fs/format` och rå image-backup fungerar (`PicoFS::RawSize/RawRead`, XIP).
+  - `ports/pico-sdk/PicoNet`: W5500 i MACRAW-läge (socket 0, alla 32 KB buffert) under lwIP 2.2.1 (NO_SYS,
+    raw API, pollat). Det ger DHCP med statisk reserv, DNS, mDNS, SNTP samt `PicoTcpClient`/`PicoTcpServer`
+    (= `TcpClient`, som används av MQTT, HTTP-klienten och webbservern).
+  - `ports/teensy/ESPAsyncWebServer` beror inte längre på QNEthernet: nätverkstyperna är `WebNetClient`/
+    `WebNetServer`/`WebNetFS` per plattform, så Teensy och Pico delar den.
+  - Drivrutiner i `src/DALHAL/Drivers/*/..._PicoSDK.cpp`: UART (uart0/1, RX-ringbuffert från avbrottet, RX
+    invert), I2C (i2c0/1, `Wire()` är nullptr), 1-Wire och DHT (ESP-IDF-timingen), SPI-buss (spi0/1),
+    W5500-länk. PWM i `Platform/Pwm.cpp`. Pinnarna kontrolleras mot RP2040:s fasta pinfunktioner.
+  - GPIO-managern har RP2040:s pintabell: 0-22 och 26-28 I/O, 24 VBUS sense, 25 LED, 29 VSYS/3 ADC.
+  - `system/info` på Pico: `mac` (gjord av flashens unika id, används för att bekräfta format), app-området,
+    `cpu_mhz`, `littlefs`. Heartbeat-LED:n sitter på GPIO 25.
+  - Watchdog: hårdvarans max (~8,3 s). En HardFault eller abort märks i watchdog scratch 0, så
+    återstartsorsaken visar den som en krasch.
+- `String` (`ports/common/WString`): `startsWith`, `endsWith`, `charAt`.
+
+### Inte än på Pico
+
+- OTA och recovery-updatern (`POST /update` svarar 501), core1-task-API:t med FX-motorn, WS2812, SSD1306,
+  REST-klientenheterna, och enheterna som bara finns på ESP-IDF (UART-brygga, REGO600-panel, SPI-master,
+  FX_RP2040).
 
 ---
 

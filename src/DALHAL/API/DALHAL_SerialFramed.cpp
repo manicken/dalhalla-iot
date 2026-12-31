@@ -45,7 +45,8 @@ namespace SerialFramed {
     static int PortRead(uint8_t* buf, size_t max) { return Serial.binaryRead(buf, max); }
     static void PortWrite(const uint8_t* data, size_t len) { Serial.binaryWrite(data, len); }
 #else
-    static bool PortBegin(uint32_t baud) { (void)baud; return true; } // USB (Teensy): the speed does not matter
+    static bool PortBegin(uint32_t baud) { (void)baud; return true; } // USB (Teensy, Pico: raw stdio): the speed does not matter
+
     static void PortEnd() {}
     static int PortRead(uint8_t* buf, size_t max) {
         size_t n = 0;

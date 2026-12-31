@@ -53,7 +53,8 @@
 #define DALHAL_FS_HTTP 1
 #endif
 
-#if defined(DALHAL_BACKEND_ARDUINO)
+#if defined(DALHAL_HAS_ASYNC_WEBSERVER)
+
 
 #include <ESPAsyncWebServer.h>
 

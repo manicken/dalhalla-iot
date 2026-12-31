@@ -39,13 +39,20 @@
 #include <CrashReport.h>
 #include "tb_wdog.h" // targets/teensy-recovery/shared (include dir set by tools/pio_teensy.py)
 extern "C" { extern unsigned long _heap_end; extern char* __brkval; }
+#elif defined(DALHAL_PLATFORM_RP2040) && defined(DALHAL_BACKEND_PICOSDK)
+#include <Arduino.h>
+#include <malloc.h>
+#include <hardware/watchdog.h>
+#include <hardware/structs/vreg_and_chip_reset.h>
+#include <pico/stdlib.h>
+extern "C" { extern char __StackLimit; extern char __bss_end__; }
 #elif defined(DALHAL_PLATFORM_PC)
 #include <cstdlib>
 #endif
 
 namespace Platform {
 
-#if !defined(DALHAL_PLATFORM_TEENSY4)
+#if !defined(DALHAL_PLATFORM_TEENSY4) && !defined(DALHAL_BACKEND_PICOSDK)
     void WatchdogStart(uint32_t) {}
     void WatchdogFeed() {}
 #endif
@@ -55,6 +62,8 @@ namespace Platform {
         return "arduino";
 #elif defined(DALHAL_BACKEND_ESPIDF)
         return "esp-idf";
+#elif defined(DALHAL_BACKEND_PICOSDK)
+        return "pico-sdk";
 #else
         return "pc";
 #endif
@@ -287,6 +296,110 @@ namespace Platform {
 
     uint32_t FlashSizeHeader() {
         return FlashSize();
+    }
+
+#elif defined(DALHAL_PLATFORM_RP2040) && defined(DALHAL_BACKEND_PICOSDK)
+
+    // the watchdog scratch registers survive a watchdog reboot (not a power on): scratch[4..7] are used by the
+    // bootrom for watchdog_reboot(), scratch[0] is ours, a marker for a deliberate abort (= a crash)
+    static constexpr uint32_t ABORT_MARK = 0x0BAD00F1u;
+    static bool watchdogOn = false;
+
+    /** a hard fault (the SDK's own handler stops in a breakpoint): marked as a crash, rebooted at once, so the
+        next boot goes to failsafe mode (ResetWasCrash) */
+    extern "C" void isr_hardfault(void) {
+        watchdog_hw->scratch[0] = ABORT_MARK;
+        watchdog_reboot(0, 0, 1);
+        while (true) {}
+    }
+
+    void Restart() {
+        Serial.flush();
+        watchdog_hw->scratch[0] = 0;
+        watchdog_reboot(0, 0, 1); // a clean reboot (watchdog_enable_caused_reboot() tells it from a timeout)
+        while (true) {}
+    }
+
+    void WatchdogStart(uint32_t seconds) {
+        if (seconds == 0) return;
+        uint32_t ms = seconds * 1000u;
+        if (ms > 8300u) ms = 8300u; // the RP2040 counter takes at most ~8.3 s
+        watchdog_enable(ms, true);  // paused while a debugger halts the core
+        watchdogOn = true;
+    }
+
+    void WatchdogFeed() {
+        if (watchdogOn) watchdog_update();
+    }
+
+    /** delay() of ports/pico-sdk/Arduino feeds it (a long wait) */
+    extern "C" void dalhal_watchdog_feed(void) { WatchdogFeed(); }
+
+
+    void Abort(const char* reason) {
+        Serial.println(reason);
+        Serial.flush();
+        watchdog_hw->scratch[0] = ABORT_MARK;
+        watchdog_reboot(0, 0, 1);
+        while (true) {}
+    }
+
+    const char* ChipName() {
+        return "RP2040";
+    }
+
+    uint32_t FreeHeap() {
+        // the heap is the RAM from the end of .bss to the stacks (newlib sbrk): its free blocks + the untouched rest
+        const struct mallinfo mi = mallinfo();
+        const uint32_t total = (uint32_t)(&__StackLimit - &__bss_end__);
+        return total > (uint32_t)mi.uordblks ? total - (uint32_t)mi.uordblks : 0;
+    }
+
+    uint32_t LargestFreeBlock() {
+        const struct mallinfo mi = mallinfo();
+        const uint32_t total = (uint32_t)(&__StackLimit - &__bss_end__);
+        const uint32_t untouched = total > (uint32_t)mi.arena ? total - (uint32_t)mi.arena : 0;
+        return untouched; // at least this much in one piece (above the heap top)
+    }
+
+    /** the reset cause, read once: a watchdog reboot (clean restart, abort or timeout), else power on / RUN pin */
+    static int8_t resetKind = -1; // 0 power on, 1 restart, 2 abort, 3 watchdog timeout, 4 RUN pin / debugger
+    static int8_t ResetKind() {
+        if (resetKind < 0) {
+            if (watchdog_caused_reboot()) {
+                if (watchdog_hw->scratch[0] == ABORT_MARK) resetKind = 2;
+                else if (watchdog_enable_caused_reboot()) resetKind = 3;
+                else resetKind = 1;
+            } else {
+                const uint32_t chip = vreg_and_chip_reset_hw->chip_reset;
+                resetKind = (chip & (VREG_AND_CHIP_RESET_CHIP_RESET_HAD_RUN_BITS | VREG_AND_CHIP_RESET_CHIP_RESET_HAD_PSM_RESTART_BITS)) ? 4 : 0;
+            }
+            watchdog_hw->scratch[0] = 0; // consumed: a /reset out of failsafe mode is not a new crash
+        }
+        return resetKind;
+    }
+
+    bool ResetWasCrash(bool includeWatchdogs) {
+        const int8_t k = ResetKind();
+        return k == 2 || (includeWatchdogs && k == 3);
+    }
+
+    const char* ResetReasonStr() {
+        switch (ResetKind()) {
+            case 1: return "software";
+            case 2: return "panic";
+            case 3: return "watchdog";
+            case 4: return "run pin";
+            default: return "power on";
+        }
+    }
+
+    uint32_t FlashSize() {
+        return PICO_FLASH_SIZE_BYTES;
+    }
+
+    uint32_t FlashSizeHeader() {
+        return PICO_FLASH_SIZE_BYTES;
     }
 
 #elif defined(DALHAL_PLATFORM_PC)

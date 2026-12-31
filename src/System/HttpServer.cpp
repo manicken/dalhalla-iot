@@ -23,7 +23,8 @@
 
 #include "HttpServer.h"
 
-#if defined(DALHAL_BACKEND_ARDUINO)
+#if defined(DALHAL_HAS_ASYNC_WEBSERVER)
+
 
 namespace HttpServer {
     AsyncWebServer& Get() {

@@ -1,4 +1,4 @@
-#if defined(ESP32) || defined(__IMXRT1062__)
+#if defined(ESP32) || defined(__IMXRT1062__) || defined(DALHAL_PICO_SDK)
 #include "mimetable.h"
 
 //#include "pgmspace.h"

@@ -47,7 +47,15 @@ public:
     String(unsigned long long v) : std::string(std::to_string(v)) {}
     String(float v) : std::string(std::to_string(v)) {}
     String(double v) : std::string(std::to_string(v)) {}
+
+    // the Arduino String methods the polled web server and the WebSocket API use (Pico, pico-sdk backend)
+    bool startsWith(const std::string& prefix) const { return compare(0, prefix.size(), prefix) == 0; }
+    bool endsWith(const std::string& suffix) const {
+        return size() >= suffix.size() && compare(size() - suffix.size(), suffix.size(), suffix) == 0;
+    }
+    char charAt(size_t index) const { return index < size() ? (*this)[index] : '\0'; }
 };
+
 
 // flash is memory mapped (or there is no flash, PC), so flash strings are plain const char*
 #define F(x) x

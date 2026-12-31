@@ -108,8 +108,22 @@ uint64_t getDeviceUID() {
     return id;
 }
 
+#elif defined(DALHAL_PICO_SDK) // Pico: the MAC made from the unique id of the flash chip (ports/pico-sdk/PicoNet)
+#include <PicoMac.h>
+
+uint64_t getDeviceUID() {
+    uint8_t mac[6];
+    PicoMac::Get(mac);
+    uint64_t id = 0;
+    for (int i = 0; i < 6; ++i) {
+        id = (id << 8) | mac[i];
+    }
+    return id;
+}
+
 #else // Desktop fallback
 #include <cstring>
+
 
 #if defined(_WIN32)
 #include <windows.h>

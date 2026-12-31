@@ -23,7 +23,8 @@
 
 #include "FS_Http.h"
 
-#if defined(DALHAL_BACKEND_ARDUINO) && DALHAL_FS_HTTP
+#if defined(DALHAL_HAS_ASYNC_WEBSERVER) && DALHAL_FS_HTTP
+
 
 #include <string>
 #include <Support/FS_Json.h>

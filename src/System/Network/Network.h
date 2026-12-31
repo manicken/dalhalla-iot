@@ -40,6 +40,8 @@
 #include <WiFiClient.h>
 #elif defined(DALHAL_PLATFORM_TEENSY4)
 #include <QNEthernet.h>
+#elif defined(DALHAL_BACKEND_PICOSDK)
+#include <PicoTcp.h> // ports/pico-sdk/PicoNet
 #endif
 
 namespace Network {
@@ -50,6 +52,9 @@ namespace Network {
 #elif defined(DALHAL_PLATFORM_TEENSY4)
     /** QNEthernet: lwIP on the built-in MAC of the Teensy 4.1 (Links/EthNativeLink.h) */
     using TcpClient = qindesign::network::EthernetClient;
+#elif defined(DALHAL_BACKEND_PICOSDK)
+    /** lwIP raw TCP on the W5500 of the Pico (ports/pico-sdk/PicoNet) */
+    using TcpClient = PicoTcpClient;
 #else
 #error "Network::TcpClient is not defined for this platform"
 #endif
@@ -80,8 +85,9 @@ namespace Network {
     void SetFsHttp(bool enabled);
     bool FsHttpEnabled();
 
-#if defined(ESP32) || defined(ESP8266) || defined(DALHAL_PLATFORM_TEENSY4)
+#if defined(ESP32) || defined(ESP8266) || defined(DALHAL_PLATFORM_TEENSY4) || defined(DALHAL_BACKEND_PICOSDK)
     enum class Event {
+
         /** network went from down to up, network services should be (re)started */
         Up,
         Down

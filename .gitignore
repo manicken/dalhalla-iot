@@ -7,6 +7,7 @@
 .vscode/ipch
 src/secrets
 targets/pc/build
+targets/pico/build
 secrets
 src/DALHAL/API/WebSocket/FrontendFiles/Generated
 src/BUILD_INFO_Generated.h

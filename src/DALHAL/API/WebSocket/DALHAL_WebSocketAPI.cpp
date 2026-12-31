@@ -22,7 +22,8 @@
 */
 #include <System/Platform/Platform.h>
 // ESPAsyncWebServer, Arduino backend only (the other backends: DALHAL_WebSocketAPI_Backend.h)
-#if defined(DALHAL_BACKEND_ARDUINO)
+#if defined(DALHAL_HAS_ASYNC_WEBSERVER)
+
 
 
 

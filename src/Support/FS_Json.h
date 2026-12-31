@@ -35,10 +35,10 @@
 #include <string>
 #include <System/Platform/Platform.h>
 
-#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266) || defined(DALHAL_PLATFORM_TEENSY4)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266) || defined(DALHAL_PLATFORM_TEENSY4) || defined(DALHAL_BACKEND_PICOSDK)
 
-#if defined(DALHAL_PLATFORM_TEENSY4)
-#include <LittleFS.h> // ports/teensy/LittleFS
+#if defined(DALHAL_PLATFORM_TEENSY4) || defined(DALHAL_BACKEND_PICOSDK)
+#include <LittleFS.h> // ports/teensy/LittleFS, ports/pico-sdk/LittleFS
 #elif defined(DALHAL_BACKEND_ARDUINO)
 #include <FS.h>
 #else
@@ -49,6 +49,9 @@ namespace FS_Json {
 
 #if defined(DALHAL_PLATFORM_TEENSY4)
     using FsType = DalhalFS; // LittleFS and the SD card (ports/teensy/LittleFS)
+#elif defined(DALHAL_BACKEND_PICOSDK)
+    using FsType = PicoFS; // LittleFS (ports/pico-sdk/LittleFS), no SD card yet
+
 #elif defined(DALHAL_BACKEND_ARDUINO)
     using FsType = fs::FS;
 #else

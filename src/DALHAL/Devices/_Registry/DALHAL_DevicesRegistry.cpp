@@ -32,8 +32,9 @@
 
 // devices that are not ported to the ESP-IDF backend yet, remove a device from this group when its port exists
 // (now only the obsolete REST_VAR/REST_CMD, which are not registered anyway)
-#if !defined(DALHAL_BACKEND_ESPIDF)
+#if !defined(DALHAL_BACKEND_ESPIDF) && !defined(DALHAL_BACKEND_PICOSDK)
 #define DALHAL_REGISTRY_ARDUINO_ONLY_DEVICES
+
 #endif
 
 // all HAL devices to use here
@@ -63,7 +64,9 @@
 
 #include <DALHAL/Devices/Sensors/DHT/DALHAL_DHT.h> // Drivers/DHT, all backends
 
+#if defined(DALHAL_HAS_WS2812FX)
 #include <DALHAL/Devices/Lights/WS2812/DALHAL_WS2812.h> // WS2812FX, ESP-IDF: Drivers/WS2812 (RMT)
+#endif
 
 #include <DALHAL/Devices/RF433/DALHAL_TX433.h>
 
@@ -128,7 +131,10 @@ namespace DALHAL {
         {"DHT", &DHT::RegistryDefine},
 
         /** ---------------- Lights ---------------- */
+#if defined(DALHAL_HAS_WS2812FX)
         {"WS2812", &WS2812::RegistryDefine},
+#endif
+
 
         /** ---------------- Buses ---------------- */
         {"I2C", &I2C_Master::RegistryDefine},

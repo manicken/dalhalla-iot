@@ -42,6 +42,10 @@
 #include <QNEthernet.h>
 #include <string>
 #include <vector>
+#elif defined(DALHAL_BACKEND_PICOSDK)
+#include <PicoNet.h>
+#include <cstring>
+#include "lwip/apps/mdns.h"
 #endif
 
 // The services (when MdnsServicesEnabled):
@@ -121,11 +125,47 @@ namespace Mdns {
         running = true;
     }
 
+#elif defined(DALHAL_BACKEND_PICOSDK)
+
+    // lwIP's mDNS responder on the netif of PicoNet (it follows the link up/down itself); the TXT items are given
+    // through a function, "key=value" each
+    static void AddTxt(struct mdns_service* service, const char* key, const char* value) {
+        char item[64];
+        const int n = snprintf(item, sizeof(item), "%s=%s", key, value);
+        if (n > 0 && n < (int)sizeof(item)) mdns_resp_add_service_txtitem(service, item, (u8_t)n);
+    }
+    static void DalhalTxt(struct mdns_service* service, void*) {
+        AddTxt(service, "id", DeviceUID::Get());
+        AddTxt(service, "mcu", Platform::ChipName());
+        AddTxt(service, "ver", BUILD_VER_STR);
+        AddTxt(service, "env", BUILD_ENV);
+        AddTxt(service, "ws", DALHAL_MDNS_WS_PATH);
+    }
+    static void HttpTxt(struct mdns_service* service, void*) {
+        AddTxt(service, "path", "/");
+    }
+
+    void Start() {
+        if (running) return;
+        struct netif* nif = PicoNet::Netif();
+        if (nif == nullptr) return;
+        mdns_resp_init();
+        if (mdns_resp_add_netif(nif, Hostname()) != ERR_OK) { GlobalLogger.Error(F("mDNS - could not be started")); return; }
+        if (MdnsServicesEnabled()) {
+            if (mdns_resp_add_service(nif, Hostname(), "_dalhal", DNSSD_PROTO_TCP, 80, DalhalTxt, nullptr) < 0 ||
+                mdns_resp_add_service(nif, Hostname(), "_http", DNSSD_PROTO_TCP, 80, HttpTxt, nullptr) < 0) {
+                GlobalLogger.Error(F("mDNS - a service could not be added"));
+            }
+        }
+        running = true;
+    }
+
 #else
 
     void Start() {}
 
 #endif
+
 
 }
 }

@@ -23,7 +23,8 @@
 
 #include "App.h"
 #include <System/Platform/Platform.h>
-#if defined(DALHAL_BACKEND_ARDUINO) || defined(DALHAL_BACKEND_ESPIDF)
+#if defined(DALHAL_BACKEND_ARDUINO) || defined(DALHAL_BACKEND_ESPIDF) || defined(DALHAL_BACKEND_PICOSDK)
+
 
 #include <Arduino.h>
 #include <ArduinoOTA.h>

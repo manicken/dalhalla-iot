@@ -38,7 +38,10 @@
 #define LITTLEFS_BEGIN_FUNC_CALL LittleFS.begin(AUTOFORMAT_ON_FAIL, "/LittleFS", 10, "spiffs")
 #elif defined(__IMXRT1062__)
 #define LITTLEFS_BEGIN_FUNC_CALL LittleFS.begin() // ports/teensy/LittleFS (formats an empty area itself)
+#elif defined(DALHAL_PICO_SDK)
+#define LITTLEFS_BEGIN_FUNC_CALL LittleFS.begin(true) // ports/pico-sdk/LittleFS: an empty area is formatted
 #endif
+
 
 class AsyncWebServer;
 

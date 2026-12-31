@@ -28,7 +28,7 @@
 #include <Support/mimetable.h>
 #include <lwip/timeouts.h>  // sys_check_timeouts (QNEthernet's lwIP)
 
-using qindesign::network::EthernetClient;
+using EthernetClient = WebNetClient;
 
 // ---------------- helpers ----------------
 
@@ -221,7 +221,7 @@ void AsyncWebServerRequest::send(AsyncWebServerResponse* r) {
     delete r;
 }
 
-void AsyncWebServerRequest::send(DalhalFS& fs, const String& path, const String& contentType, bool download) {
+void AsyncWebServerRequest::send(WebNetFS& fs, const String& path, const String& contentType, bool download) {
     File f = fs.open(path.c_str(), "r");
     if (!f || f.isDirectory()) { send(404, "text/plain", "404: Not Found"); return; }
     const char* type = contentType.length() ? contentType.c_str() : mime::getContentType(std::string(path.c_str()));
@@ -459,7 +459,7 @@ void AsyncWebServer::poll() {
                 bool got = false;
                 while (c.state == State::Body && millis() - start < budget) {
                     if (c.client.available() <= 0) {
-                        qindesign::network::Ethernet.loop(); // lwIP: the next received segments
+                        WebNetLoop(); // lwIP: the next received segments
                         sys_check_timeouts();                // its delayed ACK (see PollAll)
                         if (c.client.available() <= 0) {
                             if (millis() - lastData >= idleMax || !c.client.connected()) break;
@@ -475,7 +475,7 @@ void AsyncWebServer::poll() {
                     readBody(c, buf, (size_t)n); // dispatches (and leaves Body) with the last part
                     // the next frames out of the 5 slot receive ring at once: QNEthernet refuses a segment when the
                     // client buffer is full and lwIP then drops the following ones (the sender has to retransmit)
-                    qindesign::network::Ethernet.loop();
+                    WebNetLoop();
                 }
                 if (!got && c.state == State::Body && millis() - c.lastRx > 10000) closeConn(c); // the body stopped coming
                 break;

@@ -51,7 +51,8 @@
 #include <System/Platform/Platform.h> // DALHAL_BACKEND_*
 #include <DALHAL/API/DALHAL_CommandCallback.h>
 
-#if (defined(DALHAL_BACKEND_ARDUINO) && !defined(ESP8266)) || defined(DALHAL_BACKEND_ESPIDF)
+#if (defined(DALHAL_BACKEND_ARDUINO) && !defined(ESP8266)) || defined(DALHAL_BACKEND_ESPIDF) || defined(DALHAL_BACKEND_PICOSDK)
+
 #define DALHAL_SERIAL_FRAMED 1
 #else
 #define DALHAL_SERIAL_FRAMED 0

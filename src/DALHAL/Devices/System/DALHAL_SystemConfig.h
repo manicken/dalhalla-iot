@@ -37,8 +37,9 @@
 #include <System/Platform/Platform.h>
 
 // the platforms with a system config (the item types each one has: _Registry/DALHAL_SystemRegistry.cpp)
-#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_TEENSY4)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_TEENSY4) || defined(DALHAL_BACKEND_PICOSDK)
 #define DALHAL_SYSTEM_CONFIG
+
 #endif
 
 #if defined(DALHAL_SYSTEM_CONFIG)

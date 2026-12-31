@@ -207,7 +207,18 @@ namespace DALHAL {
             const esp_partition_t* p = FsPartition();
             return p != nullptr && esp_partition_read(p, off, buf, n) == ESP_OK;
         }
+#elif defined(DALHAL_BACKEND_PICOSDK)
+        static const char* FormatLittleFS() {
+            Platform::WatchdogFeed();
+            const bool ok = LittleFS.format(); // mounted again afterwards
+            Platform::WatchdogFeed();
+            return ok ? nullptr : "format failed";
+        }
+        // memory mapped (XIP): the LittleFS area at the top of the flash (ports/pico-sdk/PicoFlash)
+        static uint32_t RawSize() { return PicoFS::RawSize(); }
+        static bool RawRead(uint32_t off, uint8_t* buf, uint32_t n) { return PicoFS::RawRead(off, buf, n); }
 #else // ESP8266: only the format (it mounts a mounted filesystem again itself)
+
         static const char* FormatLittleFS() { return LittleFS.format() ? nullptr : "format failed"; }
         static uint32_t RawSize() { return 0; }
         static bool RawRead(uint32_t, uint8_t*, uint32_t) { return false; }

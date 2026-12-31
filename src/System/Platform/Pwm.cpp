@@ -30,6 +30,10 @@
 #include <esp_arduino_version.h>
 #elif defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF)
 #include <driver/ledc.h>
+#elif defined(DALHAL_BACKEND_PICOSDK)
+#include <hardware/pwm.h>
+#include <hardware/gpio.h>
+#include <hardware/clocks.h>
 #elif defined(DALHAL_PLATFORM_PC)
 #include <cstdio>
 #endif
@@ -150,9 +154,41 @@ namespace Pwm {
         pinMode(out.pin, INPUT);
     }
 
+#elif defined(DALHAL_BACKEND_PICOSDK)
+
+    // RP2040: every pin 0..29 has a PWM output, two pins (A/B) share one slice and so its frequency and
+    // resolution (wrap); the counter runs at sys clock / divider (8.4 fractional divider, max 255.94)
+    bool Attach(const Output& out, uint32_t freqHz, uint8_t resolutionBits) {
+        if (out.pin > 29 || freqHz == 0 || resolutionBits == 0 || resolutionBits > 16) return false;
+        const uint slice = pwm_gpio_to_slice_num(out.pin);
+        const uint32_t wrap = (1u << resolutionBits) - 1;
+        float div = (float)clock_get_hz(clk_sys) / ((float)freqHz * (float)(wrap + 1));
+        if (div < 1.0f) div = 1.0f;          // the frequency is then lower than asked for: the max at this resolution
+        if (div > 255.9375f) div = 255.9375f; // the frequency is then higher than asked for: the min at this resolution
+        pwm_config cfg = pwm_get_default_config();
+        pwm_config_set_clkdiv(&cfg, div);
+        pwm_config_set_wrap(&cfg, (uint16_t)wrap);
+        pwm_init(slice, &cfg, true);
+        pwm_set_gpio_level(out.pin, 0);
+        gpio_set_function(out.pin, GPIO_FUNC_PWM);
+        return true;
+    }
+
+    void Write(const Output& out, uint32_t duty) {
+        if (out.pin > 29) return;
+        pwm_set_gpio_level(out.pin, (uint16_t)(duty > 0xFFFF ? 0xFFFF : duty));
+    }
+
+    void Detach(const Output& out) {
+        if (out.pin > 29) return;
+        pwm_set_gpio_level(out.pin, 0);
+        gpio_init(out.pin); // SIO input (the slice keeps running for the other pin of it)
+    }
+
 #elif defined(DALHAL_PLATFORM_PC)
 
     bool Attach(const Output& out, uint32_t freqHz, uint8_t resolutionBits) {
+
         printf("\r\n Pwm::Attach pin:%u ch:%u freq:%u bits:%u\r\n", out.pin, out.channel, (unsigned)freqHz, resolutionBits);
         return true;
     }

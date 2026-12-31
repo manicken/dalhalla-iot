@@ -29,7 +29,8 @@
 
 #include <DALHAL/Drivers/SPI/DALHAL_SPI_Bus.h> // DALHAL_SPI_BUS
 
-#if defined(DALHAL_SPI_BUS)
+#if defined(DALHAL_SPI_BUS) && defined(DALHAL_SD_CARD) // a SPI bus and the SD card driver (not on the Pico yet)
+
 
 #include <DALHAL/Core/Types/DALHAL_Registry.h>
 

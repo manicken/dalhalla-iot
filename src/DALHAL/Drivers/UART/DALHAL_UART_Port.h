@@ -41,6 +41,9 @@
 #define DALHAL_UART_PORT_COUNT 1
 #elif defined(DALHAL_PLATFORM_TEENSY4)
 #define DALHAL_UART_PORT_COUNT 9  // port n = Serialn (1-8), port 0 = Serial = USB, the console
+#elif defined(DALHAL_PLATFORM_RP2040)
+#define DALHAL_UART_PORT_COUNT 2  // uart0/uart1, the console is USB so both are free
+
 #else
 #define DALHAL_UART_PORT_COUNT 3
 #endif

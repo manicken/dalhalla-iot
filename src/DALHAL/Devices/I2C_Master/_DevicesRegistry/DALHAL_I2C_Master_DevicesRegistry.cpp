@@ -30,7 +30,10 @@
 #include "DALHAL_I2C_Master_DevicesRegistry.h"
 
 // Available I2C device types here
+#include <System/Platform/Platform.h> // DALHAL_HAS_ADAFRUIT_SSD1306
+#if defined(DALHAL_HAS_ADAFRUIT_SSD1306)
 #include <DALHAL/Devices/Display/SSD1306/DALHAL_Display_SSD1306.h> // Adafruit_SSD1306, ESP-IDF: on ports/esp-idf/Wire
+#endif
 #include <DALHAL/Devices/I2C_Master/Devices/PCF8574x/DALHAL_PCF8574x.h>
 
 
@@ -38,7 +41,10 @@
 namespace DALHAL {
 
     constexpr Registry::Item items[] = {
+#if defined(DALHAL_HAS_ADAFRUIT_SSD1306)
         {"SSD1306",   &Display_SSD1306::RegistryDefine},
+#endif
+
         {"PCF8574x",  &PCF8574x::RegistryDefine},
     };
 

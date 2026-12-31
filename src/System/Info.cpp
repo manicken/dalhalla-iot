@@ -62,6 +62,13 @@
 #include "teensy_boot_layout.h" // targets/teensy-recovery/shared (include dir set by tools/pio_teensy.py)
 #include <QNEthernet.h> // Ethernet.macAddress (the "mac" of system/info)
 #endif
+#if defined(DALHAL_BACKEND_PICOSDK)
+#include <cstdio>
+#include <LittleFS.h>
+#include <PicoMac.h>          // the MAC from the flash unique id (ports/pico-sdk/PicoNet)
+#include <PicoFlashLayout.h>  // the app / LittleFS areas
+#include <hardware/clocks.h>
+#endif
 #include <DALHAL/Support/DALHAL_Time.h>
 #include <DALHAL/Drivers/SD/DALHAL_SD_Card.h> // DALHAL_SD_CARD
 
@@ -362,6 +369,26 @@ namespace Info
             }
             sbs.write_json_object_end();
         }
+#elif defined(DALHAL_BACKEND_PICOSDK)
+        {
+            // the W5500 MAC (made from the flash unique id): the last 6 hex digits confirm a format / a folder delete (FS_Json::MacSuffix)
+            uint8_t mac[6] = {};
+            PicoMac::Get(mac);
+            char macStr[18];
+            snprintf(macStr, sizeof(macStr), "%02X:%02X:%02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+            sbs.write_json_value_separator(); sbs.write_jsonString(F("mac"), macStr);
+        }
+        {
+            // ports/pico-sdk/PicoFlash: the app from the start of the flash, LittleFS at the top
+            sbs.write_json_value_separator(); sbs.write_jsonMemberStart(F("partition"));
+            sbs.write_json_object_begin();
+            sbs.write_jsonString(F("label"), "app");
+            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("offset"), (uint32_t)0);
+            sbs.write_json_value_separator(); sbs.write_jsonNumber(F("size"), (uint32_t)DALHAL_PICO_APP_MAX_BYTES);
+            sbs.write_json_value_separator(); sbs.write_jsonBool(F("recovery_layout"), false);
+            sbs.write_json_object_end();
+        }
+        sbs.write_json_value_separator(); sbs.write_jsonNumber(F("cpu_mhz"), (uint32_t)(clock_get_hz(clk_sys) / 1000000u));
 #elif defined(ESP8266)
         sbs.write_json_value_separator(); sbs.write_jsonString(F("sdk"), ESP.getSdkVersion());
         {
@@ -381,9 +408,10 @@ namespace Info
         sbs.write_json_value_separator(); sbs.write_jsonString(F("reset_reason"), Platform::ResetReasonStr());
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("flash_size"), Platform::FlashSize());
         sbs.write_json_value_separator(); sbs.write_jsonNumber(F("flash_size_header"), Platform::FlashSizeHeader());
-#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266) || defined(DALHAL_PLATFORM_TEENSY4)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266) || defined(DALHAL_PLATFORM_TEENSY4) || defined(DALHAL_BACKEND_PICOSDK)
         uint32_t fsTotal = 0, fsUsed = 0;
-#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_TEENSY4)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_TEENSY4) || defined(DALHAL_BACKEND_PICOSDK)
+
         fsTotal = (uint32_t)LittleFS.totalBytes();
         fsUsed = (uint32_t)LittleFS.usedBytes();
 #else

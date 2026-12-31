@@ -32,6 +32,9 @@
 #endif
 #include "Links/WiFiLink.h" // always included, the WiFi failsafe AP is used as a backup way in on all ESP targets
 #include "Links/EthW5500Link.h"
+#elif defined(DALHAL_BACKEND_PICOSDK)
+#include "Links/EthW5500Link.h"
+#include <PicoNet.h>
 #elif defined(DALHAL_PLATFORM_TEENSY4)
 #include "Links/EthNativeLink.h"
 #include <SPI.h>
@@ -203,9 +206,61 @@ namespace Network {
     }
     void LoopFailsafe() { EthNativeLink::Loop(); }
 
+#elif defined(DALHAL_BACKEND_PICOSDK)
+
+    // one link: the W5500 (no WiFi, so no failsafe AP: failsafe uses the same link, with the wiring of the build
+    // flags when /sys/cfg.json has no W5500 item, failsafe mode does not read it)
+    bool IsUp() { return EthW5500Link::IsUp(); }
+    IPAddress LocalIP() { return EthW5500Link::LocalIP(); }
+    bool HostByName(const char* host, IPAddress& out) {
+        uint32_t ip;
+        if (!PicoNet::HostByName(host, ip)) return false;
+        out = IPAddress(ip);
+        return true;
+    }
+
+    static EventCallback eventCallback = nullptr;
+    static bool wasUp = false;
+
+    static void CheckUpDown() {
+        bool up = IsUp();
+        if (up == wasUp) { return; }
+        wasUp = up;
+        if (up && MdnsEnabled()) Mdns::Start(); // once, the responder follows the link itself afterwards
+        if (eventCallback != nullptr) {
+            eventCallback(up ? Event::Up : Event::Down);
+        }
+    }
+
+    void SetEventCallback(EventCallback callback) { eventCallback = callback; }
+    void PreInit() {}
+
+    /** starts the link and waits for an IP at most DALHAL_ETH_TIMEOUT_MS (DHCP), the link continues after that */
+    void Begin() {
+#ifndef DALHAL_ETH_TIMEOUT_MS
+#define DALHAL_ETH_TIMEOUT_MS 8000
+#endif
+        EthW5500Link::Begin();
+        const uint32_t t = millis();
+        while (!IsUp() && (millis() - t) < DALHAL_ETH_TIMEOUT_MS) {
+            Loop();
+            Platform::WatchdogFeed();
+        }
+        CheckUpDown();
+    }
+
+    void Loop() {
+        EthW5500Link::Loop();
+        CheckUpDown();
+    }
+
+    void BeginFailsafe() { EthW5500Link::BeginFailsafe(); }
+    void LoopFailsafe() { EthW5500Link::LoopFailsafe(); }
+
 #elif defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
 
     bool IsUp() {
+
         return WiFi.status() == WL_CONNECTED;
     }
 

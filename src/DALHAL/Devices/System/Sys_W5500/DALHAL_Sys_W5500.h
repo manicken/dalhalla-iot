@@ -32,7 +32,8 @@
 #include <System/Network/Links/EthNativeLink.h> // Teensy 4: the link config
 
 #if (defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF) && DALHAL_NET_W5500_SUPPORT) || \
-    defined(DALHAL_PLATFORM_TEENSY4)
+    defined(DALHAL_PLATFORM_TEENSY4) || defined(DALHAL_BACKEND_PICOSDK)
+
 #define DALHAL_SYS_W5500 1
 #endif
 

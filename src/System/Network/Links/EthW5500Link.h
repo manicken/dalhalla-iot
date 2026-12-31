@@ -43,14 +43,18 @@
       -D DALHAL_ETH_FALLBACK_IP=\"192.168.1.250\" -D DALHAL_ETH_FALLBACK_GATEWAY=\"192.168.1.1\"
       -D DALHAL_ETH_FALLBACK_SUBNET=\"255.255.255.0\" -D DALHAL_ETH_FALLBACK_DNS=\"192.168.1.1\"
   IRQ -1: the RX status is polled instead of an interrupt.
+  Pico (pico-sdk backend, EthW5500Link_PicoSDK.cpp): the same API on lwIP (NO_SYS, polled from the main loop)
+  with the own MACRAW driver of ports/pico-sdk/PicoNet; the only network of the Pico. Without a W5500 item it
+  uses the build flags of targets/pico/CMakeLists.txt (the WIZnet W5500-EVB-Pico wiring).
 */
-
-#if defined(ESP32)
 
 #include <System/Platform/Platform.h>
 
+#if defined(ESP32) || defined(DALHAL_BACKEND_PICOSDK)
+
 #ifndef DALHAL_NET_W5500_SUPPORT
-#if defined(DALHAL_BACKEND_ESPIDF) || defined(DALHAL_NET_LINK_W5500)
+#if defined(DALHAL_BACKEND_ESPIDF) || defined(DALHAL_NET_LINK_W5500) || defined(DALHAL_BACKEND_PICOSDK)
+
 #define DALHAL_NET_W5500_SUPPORT 1
 #else
 #define DALHAL_NET_W5500_SUPPORT 0

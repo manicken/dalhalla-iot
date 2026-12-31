@@ -23,7 +23,7 @@
 
 #include "FS_Json.h"
 
-#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266) || defined(DALHAL_PLATFORM_TEENSY4)
+#if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266) || defined(DALHAL_PLATFORM_TEENSY4) || defined(DALHAL_BACKEND_PICOSDK)
 
 #include <cstring>
 #include <cstdint>
@@ -39,6 +39,8 @@
 #endif
 #elif defined(DALHAL_PLATFORM_TEENSY4)
 #include <QNEthernet.h> // Ethernet.macAddress
+#elif defined(DALHAL_BACKEND_PICOSDK)
+#include <PicoMac.h>    // ports/pico-sdk/PicoNet: the MAC made from the flash id
 #else
 #include <user_interface.h> // wifi_get_macaddr
 #endif
@@ -160,7 +162,10 @@ namespace FS_Json {
         esp_read_mac(mac, ESP_MAC_WIFI_STA);
 #elif defined(DALHAL_PLATFORM_TEENSY4)
         qindesign::network::Ethernet.macAddress(mac); // from the chip fuses
+#elif defined(DALHAL_BACKEND_PICOSDK)
+        PicoMac::Get(mac);
 #else
+
         wifi_get_macaddr(STATION_IF, mac);
 #endif
         snprintf(out, sizeof(out), "%02X%02X%02X", mac[3], mac[4], mac[5]);

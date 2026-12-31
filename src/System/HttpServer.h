@@ -36,7 +36,8 @@
 
 #define DALHAL_HTTP_PORT 80
 
-#if defined(DALHAL_BACKEND_ARDUINO)
+#if defined(DALHAL_HAS_ASYNC_WEBSERVER)
+
 
 #include <ESPAsyncWebServer.h>
 

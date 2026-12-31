@@ -35,8 +35,9 @@
 
 #if defined(ESP8266)
 #include <ESP8266HTTPClient.h>
-#elif defined(ESP32) || defined(__IMXRT1062__) // __IMXRT1062__: Teensy 4 (ports/teensy)
+#elif defined(ESP32) || defined(__IMXRT1062__) || defined(DALHAL_PICO_SDK) // Teensy 4 / Pico: ports/teensy/HTTPClient
 #include <HTTPClient.h>
+
 #elif defined(_WIN32) || defined(__linux__) || defined(__MAC__)
 #include <HTTPClient.h>
 #endif

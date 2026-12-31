@@ -34,6 +34,9 @@
 #include <Arduino.h>
 #include <QNEthernet.h>
 #include <Ticker.h>     // ports/teensy: polled from the main loop (ArduinoOTA.handle)
+#elif defined(DALHAL_BACKEND_PICOSDK)
+#include <Arduino.h>
+#include "lwip/apps/sntp.h" // the time is set by SNTP_SET_SYSTEM_TIME_US (ports/pico-sdk/PicoNet/lwipopts.h)
 #endif
 
 namespace NTP {
@@ -174,7 +177,16 @@ namespace NTP {
 #elif defined(DALHAL_PLATFORM_TEENSY4)
         ApplyTZ();
         Sntp::Start();
+#elif defined(DALHAL_BACKEND_PICOSDK)
+        // lwIP's SNTP client (polled with the network, its sync interval is SNTP_UPDATE_DELAY of lwipopts.h, 24 h)
+        ApplyTZ();
+        if (sntp_enabled()) sntp_stop();
+        sntp_setoperatingmode(SNTP_OPMODE_POLL);
+        sntp_setservername(0, serverBuf[0]);
+        sntp_setservername(1, serverBuf[1]);
+        sntp_init();
 #endif
+
 
         const unsigned long ntpTimeout = 30000; // 30 seconds max wait
         unsigned long start = millis();

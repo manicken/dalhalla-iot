@@ -27,13 +27,17 @@
   busIndex: ESP32 0 = VSPI (SPI3_HOST), 1 = HSPI (SPI2_HOST); ESP32-C3/C6 0 = FSPI (SPI2_HOST).
   Teensy 4 (DALHAL_SPI_Bus_Teensy.cpp): 0 = SPI, 1 = SPI1, 2 = SPI2 of Teensyduino; the pins must be pins of that
   bus (SPIClass::pinIsSCK/MISO/MOSI, the alternatives included), its users take Port() with their own CS.
+  Pico (DALHAL_SPI_Bus_PicoSDK.cpp): 0 = spi0, 1 = spi1; each GPIO has one fixed signal of one bus (GPIO n: bus
+  (n / 8) % 2, n % 4 = 0 MISO, 2 SCK, 3 MOSI), the pins must be such pins of the bus.
+
 */
 
 #pragma once
 
 #include <System/Platform/Platform.h>
 
-#if (defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF)) || defined(DALHAL_PLATFORM_TEENSY4)
+#if (defined(DALHAL_PLATFORM_ESP32) && defined(DALHAL_BACKEND_ESPIDF)) || defined(DALHAL_PLATFORM_TEENSY4) || \
+    defined(DALHAL_BACKEND_PICOSDK)
 #define DALHAL_SPI_BUS
 #endif
 
@@ -42,6 +46,8 @@
 #include <cstdint>
 #if defined(DALHAL_PLATFORM_TEENSY4)
 class SPIClass;
+#elif defined(DALHAL_BACKEND_PICOSDK)
+typedef struct spi_inst spi_inst_t;
 #endif
 
 namespace Drivers {
@@ -62,7 +68,12 @@ namespace Drivers {
 #if defined(DALHAL_PLATFORM_TEENSY4)
         /** the SPIClass of an open bus (SPI, SPI1, SPI2), nullptr when it is not open */
         SPIClass* Port(uint8_t busIndex);
+#elif defined(DALHAL_BACKEND_PICOSDK)
+        /** the spi0 / spi1 of an open bus, nullptr when it is not open; its users set the speed (spi_set_baudrate)
+            and the format for their own transfers, with their own CS */
+        spi_inst_t* Port(uint8_t busIndex);
 #endif
+
     }
 }
 

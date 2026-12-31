@@ -24,7 +24,8 @@
 // App::Backend on the Arduino cores (ESP32, ESP8266): LittleFS, failsafe and web routes are in src/System
 #include "App.h"
 #include <System/Platform/Platform.h>
-#if defined(DALHAL_BACKEND_ARDUINO)
+#if defined(DALHAL_HAS_ASYNC_WEBSERVER) // the Arduino cores, and the pico-sdk backend with the same web stack
+
 
 #include <Arduino.h>
 #include <LittleFS.h>

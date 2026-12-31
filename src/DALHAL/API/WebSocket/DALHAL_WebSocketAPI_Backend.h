@@ -30,8 +30,9 @@
 
 #include <System/Platform/Platform.h>
 
-#if defined(DALHAL_BACKEND_ARDUINO)
-#include <DALHAL/API/WebSocket/DALHAL_WebSocketAPI.h>  // ESPAsyncWebServer
+#if defined(DALHAL_HAS_ASYNC_WEBSERVER)
+#include <DALHAL/API/WebSocket/DALHAL_WebSocketAPI.h>  // ESPAsyncWebServer (or the polled port)
+
 #elif defined(DALHAL_BACKEND_PC)
 #include <DALHAL_WebSocketAPI_PC.h>                    // ports/pc, winsock
 #elif defined(DALHAL_BACKEND_ESPIDF)

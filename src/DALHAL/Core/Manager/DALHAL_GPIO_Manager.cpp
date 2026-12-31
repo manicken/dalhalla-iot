@@ -241,6 +241,41 @@ namespace DALHAL {
             {40, (T4_IO | PinFunc::AIN), "A16"},
             {41, (T4_IO | PinFunc::AIN), "A17"},
             #undef T4_IO
+    #elif defined(DALHAL_PLATFORM_RP2040)
+            // Raspberry Pi Pico (RP2040): every GPIO has PWM, PIO (pulse timing), I2C and SPI (one signal of one
+            // bus per pin, the hw name), some UART; ADC on 26-28 (29 = VSYS/3 on the Pico); 3.3 V, not 5 V
+            // tolerant. 23 (regulator mode), 24 (VBUS sense) and 25 (the LED) are on the board, not on the header.
+            #define RP_IO (PinFunc::OUT | PinFunc::IN | PinFunc::PULSE)
+            {0, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI | PinFunc::UART), "SPI0 MISO/I2C0 SDA/TX0"},
+            {1, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI | PinFunc::UART), "SPI0 CS/I2C0 SCL/RX0"},
+            {2, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI), "SPI0 SCK/I2C1 SDA"},
+            {3, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI), "SPI0 MOSI/I2C1 SCL"},
+            {4, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI | PinFunc::UART), "SPI0 MISO/I2C0 SDA/TX1"},
+            {5, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI | PinFunc::UART), "SPI0 CS/I2C0 SCL/RX1"},
+            {6, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI), "SPI0 SCK/I2C1 SDA"},
+            {7, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI), "SPI0 MOSI/I2C1 SCL"},
+            {8, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI | PinFunc::UART), "SPI1 MISO/I2C0 SDA/TX1"},
+            {9, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI | PinFunc::UART), "SPI1 CS/I2C0 SCL/RX1"},
+            {10, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI), "SPI1 SCK/I2C1 SDA"},
+            {11, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI), "SPI1 MOSI/I2C1 SCL"},
+            {12, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI | PinFunc::UART), "SPI1 MISO/I2C0 SDA/TX0"},
+            {13, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI | PinFunc::UART), "SPI1 CS/I2C0 SCL/RX0"},
+            {14, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI), "SPI1 SCK/I2C1 SDA"},
+            {15, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI), "SPI1 MOSI/I2C1 SCL"},
+            {16, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI | PinFunc::UART), "SPI0 MISO/I2C0 SDA/TX0"},
+            {17, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI | PinFunc::UART), "SPI0 CS/I2C0 SCL/RX0"},
+            {18, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI), "SPI0 SCK/I2C1 SDA"},
+            {19, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI), "SPI0 MOSI/I2C1 SCL"},
+            {20, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI | PinFunc::UART), "SPI0 MISO/I2C0 SDA/TX1"},
+            {21, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI | PinFunc::UART), "SPI0 CS/I2C0 SCL/RX1"},
+            {22, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI), "SPI0 SCK/I2C1 SDA"},
+            {26, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI | PinFunc::AIN), "SPI1 SCK/I2C1 SDA/ADC0"},
+            {27, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI | PinFunc::AIN), "SPI1 MOSI/I2C1 SCL/ADC1"},
+            {28, (RP_IO | PinFunc::PWM | PinFunc::I2C | PinFunc::SPI | PinFunc::UART | PinFunc::AIN), "SPI1 MISO/I2C0 SDA/TX0/ADC2"},
+            {24, (PinFunc::IN), "VBUS sense"},
+            {25, (PinFunc::OUT), "LED"},
+            {29, (PinFunc::AIN), "ADC3/VSYS/3"},
+            #undef RP_IO
     #endif
             //{255, 0x00} // terminator item
         }; // const gpio_pin available_gpio_list[] {
@@ -443,9 +478,10 @@ namespace DALHAL {
                 printf("Failed to tri-state GPIO manager pins: %d\n", res);
             }
 
-#elif defined(ESP8266) || defined(DALHAL_PLATFORM_TEENSY4)
+#elif defined(ESP8266) || defined(DALHAL_PLATFORM_TEENSY4) || defined(DALHAL_PLATFORM_RP2040)
 
             for (int i = 0; i < (int)available_gpio_list_size; ++i) {
+
                 const auto& g = available_gpio_list[i];
 
                 if (reservedPins[i] == PinReservationType::SYSTEM_RESERVED) continue; // in use by the system (SD card)
@@ -484,6 +520,8 @@ namespace DALHAL {
             sbs.write_jsonString(F("MCU"), F("ESP32"));
     #elif defined(DALHAL_PLATFORM_TEENSY4)
             sbs.write_jsonString(F("MCU"), F("TEENSY4"));
+    #elif defined(DALHAL_PLATFORM_RP2040)
+            sbs.write_jsonString(F("MCU"), F("RP2040"));
     #elif defined(_WIN32) || defined(__linux__)
             sbs.write_jsonString(F("MCU"), F("PC_SIM"));
     #else

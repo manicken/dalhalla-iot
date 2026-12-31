@@ -36,10 +36,67 @@ This file lists what has been done, one chapter per day, newest first.
 | ESP32 on plain ESP-IDF | `pio run -d targets/esp-idf` |
 | ESP32-C6 on plain ESP-IDF | `pio run -d targets/esp-idf -e waveshare_esp32c6_zero_4mb` (or `_8mb`) |
 | ESP32-C3 on plain ESP-IDF | `pio run -d targets/esp-idf -e seeed_xiao_esp32c3` / `-e waveshare_esp32c3_zero` |
+| Raspberry Pi Pico (RP2040) on plain pico-sdk | CMake + Ninja in `targets/pico`, see `targets/pico/README.md` |
+
+---
+
+## 2026-12-31
+
+### Added
+
+- PlatformIO env `pico` in the root `platformio.ini`, a proxy for the CMake target `targets/pico`
+  (`tools/pio_cmake_pico.py`).
+  - Build runs CMake configure and then ninja. Upload runs `picotool load -f -x` over USB and needs no port.
+    Size, Clean and Full Clean also work.
+  - IntelliSense: PlatformIO's `idedata` is made from `build/compile_commands.json`, so the Pico code is live when
+    env `pico` is chosen.
+  - The tools come from the Raspberry Pi Pico VS Code extension (`~/.pico-sdk`). Other versions can be set with
+    `custom_pico_cmake`, `custom_pico_ninja` and `custom_pico_picotool`.
+
+---
+
+## 2026-12-30
+
+### Added
+
+- New target: the Raspberry Pi Pico 1 (RP2040) on plain pico-sdk 2.2.0 with CMake, in `targets/pico`
+  (`README.md` there). Steps 1 and 2 of the Pico port are done. Everything builds and links without warnings
+  (app ~770 KB of 1 MB, static RAM ~70 KB of 264 KB). Nothing is tested on hardware yet.
+  - New backend `DALHAL_BACKEND_PICOSDK` (`DALHAL_PICO_SDK=1`, platform `DALHAL_PLATFORM_RP2040`). New
+    capabilities in `Platform.h`: `DALHAL_HAS_ASYNC_WEBSERVER` (Arduino or pico-sdk), `DALHAL_HAS_WS2812FX` and
+    `DALHAL_HAS_ADAFRUIT_SSD1306` (not pico-sdk). The web server, `FS_Http`, `App_Arduino.cpp` and the WebSocket
+    API now use `DALHAL_HAS_ASYNC_WEBSERVER` instead of `DALHAL_BACKEND_ARDUINO`.
+  - `ports/pico-sdk/Arduino`: time, GPIO, ADC (26-29), `random`, and `Serial` on raw USB stdio (no CRLF
+    changes, so the framed serial API / Web Serial works). `delay()`/`yield()` poll the network and feed the
+    watchdog.
+  - `ports/pico-sdk/LittleFS`: littlefs v2.11 (vendored in `ports/pico-sdk/littlefs`, the same version and disk
+    format as ESP-IDF), straight on the flash. 768 KB at the top of the 2 MB, so a firmware update keeps the
+    files. `fs/format` and the raw image backup work (`PicoFS::RawSize/RawRead`, XIP).
+  - `ports/pico-sdk/PicoNet`: the W5500 in MACRAW mode (socket 0, all 32 KB of buffer) under lwIP 2.2.1
+    (NO_SYS, raw API, polled). It provides DHCP with a static fallback, DNS, mDNS, SNTP, and `PicoTcpClient`/`PicoTcpServer`
+    (= `TcpClient`, used by MQTT, the HTTP client and the web server).
+  - `ports/teensy/ESPAsyncWebServer` no longer depends on QNEthernet: the network types are `WebNetClient`/
+    `WebNetServer`/`WebNetFS` per platform, so Teensy and Pico share it.
+  - Drivers in `src/DALHAL/Drivers/*/..._PicoSDK.cpp`: UART (uart0/1, RX ring buffer from the interrupt, RX
+    invert), I2C (i2c0/1, `Wire()` is nullptr), 1-Wire and DHT (the ESP-IDF timing), SPI bus (spi0/1), W5500
+    link. PWM in `Platform/Pwm.cpp`. The pins are checked against the fixed RP2040 pin functions.
+  - The GPIO manager has the RP2040 pin table: 0-22 and 26-28 I/O, 24 VBUS sense, 25 LED, 29 VSYS/3 ADC.
+  - `system/info` on Pico: `mac` (made from the flash unique id, used to confirm a format), app area,
+    `cpu_mhz`, `littlefs`. The heartbeat LED is on GPIO 25.
+  - Watchdog: the hardware maximum (~8.3 s). A HardFault or an abort is marked in watchdog scratch 0, so the
+    reset reason shows it as a crash.
+- `String` (`ports/common/WString`): `startsWith`, `endsWith`, `charAt`.
+
+### Not yet on Pico
+
+- OTA and the recovery updater (`POST /update` answers 501), the core1 task API with the FX engine, WS2812,
+  SSD1306, the REST client devices, and the ESP-IDF-only devices (UART bridge, REGO600 panel, SPI master,
+  FX_RP2040).
 
 ---
 
 ## 2026-12-29
+
 
 ### Added
 

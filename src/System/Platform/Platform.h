@@ -36,6 +36,8 @@
 #define DALHAL_BACKEND_ARDUINO
 #elif defined(ESP_PLATFORM)
 #define DALHAL_BACKEND_ESPIDF   // plain ESP-IDF, Arduino subset from ports/common + ports/esp-idf
+#elif defined(DALHAL_PICO_SDK)
+#define DALHAL_BACKEND_PICOSDK  // plain pico-sdk (targets/pico), Arduino subset from ports/common + ports/pico-sdk
 #elif defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
 #define DALHAL_BACKEND_PC       // Arduino subset from ports/common + ports/pc
 #endif
@@ -47,7 +49,7 @@
 #define DALHAL_PLATFORM_ESP8266
 #elif defined(ARDUINO_TEENSY40) || defined(ARDUINO_TEENSY41) || defined(ARDUINO_TEENSY_MICROMOD)
 #define DALHAL_PLATFORM_TEENSY4
-#elif defined(ARDUINO_ARCH_RP2040)
+#elif defined(ARDUINO_ARCH_RP2040) || (defined(DALHAL_PICO_SDK) && defined(PICO_RP2040) && PICO_RP2040)
 #define DALHAL_PLATFORM_RP2040
 #elif defined(ARDUINO_ARCH_STM32)
 #define DALHAL_PLATFORM_STM32
@@ -61,6 +63,20 @@
 #if defined(DALHAL_PLATFORM_ESP32) || defined(DALHAL_PLATFORM_ESP8266)
 #define DALHAL_HAS_WIFI   // the Arduino WiFi API (arduino core, or ports/esp-idf/WiFi on plain ESP-IDF)
 #endif
+// the ESPAsyncWebServer API with the web stack in src/System (HttpServer, FS_Http, System) and
+// API/WebSocket/DALHAL_WebSocketAPI: the library on the ESP cores, the polled port (ports/teensy/ESPAsyncWebServer)
+// on Teensy and on the pico-sdk backend
+#if defined(DALHAL_BACKEND_ARDUINO) || defined(DALHAL_BACKEND_PICOSDK)
+#define DALHAL_HAS_ASYNC_WEBSERVER
+#endif
+// the Arduino libraries of the WS2812 device (WS2812FX on Adafruit NeoPixel) and of the SSD1306 display (Adafruit
+// GFX/SSD1306 on Wire): not ported to the pico-sdk backend yet (the LEDs of the Pico come with the FX engine)
+#if !defined(DALHAL_BACKEND_PICOSDK)
+#define DALHAL_HAS_WS2812FX
+#define DALHAL_HAS_ADAFRUIT_SSD1306
+#endif
+
+
 
 namespace Platform {
 

@@ -33,14 +33,34 @@
     - a body is given to the body handler of the route in parts (index, total), as ESPAsyncWebServer does
     - WebSocket (RFC 6455): text/binary messages (fragments joined, up to WS_MAX_MESSAGE_LENGTH), ping/pong/close,
       a ping every 30 s and the client is dropped when nothing came for 90 s (a dead network)
+  The Pico (pico-sdk backend, targets/pico) uses the same server on PicoTcp (WebNetClient/WebNetServer below), it
+  is polled from ports/pico-sdk/ArduinoOTA the same way.
 */
+
 
 #include <Arduino.h>
 #include <functional>
 #include <stdint.h>
 #include <stddef.h>
-#include <LittleFS.h>      // ports/teensy/LittleFS (DalhalFS)
+#include <LittleFS.h>      // ports/teensy/LittleFS (DalhalFS), ports/pico-sdk/LittleFS (PicoFS)
+#include <System/Platform/Platform.h>
+
+// the network under the server: QNEthernet on Teensy, PicoTcp (lwIP raw, ports/pico-sdk/PicoNet) on the Pico.
+// WebNetLoop() takes in the next received segments while a body is read.
+#if defined(DALHAL_BACKEND_PICOSDK)
+#include <PicoTcp.h>
+#include <PicoNet.h>
+using WebNetClient = PicoTcpClient;
+using WebNetServer = PicoTcpServer;
+using WebNetFS = PicoFS;
+inline void WebNetLoop() { PicoNet::Poll(); }
+#else
 #include <QNEthernet.h>
+using WebNetClient = qindesign::network::EthernetClient;
+using WebNetServer = qindesign::network::EthernetServer;
+using WebNetFS = DalhalFS;
+inline void WebNetLoop() { qindesign::network::Ethernet.loop(); }
+#endif
 
 #ifndef FPSTR
 #define FPSTR(p) (reinterpret_cast<const __FlashStringHelper*>(p))
@@ -117,7 +137,8 @@ public:
     void send(int code, const String& contentType = String(), const String& content = String());
     void send(AsyncWebServerResponse* response);
     /** a file of the filesystem, the content type from the extension when contentType is empty */
-    void send(DalhalFS& fs, const String& path, const String& contentType = String(), bool download = false);
+    void send(WebNetFS& fs, const String& path, const String& contentType = String(), bool download = false);
+
     void send_P(int code, const String& contentType, const uint8_t* content, size_t len);
     void send_P(int code, const String& contentType, const char* content);
     AsyncWebServerResponse* beginResponse(int code, const String& contentType = String(), const String& content = String());
@@ -130,7 +151,7 @@ private:
     bool sendHead(int code, const char* contentType, size_t length, const AsyncWebServerResponse* extra);
     void sendBody(const void* data, size_t len);
 
-    qindesign::network::EthernetClient* _client = nullptr;
+    WebNetClient* _client = nullptr;
     WebRequestMethodComposite _method = HTTP_GET;
     String _url;
     size_t _contentLength = 0;
@@ -166,17 +187,22 @@ public:
     void text(const char* message, size_t len);
     void text(const char* message);
     void text(const String& message) { text(message.c_str(), message.length()); }
+#if !defined(DALHAL_FLASH_STRING_IS_CHAR) // ports/common (Pico): F() is a plain const char*
     void text(const __FlashStringHelper* message) { text(reinterpret_cast<const char*>(message)); }
+#endif
     void binary(const char* message, size_t len);
     void binary(const uint8_t* message, size_t len) { binary(reinterpret_cast<const char*>(message), len); }
+#if !defined(DALHAL_FLASH_STRING_IS_CHAR)
     void binary(const __FlashStringHelper* message, size_t len) { binary(reinterpret_cast<const char*>(message), len); }
+#endif
+
     void close(uint16_t code = 1000);
     void ping();
 private:
     friend class AsyncWebServer;
     friend class AsyncWebSocket;
     bool sendFrame(uint8_t opcode, const void* data, size_t len);
-    qindesign::network::EthernetClient* _client = nullptr;
+    WebNetClient* _client = nullptr;
     AsyncWebSocket* _server = nullptr;
     uint32_t _id = 0;
 };
@@ -244,7 +270,7 @@ private:
     };
     enum class State : uint8_t { Free, Head, Body, WebSocket };
     struct Conn {
-        qindesign::network::EthernetClient client;
+        WebNetClient client;
         State state = State::Free;
         uint32_t lastRx = 0;
         // HTTP
@@ -283,7 +309,7 @@ private:
     Route* findRoute(const String& url, WebRequestMethodComposite method);
 
     uint16_t _port;
-    qindesign::network::EthernetServer _server;
+    WebNetServer _server;
     bool _running = false;
     Route* _routes = nullptr;
     Route* _routesTail = nullptr;

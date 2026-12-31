@@ -23,7 +23,8 @@
 
 #include "DALHAL_Sys_SD_SPI.h"
 
-#if defined(DALHAL_SPI_BUS)
+#if defined(DALHAL_SPI_BUS) && defined(DALHAL_SD_CARD) // a SPI bus and the SD card driver (not on the Pico yet)
+
 
 #include "DALHAL_Sys_SD_SPI_JSON_Schema.h"
 
